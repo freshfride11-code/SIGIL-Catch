@@ -25,7 +25,7 @@ concurrency:
 
 jobs:
   testflight:
-    runs-on: macos-26
+    runs-on: macos-15
     timeout-minutes: 45
     env:
       PROJECT: "SIGIL Catch.xcodeproj"

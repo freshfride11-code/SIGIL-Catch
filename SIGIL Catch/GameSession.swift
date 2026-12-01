@@ -2,7 +2,7 @@ import AVFoundation
 import SwiftUI
 import UIKit
 
-private enum SigilElement: Int {
+private enum SigilElement: Int, CaseIterable {
     case fire
     case water
     case leaf
@@ -30,6 +30,7 @@ private enum SigilElement: Int {
 private struct FallingTile {
     let id: UInt64
     let lane: Int
+    let element: SigilElement
     var top: CGFloat
 }
 
@@ -41,6 +42,11 @@ private struct CatchParticle {
     var age: CGFloat
     let lifetime: CGFloat
     let element: SigilElement
+}
+
+private struct BallTrailPoint {
+    let x: CGFloat
+    var age: CGFloat
 }
 
 @MainActor
@@ -70,6 +76,8 @@ final class GameSession: ObservableObject {
     private var lastDeathTime: TimeInterval?
     private var playSize = CGSize.zero
     private var ballX: CGFloat = 0
+    private var targetBallX: CGFloat = 0
+    private var ballTrail: [BallTrailPoint] = []
     private var deathFlashRemaining: CGFloat = 0
     private var deathShakeRemaining: CGFloat = 0
 
@@ -102,6 +110,7 @@ final class GameSession: ObservableObject {
         endReason = nil
         tiles.removeAll(keepingCapacity: true)
         particles.removeAll(keepingCapacity: true)
+        ballTrail.removeAll(keepingCapacity: true)
         nextTileID = 0
         previousLane = nil
         let runSeed = seed ?? Self.randomSeed()
@@ -110,6 +119,7 @@ final class GameSession: ObservableObject {
 
         let radius = ballRadius(in: size)
         ballX = min(max(x, radius), size.width - radius)
+        targetBallX = ballX
         let height = GameRules.tileHeight(laneWidth: size.width / CGFloat(GameRules.laneCount), screenHeight: size.height)
         spawnTile(top: -height, in: size)
         distanceToNextSpawn = height * GameRules.spawnGapMultiplier(forScore: 0)
@@ -122,7 +132,7 @@ final class GameSession: ObservableObject {
         guard phase == .running else { return }
         playSize = size
         let radius = ballRadius(in: size)
-        ballX = min(max(x, radius), size.width - radius)
+        targetBallX = min(max(x, radius), size.width - radius)
     }
 
     func endTouch(now: TimeInterval) {
@@ -141,6 +151,10 @@ final class GameSession: ObservableObject {
         guard phase == .running else { return }
 
         let delta = CGFloat(dt)
+        let previousBallX = ballX
+        ballX = GameRules.easedPosition(current: ballX, target: targetBallX, delta: delta)
+        updateBallTrail(from: previousBallX, to: ballX)
+
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let ballY = size.height * 0.78
@@ -209,10 +223,11 @@ final class GameSession: ObservableObject {
             draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, in: context)
         }
 
-        drawParticles(in: context)
-
         let radius = ballRadius(in: size)
         let ballY = size.height * 0.78
+        drawBallTrail(y: ballY, radius: radius, in: context)
+        drawParticles(in: context)
+
         drawBall(x: phase == .ready ? size.width / 2 : ballX, y: ballY, radius: radius, in: context)
 
         if deathFlashRemaining > 0 {
@@ -227,7 +242,8 @@ final class GameSession: ObservableObject {
     @discardableResult
     private func spawnTile(top: CGFloat, in size: CGSize) -> CGFloat {
         let firstLane = GameRules.nextLane(previousLane: previousLane, using: &random)
-        tiles.append(FallingTile(id: nextTileID, lane: firstLane, top: top))
+        let firstElement = SigilElement.allCases.randomElement(using: &random) ?? .fire
+        tiles.append(FallingTile(id: nextTileID, lane: firstLane, element: firstElement, top: top))
         nextTileID &+= 1
         previousLane = firstLane
 
@@ -236,7 +252,8 @@ final class GameSession: ObservableObject {
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let pairOffset = tileHeight * 0.85
         let secondLane = GameRules.differentLane(from: firstLane, using: &random)
-        tiles.append(FallingTile(id: nextTileID, lane: secondLane, top: top - pairOffset))
+        let secondElement = SigilElement.allCases.randomElement(using: &random) ?? .fire
+        tiles.append(FallingTile(id: nextTileID, lane: secondLane, element: secondElement, top: top - pairOffset))
         nextTileID &+= 1
         previousLane = secondLane
         return pairOffset
@@ -260,7 +277,7 @@ final class GameSession: ObservableObject {
                 velocityY: sin(angle) * velocity,
                 age: 0,
                 lifetime: CGFloat.random(in: 0.28...0.60, using: &random),
-                element: SigilElement(rawValue: tile.lane) ?? .fire
+                element: tile.element
             ))
         }
 
@@ -293,6 +310,11 @@ final class GameSession: ObservableObject {
         deathFlashRemaining = max(0, deathFlashRemaining - delta)
         deathShakeRemaining = max(0, deathShakeRemaining - delta)
 
+        for index in ballTrail.indices {
+            ballTrail[index].age += delta
+        }
+        ballTrail.removeAll { $0.age >= 0.20 }
+
         for index in particles.indices {
             particles[index].age += delta
             particles[index].x += particles[index].velocityX * delta
@@ -300,6 +322,33 @@ final class GameSession: ObservableObject {
             particles[index].velocityY += 210 * delta
         }
         particles.removeAll { $0.age >= $0.lifetime }
+    }
+
+    private func updateBallTrail(from previousX: CGFloat, to currentX: CGFloat) {
+        let distance = currentX - previousX
+        guard abs(distance) >= 2 else { return }
+
+        let count = min(max(1, Int(abs(distance) / 6)), 16)
+        for step in 1...count {
+            let fraction = CGFloat(step) / CGFloat(count)
+            ballTrail.append(BallTrailPoint(x: previousX + distance * fraction, age: 0))
+        }
+        if ballTrail.count > 36 {
+            ballTrail.removeFirst(ballTrail.count - 36)
+        }
+    }
+
+    private func drawBallTrail(y: CGFloat, radius: CGFloat, in context: CGContext) {
+        for point in ballTrail {
+            let progress = min(1, point.age / 0.20)
+            let dotRadius = radius * (0.30 - 0.10 * progress)
+            let rect = CGRect(x: point.x - dotRadius, y: y - dotRadius, width: dotRadius * 2, height: dotRadius * 2)
+            let alpha = 0.16 * (1 - progress)
+            context.setShadow(offset: .zero, blur: 7, color: UIColor.systemPurple.withAlphaComponent(alpha).cgColor)
+            context.setFillColor(UIColor(red: 0.72, green: 0.35, blue: 1, alpha: alpha).cgColor)
+            context.fillEllipse(in: rect)
+        }
+        context.setShadow(offset: .zero, blur: 0, color: nil)
     }
 
     private func ballRadius(in size: CGSize) -> CGFloat {
@@ -320,7 +369,7 @@ final class GameSession: ObservableObject {
         )
         let radius = min(16, rect.width * 0.20)
         let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-        let element = SigilElement(rawValue: tile.lane) ?? .fire
+        let element = tile.element
         let colorSpace = CGColorSpaceCreateDeviceRGB()
 
         context.saveGState()
@@ -362,66 +411,6 @@ final class GameSession: ObservableObject {
         context.setStrokeColor(UIColor.white.withAlphaComponent(0.50).cgColor)
         context.setLineWidth(2)
         context.strokePath()
-
-        let symbolSize = min(rect.height * 0.50, rect.width * 0.58)
-        drawSymbol(tile.lane, center: CGPoint(x: rect.midX, y: rect.midY), size: symbolSize, in: context, color: element.color)
-    }
-
-    private func drawSymbol(_ lane: Int, center: CGPoint, size: CGFloat, in context: CGContext, color: UIColor) {
-        let left = center.x - size / 2
-        let top = center.y - size / 2
-        func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: left + size * x, y: top + size * y)
-        }
-
-        let path = CGMutablePath()
-        switch lane {
-        case 0:
-            path.move(to: point(0.52, 0.04))
-            path.addCurve(to: point(0.72, 0.48), control1: point(0.49, 0.22), control2: point(0.86, 0.30))
-            path.addCurve(to: point(0.51, 0.96), control1: point(0.95, 0.78), control2: point(0.74, 0.96))
-            path.addCurve(to: point(0.26, 0.67), control1: point(0.26, 0.99), control2: point(0.11, 0.86))
-            path.addCurve(to: point(0.52, 0.04), control1: point(0.21, 0.37), control2: point(0.46, 0.24))
-            path.closeSubpath()
-        case 1:
-            path.move(to: point(0.50, 0.04))
-            path.addCurve(to: point(0.18, 0.62), control1: point(0.34, 0.31), control2: point(0.18, 0.43))
-            path.addCurve(to: point(0.50, 0.96), control1: point(0.18, 0.84), control2: point(0.33, 0.96))
-            path.addCurve(to: point(0.82, 0.62), control1: point(0.67, 0.96), control2: point(0.82, 0.84))
-            path.addCurve(to: point(0.50, 0.04), control1: point(0.82, 0.43), control2: point(0.66, 0.31))
-            path.closeSubpath()
-        case 2:
-            path.move(to: point(0.17, 0.83))
-            path.addCurve(to: point(0.81, 0.15), control1: point(0.20, 0.34), control2: point(0.54, 0.13))
-            path.addCurve(to: point(0.28, 0.88), control1: point(0.84, 0.70), control2: point(0.57, 0.91))
-            path.closeSubpath()
-        default:
-            path.move(to: point(0.59, 0.02))
-            path.addLine(to: point(0.27, 0.54))
-            path.addLine(to: point(0.48, 0.54))
-            path.addLine(to: point(0.38, 0.98))
-            path.addLine(to: point(0.76, 0.39))
-            path.addLine(to: point(0.55, 0.39))
-            path.closeSubpath()
-        }
-
-        context.saveGState()
-        context.addPath(path)
-        context.setShadow(offset: .zero, blur: 8, color: color.withAlphaComponent(0.78).cgColor)
-        context.setFillColor(UIColor.white.withAlphaComponent(0.93).cgColor)
-        context.fillPath()
-        context.setShadow(offset: .zero, blur: 0, color: nil)
-
-        if lane == 2 {
-            context.beginPath()
-            context.move(to: point(0.28, 0.80))
-            context.addLine(to: point(0.69, 0.28))
-            context.setStrokeColor(UIColor.white.withAlphaComponent(0.90).cgColor)
-            context.setLineWidth(max(1.1, size * 0.055))
-            context.setLineCap(.round)
-            context.strokePath()
-        }
-        context.restoreGState()
     }
 
     private func drawBall(x: CGFloat, y: CGFloat, radius: CGFloat, in context: CGContext) {

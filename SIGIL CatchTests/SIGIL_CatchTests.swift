@@ -47,6 +47,18 @@ struct SIGIL_CatchTests {
         #expect(GameRules.frameDelta(previousTime: 1, currentTime: 2) == 0.033)
     }
 
+    @Test func ballFollowEasesTowardTheFingerWithoutSnappingOrOvershooting() {
+        let firstFrame = GameRules.easedPosition(current: 0, target: 100, delta: 1.0 / 60.0)
+        #expect(firstFrame > 0)
+        #expect(firstFrame < 100)
+
+        let settled = (0..<120).reduce(CGFloat(0)) { position, _ in
+            GameRules.easedPosition(current: position, target: 100, delta: 1.0 / 60.0)
+        }
+        #expect(settled <= 100)
+        #expect(abs(settled - 100) < 0.01)
+    }
+
     @Test func bestScoreProgressStopsAtTheSavedRecord() {
         #expect(GameRules.bestScoreProgress(score: 7, bestScore: 14) == 0.5)
         #expect(GameRules.bestScoreProgress(score: 20, bestScore: 14) == 1)

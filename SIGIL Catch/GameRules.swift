@@ -15,6 +15,14 @@ enum GameRules {
     static let laneCount = 4
     static let restartDelay: TimeInterval = 0.45
     static let maximumFrameDelta: TimeInterval = 0.033
+    static let ballFollowResponse: CGFloat = 0.055
+
+    static func easedPosition(current: CGFloat, target: CGFloat, delta: CGFloat) -> CGFloat {
+        guard delta > 0 else { return current }
+        let safeResponse = max(ballFollowResponse, 0.001)
+        let progress = 1 - exp(-Double(delta / safeResponse))
+        return current + (target - current) * CGFloat(progress)
+    }
 
     static func fallSpeed(forScore score: Int) -> CGFloat {
         min(900 + CGFloat(max(0, score)) * 22, 2_300)

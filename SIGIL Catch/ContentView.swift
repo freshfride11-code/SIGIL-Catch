@@ -56,7 +56,8 @@ struct ContentView: View {
                             glow: ArcadePalette.orange.opacity(0.45),
                             tracking: 2
                         )
-                        .padding(.horizontal, 24)
+                        // Stay clear of the sound, music and haptics buttons; big scores shrink to fit.
+                        .frame(maxWidth: max(140, fieldWidth - 224))
                         // Digits roll up as the score climbs in 60s.
                         .contentTransition(.numericText(value: Double(game.score)))
                         .animation(.snappy(duration: 0.22), value: game.score)
@@ -269,10 +270,10 @@ struct ContentView: View {
         )
         .compositingGroup()
         .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 6)
-        .overlay(alignment: .topTrailing) {
+        .overlay(alignment: .bottomTrailing) {
             if game.isNewBest {
                 newBestBurst
-                    .offset(x: 26, y: -30)
+                    .offset(x: 30, y: 52)
             }
         }
         .rotationEffect(.degrees(2))

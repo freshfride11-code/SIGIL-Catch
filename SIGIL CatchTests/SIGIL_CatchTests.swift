@@ -11,6 +11,13 @@ struct SIGIL_CatchTests {
         #expect(GameRules.circleIntersectsRectangle(center: ball, radius: 28 * 1.08, rectangle: tile))
     }
 
+    @Test func quickHorizontalSwipeCatchesTilesAlongTheOrbPath() {
+        let tile = CGRect(x: 40, y: 100, width: 20, height: 80)
+        #expect(GameRules.horizontalSweepIntersectsRectangle(fromX: 10, toX: 90, centerY: 140, radius: 15, rectangle: tile))
+        #expect(!GameRules.horizontalSweepIntersectsRectangle(fromX: 10, toX: 20, centerY: 140, radius: 15, rectangle: tile))
+        #expect(!GameRules.horizontalSweepIntersectsRectangle(fromX: 10, toX: 90, centerY: 80, radius: 15, rectangle: tile))
+    }
+
     @Test func detectsMissedTileAfterItPassesTheBall() {
         #expect(GameRules.hasMissedTile(tileTop: 731, ballY: 700, ballRadius: 30))
         #expect(!GameRules.hasMissedTile(tileTop: 730, ballY: 700, ballRadius: 30))
@@ -49,7 +56,7 @@ struct SIGIL_CatchTests {
 
     @Test func ballFollowEasesTowardTheFingerWithoutSnappingOrOvershooting() {
         let firstFrame = GameRules.easedPosition(current: 0, target: 100, delta: 1.0 / 60.0)
-        #expect(firstFrame > 0)
+        #expect(firstFrame > 45)
         #expect(firstFrame < 100)
 
         let settled = (0..<120).reduce(CGFloat(0)) { position, _ in

@@ -181,8 +181,10 @@ final class GameSession: ObservableObject {
                 width: max(1, laneWidth - 8),
                 height: tileHeight
             )
-            if GameRules.circleIntersectsRectangle(
-                center: CGPoint(x: ballX, y: ballY),
+            if GameRules.horizontalSweepIntersectsRectangle(
+                fromX: previousBallX,
+                toX: ballX,
+                centerY: ballY,
                 radius: catchRadius,
                 rectangle: tileRect
             ) {

@@ -15,7 +15,7 @@ enum GameRules {
     static let laneCount = 4
     static let restartDelay: TimeInterval = 0.45
     static let maximumFrameDelta: TimeInterval = 0.033
-    static let ballFollowResponse: CGFloat = 0.055
+    static let ballFollowResponse: CGFloat = 0.024
 
     static func easedPosition(current: CGFloat, target: CGFloat, delta: CGFloat) -> CGFloat {
         guard delta > 0 else { return current }
@@ -77,6 +77,24 @@ enum GameRules {
         let dx = center.x - closestX
         let dy = center.y - closestY
         return dx * dx + dy * dy <= radius * radius
+    }
+
+    static func horizontalSweepIntersectsRectangle(
+        fromX: CGFloat,
+        toX: CGFloat,
+        centerY: CGFloat,
+        radius: CGFloat,
+        rectangle: CGRect
+    ) -> Bool {
+        let closestY = min(max(centerY, rectangle.minY), rectangle.maxY)
+        let verticalDistance = abs(centerY - closestY)
+        guard verticalDistance <= radius else { return false }
+
+        let horizontalReach = sqrt(max(0, radius * radius - verticalDistance * verticalDistance))
+        let sweepMinX = min(fromX, toX)
+        let sweepMaxX = max(fromX, toX)
+        return sweepMaxX >= rectangle.minX - horizontalReach
+            && sweepMinX <= rectangle.maxX + horizontalReach
     }
 
     static func hasMissedTile(tileTop: CGFloat, ballY: CGFloat, ballRadius: CGFloat) -> Bool {

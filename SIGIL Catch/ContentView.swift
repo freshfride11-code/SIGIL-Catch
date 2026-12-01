@@ -33,6 +33,9 @@ struct ContentView: View {
                         Text("\(game.score)")
                             .font(.system(size: 68, weight: .semibold, design: .rounded))
                             .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                            .padding(.horizontal, 24)
                             .foregroundStyle(.white)
                             .scaleEffect(game.scorePulse.isMultiple(of: 2) ? 1 : 1.12)
                             .animation(.spring(response: 0.2, dampingFraction: 0.48), value: game.scorePulse)
@@ -59,23 +62,9 @@ struct ContentView: View {
                     .accessibilityLabel("Score \(game.score), best \(game.bestScore)")
 
                     if game.phase == .ready {
-                        VStack(spacing: 8) {
-                            Text("Hold to start")
-                                .font(.system(size: 32, weight: .bold, design: .rounded))
-                                .foregroundStyle(Color(red: 0.93, green: 0.90, blue: 1))
-
-                            Text("Slide to catch every tile. Miss one and you lose.")
-                                .font(.system(size: 15, weight: .medium, design: .rounded))
-                                .foregroundStyle(Color(red: 0.67, green: 0.60, blue: 0.81))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.82)
-
-                            Text("Catch dead centre for PERFECT. Chain them for x2, x3.")
-                                .font(.system(size: 13, weight: .medium, design: .rounded))
-                                .foregroundStyle(Color(red: 0.81, green: 0.56, blue: 1).opacity(0.85))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.75)
-                        }
+                        Text("Hold to start")
+                            .font(.system(size: 32, weight: .bold, design: .rounded))
+                            .foregroundStyle(Color(red: 0.93, green: 0.90, blue: 1))
                         .padding(.horizontal, 22)
                         .position(x: fieldWidth / 2, y: geometry.size.height * 0.82)
                     }

@@ -24,16 +24,58 @@ enum GameRules {
         return current + (target - current) * CGFloat(progress)
     }
 
-    static func fallSpeed(forScore score: Int) -> CGFloat {
-        min(900 + CGFloat(max(0, score)) * 22, 2_300)
+    // MARK: Pace
+
+    /// The run speeds up in stages, by tiles caught (not score): each stage holds
+    /// a steady pace, then a short ramp of `speedRampTiles` catches lifts it to the
+    /// next. It starts slow (about 1.2 tiles a second) and only reaches full speed
+    /// after 200 catches.
+    static let speedStages: [(fromCatch: Int, speed: CGFloat)] = [
+        (0, 380),
+        (15, 560),
+        (35, 800),
+        (60, 1_080),
+        (90, 1_400),
+        (125, 1_750),
+        (160, 2_050),
+        (200, 2_300),
+    ]
+    static let speedRampTiles = 6
+    /// Within a stage the pace still creeps up a little, so it never feels static.
+    static let inStageSpeedCreep: CGFloat = 2
+
+    /// Which pace stage (0 = the opening stage) this many catches has reached.
+    static func speedStage(forTilesCaught caught: Int) -> Int {
+        let caught = max(0, caught)
+        return (speedStages.lastIndex { caught >= $0.fromCatch }) ?? 0
     }
 
-    static func spawnGapMultiplier(forScore score: Int) -> CGFloat {
-        max(1.5, 2.0 - CGFloat(max(0, score)) * 0.01)
+    static func fallSpeed(forTilesCaught caught: Int) -> CGFloat {
+        let caught = max(0, caught)
+        let stage = speedStage(forTilesCaught: caught)
+        let current = speedStages[stage]
+        guard stage + 1 < speedStages.count else { return current.speed }
+        let next = speedStages[stage + 1]
+        let rampStart = next.fromCatch - speedRampTiles
+        let creep = CGFloat(min(caught, rampStart) - current.fromCatch) * inStageSpeedCreep
+        guard caught > rampStart else { return current.speed + creep }
+        let plateau = current.speed + creep
+        let progress = CGFloat(caught - rampStart) / CGFloat(speedRampTiles)
+        return plateau + (next.speed - plateau) * progress
     }
 
-    static func shouldSpawnDoubleTile<R: RandomNumberGenerator>(forScore score: Int, using generator: inout R) -> Bool {
-        guard score >= 10 else { return false }
+    static var maximumFallSpeed: CGFloat { speedStages.last?.speed ?? 2_300 }
+
+    /// Gap between tiles, in tile heights: roomy at first, tighter as the run goes on.
+    static func spawnGapMultiplier(forTilesCaught caught: Int) -> CGFloat {
+        max(1.5, 2.0 - CGFloat(max(0, caught)) * 0.004)
+    }
+
+    /// Double tiles (two lanes at once) only start once the opening stages are over.
+    static let doubleTilesFromCatch = 35
+
+    static func shouldSpawnDoubleTile<R: RandomNumberGenerator>(forTilesCaught caught: Int, using generator: inout R) -> Bool {
+        guard caught >= doubleTilesFromCatch else { return false }
         return Double.random(in: 0..<1, using: &generator) < 0.25
     }
 
@@ -149,9 +191,17 @@ enum GameRules {
         comboThresholds.first { streak >= $0.streak }?.multiplier ?? 1
     }
 
-    /// A good catch is worth 1, a Perfect 2, times the current multiplier.
+    /// Every tile caught is worth 60; a Perfect doubles it to 120. Both are then
+    /// multiplied by the combo (x2, x3), so a Perfect at x3 is worth 360.
+    static let pointsPerTile = 60
+
     static func points(for quality: CatchQuality, multiplier: Int) -> Int {
-        (quality == .perfect ? 2 : 1) * max(1, multiplier)
+        pointsPerTile * (quality == .perfect ? 2 : 1) * max(1, multiplier)
+    }
+
+    /// Best scores saved before tiles were worth 60 were counted in single points.
+    static func migratedBestScore(legacyBest: Int) -> Int {
+        max(0, legacyBest) * pointsPerTile
     }
 
     // MARK: Sound pacing
@@ -188,8 +238,8 @@ enum GameRules {
         let cutoff = caught >= fullMelodyCatches
             ? openMelodyCutoff
             : closedMelodyCutoff * pow(openMelodyCutoff / closedMelodyCutoff, progress * 0.8)
-        let baseSpeed = fallSpeed(forScore: 0)
-        let speedProgress = Float((fallSpeed(forScore: caught) - baseSpeed) / (fallSpeed(forScore: 1_000) - baseSpeed))
+        let baseSpeed = fallSpeed(forTilesCaught: 0)
+        let speedProgress = Float((fallSpeed(forTilesCaught: caught) - baseSpeed) / (maximumFallSpeed - baseSpeed))
         return MusicMix(
             drums: caught >= drumsEntryCatches ? 1 : 0,
             bass: caught >= bassEntryCatches ? 1 : 0,

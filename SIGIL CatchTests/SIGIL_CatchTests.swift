@@ -78,20 +78,48 @@ struct SIGIL_CatchTests {
         #expect(abs(session.ballX - 300) < 1)
     }
 
-    @Test func fallSpeedStartsFastAndCapsAt2300() {
-        #expect(GameRules.fallSpeed(forScore: 0) == 900)
-        #expect(GameRules.fallSpeed(forScore: 30) == 1_560)
-        #expect(GameRules.fallSpeed(forScore: 100) == 2_300)
+    @Test func runStartsSlowAndSpeedsUpInStagesUntil2300() {
+        #expect(GameRules.fallSpeed(forTilesCaught: 0) == 380)
+        #expect(GameRules.fallSpeed(forTilesCaught: 15) == 560)
+        #expect(GameRules.fallSpeed(forTilesCaught: 35) == 800)
+        #expect(GameRules.fallSpeed(forTilesCaught: 200) == 2_300)
+        #expect(GameRules.fallSpeed(forTilesCaught: 1_000) == 2_300)
+        // Never slows down, and each step is small: no sudden jumps.
+        let speeds = (0...260).map { GameRules.fallSpeed(forTilesCaught: $0) }
+        #expect(speeds == speeds.sorted())
+        for (a, b) in zip(speeds, speeds.dropFirst()) {
+            #expect(b - a <= 60)
+        }
     }
 
-    @Test func spawnSpacingUsesTheFasterDistanceRamp() {
-        #expect(GameRules.spawnGapMultiplier(forScore: 0) == 2.0)
-        #expect(GameRules.spawnGapMultiplier(forScore: 50) == 1.5)
+    @Test func eachStageHoldsItsPaceBeforeTheNextRamp() {
+        // Inside the opening stage the pace only creeps up slightly...
+        #expect(GameRules.fallSpeed(forTilesCaught: 9) - GameRules.fallSpeed(forTilesCaught: 0) <= 20)
+        // ...then the ramp lifts it to the next stage.
+        #expect(GameRules.fallSpeed(forTilesCaught: 14) > GameRules.fallSpeed(forTilesCaught: 9) + 100)
+        #expect(GameRules.speedStage(forTilesCaught: 0) == 0)
+        #expect(GameRules.speedStage(forTilesCaught: 14) == 0)
+        #expect(GameRules.speedStage(forTilesCaught: 15) == 1)
+        #expect(GameRules.speedStage(forTilesCaught: 500) == GameRules.speedStages.count - 1)
     }
 
-    @Test func doubleTilesBeginAtScoreTenAndUseAnotherLane() {
+    @Test func openingPaceIsUnderTwoTilesASecond() {
+        let tileHeight = GameRules.tileHeight(laneWidth: 390 / 4, screenHeight: 844)
+        let secondsPerTile = tileHeight * GameRules.spawnGapMultiplier(forTilesCaught: 0) / GameRules.fallSpeed(forTilesCaught: 0)
+        #expect(1 / secondsPerTile < 2)
+    }
+
+    @Test func spawnSpacingTightensGraduallyToAFloor() {
+        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 0) == 2.0)
+        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 50) > 1.5)
+        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 125) == 1.5)
+    }
+
+    @Test func doubleTilesWaitForTheThirdStageAndUseAnotherLane() {
         var random = SeedableRandomNumberGenerator(seed: 22)
-        #expect(!GameRules.shouldSpawnDoubleTile(forScore: 9, using: &random))
+        for caught in 0..<GameRules.doubleTilesFromCatch {
+            #expect(!GameRules.shouldSpawnDoubleTile(forTilesCaught: caught, using: &random))
+        }
         #expect(GameRules.differentLane(from: 2, using: &random) != 2)
     }
 
@@ -150,22 +178,29 @@ struct SIGIL_CatchTests {
         #expect(GameRules.multiplier(forPerfectStreak: 40) == 3)
     }
 
-    @Test func perfectIsWorthTwoTimesTheMultiplier() {
-        #expect(GameRules.points(for: .good, multiplier: 1) == 1)
-        #expect(GameRules.points(for: .perfect, multiplier: 1) == 2)
-        #expect(GameRules.points(for: .perfect, multiplier: 3) == 6)
-        #expect(GameRules.points(for: .good, multiplier: 0) == 1)
+    @Test func eachTileIsWorth60AndAPerfect120TimesTheMultiplier() {
+        #expect(GameRules.points(for: .good, multiplier: 1) == 60)
+        #expect(GameRules.points(for: .perfect, multiplier: 1) == 120)
+        #expect(GameRules.points(for: .perfect, multiplier: 2) == 240)
+        #expect(GameRules.points(for: .perfect, multiplier: 3) == 360)
+        #expect(GameRules.points(for: .good, multiplier: 0) == 60)
+    }
+
+    @Test func oldBestScoresAreConvertedTo60PointTiles() {
+        #expect(GameRules.migratedBestScore(legacyBest: 0) == 0)
+        #expect(GameRules.migratedBestScore(legacyBest: 42) == 2_520)
+        #expect(GameRules.migratedBestScore(legacyBest: -3) == 0)
     }
 
     @Test func comboBuildsWithPerfectsAndAnOffCentreCatchResetsIt() {
         var combo = ComboTracker()
         let awards = (0..<6).map { _ in combo.register(.perfect) }
-        #expect(awards.map(\.points) == [2, 2, 4, 4, 4, 6])
+        #expect(awards.map(\.points) == [120, 120, 240, 240, 240, 360])
         #expect(awards.map(\.multiplierIncreased) == [false, false, true, false, false, true])
         #expect(combo.multiplier == 3)
 
         let broken = combo.register(.good)
-        #expect(broken.points == 1)
+        #expect(broken.points == 60)
         #expect(broken.multiplier == 1)
         #expect(broken.comboBroken)
         #expect(combo.perfectStreak == 0)
@@ -244,15 +279,15 @@ struct SIGIL_CatchTests {
         #expect(session.tilesCaught >= 30)
         #expect(session.perfectCatches >= 20)
         #expect(maxMultiplier == 3)
-        #expect(session.score > session.tilesCaught * 2)
+        #expect(session.score > session.tilesCaught * 120)
     }
 
-    @MainActor @Test func offCentreCatchesScoreOnePointEachAndNeverBuildACombo() {
+    @MainActor @Test func offCentreCatchesScore60EachAndNeverBuildACombo() {
         let (session, maxMultiplier) = autopilotRun(offset: 30, tiles: 20)
         #expect(session.tilesCaught >= 20)
         #expect(session.perfectCatches <= 2)
         #expect(maxMultiplier == 1)
-        #expect(session.score == session.tilesCaught + session.perfectCatches)
+        #expect(session.score == (session.tilesCaught + session.perfectCatches) * 60)
     }
 
     @MainActor @Test func musicLayersFollowTilesCaughtNotTheBoostedScore() {

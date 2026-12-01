@@ -86,7 +86,9 @@ final class GameSession: ObservableObject {
     private(set) var tilesCaught = 0
     private(set) var perfectCatches = 0
 
-    private static let bestKey = "sigil-catch-best"
+    /// Best score in 60-per-tile points. The old key held single points.
+    private static let bestKey = "sigil-catch-best-v2"
+    private static let legacyBestKey = "sigil-catch-best"
     private static let soundKey = "sigil-catch-sound-enabled"
     private static let hapticsKey = "sigil-catch-haptics-enabled"
     private static let musicKey = "sigil-catch-music-enabled"
@@ -118,6 +120,10 @@ final class GameSession: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
+        if defaults.object(forKey: Self.bestKey) == nil {
+            let migrated = GameRules.migratedBestScore(legacyBest: defaults.integer(forKey: Self.legacyBestKey))
+            defaults.set(migrated, forKey: Self.bestKey)
+        }
         bestScore = defaults.integer(forKey: Self.bestKey)
         soundEnabled = defaults.object(forKey: Self.soundKey) as? Bool ?? true
         hapticsEnabled = defaults.object(forKey: Self.hapticsKey) as? Bool ?? true
@@ -193,7 +199,7 @@ final class GameSession: ObservableObject {
         targetBallX = ballX
         let height = GameRules.tileHeight(laneWidth: size.width / CGFloat(GameRules.laneCount), screenHeight: size.height)
         spawnTile(top: -height, in: size)
-        distanceToNextSpawn = height * GameRules.spawnGapMultiplier(forScore: 0)
+        distanceToNextSpawn = height * GameRules.spawnGapMultiplier(forTilesCaught: 0)
         lastFrameTime = now
         hapticFeedback.prepare()
         phase = .running
@@ -235,7 +241,7 @@ final class GameSession: ObservableObject {
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let ballY = size.height * 0.78
         let radius = ballRadius(in: size)
-        let speed = GameRules.fallSpeed(forScore: tilesCaught)
+        let speed = GameRules.fallSpeed(forTilesCaught: tilesCaught)
         let travel = speed * delta
 
         for index in tiles.indices {
@@ -245,7 +251,7 @@ final class GameSession: ObservableObject {
         distanceToNextSpawn -= travel
         while distanceToNextSpawn <= 0 {
             let pairOffset = spawnTile(top: -tileHeight, in: size)
-            distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(forScore: tilesCaught) + pairOffset
+            distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(forTilesCaught: tilesCaught) + pairOffset
         }
 
         let catchRadius = radius * 1.08
@@ -338,7 +344,7 @@ final class GameSession: ObservableObject {
         nextTileID &+= 1
         previousLane = firstLane
 
-        guard GameRules.shouldSpawnDoubleTile(forScore: tilesCaught, using: &random) else { return 0 }
+        guard GameRules.shouldSpawnDoubleTile(forTilesCaught: tilesCaught, using: &random) else { return 0 }
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let pairOffset = tileHeight * 0.85

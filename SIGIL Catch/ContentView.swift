@@ -273,7 +273,7 @@ struct ContentView: View {
         .overlay(alignment: .bottomTrailing) {
             if game.isNewBest {
                 newBestBurst
-                    .offset(x: 30, y: 52)
+                    .offset(x: 52, y: 8)
             }
         }
         .rotationEffect(.degrees(2))
@@ -303,12 +303,12 @@ struct ContentView: View {
                 .fill(ArcadePalette.yellow)
                 .overlay(StarburstShape().stroke(ArcadePalette.ink, lineWidth: 2.5))
             Text(verbatim: "NEW\nBEST!")
-                .font(GameFonts.display(15))
+                .font(GameFonts.display(13))
                 .multilineTextAlignment(.center)
                 .lineSpacing(-4)
                 .foregroundStyle(ArcadePalette.ink)
         }
-        .frame(width: 84, height: 84)
+        .frame(width: 74, height: 74)
         .compositingGroup()
         .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 4)
         .rotationEffect(.degrees(14))

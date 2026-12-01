@@ -47,13 +47,15 @@ final class GameAudio {
     private let monoFormat = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
     private let stereoFormat = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 2)!
 
-    private var targetMix = GameRules.musicMix(forScore: 0, tilesCaught: 0)
+    private var targetMix = GameRules.musicMix(forTilesCaught: 0)
     private var stemLevels: [Stem: Float] = [:]
     private var cutoff = GameRules.closedMelodyCutoff
     private var musicFadeOutRemaining: Double?
     private(set) var isMusicPlaying = false
 
-    private static let musicVolume: Float = 0.62
+    private static let musicVolume: Float = 0.8
+    /// Effects sit about 7 dB under the music so fast streaks don't bury it.
+    private static let effectsGain: Float = 0.63
     private static let layerFadeSeconds: Float = 0.9
     private static let deathFadeSeconds: Double = 0.22
 
@@ -209,12 +211,14 @@ final class GameAudio {
 
     // MARK: Effects
 
-    func play(_ effect: Effect, volume: Float = 1) {
+    /// Plays an effect. `vary` nudges the level slightly each time so fast
+    /// repeats don't sound like a machine gun.
+    func play(_ effect: Effect, volume: Float = 1, vary: Bool = false) {
         guard let buffer = effectBuffers[effect], startEngine() else { return }
         let player = effectPlayers[nextEffectPlayer]
         nextEffectPlayer = (nextEffectPlayer + 1) % effectPlayers.count
         player.stop()
-        player.volume = volume
+        player.volume = volume * Self.effectsGain * (vary ? Float.random(in: 0.84...1) : 1)
         player.scheduleBuffer(buffer, at: nil, options: [])
         player.play()
     }
@@ -235,7 +239,7 @@ final class GameAudio {
         let player = tonePlayers[nextTonePlayer]
         nextTonePlayer = (nextTonePlayer + 1) % tonePlayers.count
         player.stop()
-        player.volume = volume
+        player.volume = volume * Self.effectsGain
         player.scheduleBuffer(buffer, at: nil, options: [])
         player.play()
     }
@@ -331,7 +335,7 @@ final class GameAudio {
     }
 
     nonisolated private static func makePluck(frequency: Double, format: AVAudioFormat) -> AVAudioPCMBuffer? {
-        let duration = 0.34
+        let duration = 0.24
         let frames = AVAudioFrameCount(format.sampleRate * duration)
         guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
               let samples = buffer.floatChannelData?[0] else { return nil }
@@ -339,11 +343,11 @@ final class GameAudio {
         let sampleRate = format.sampleRate
         for index in 0..<Int(frames) {
             let time = Double(index) / sampleRate
-            let attack = min(1, time / 0.004)
-            let decay = exp(-time / 0.11)
+            let attack = min(1, time / 0.008)
+            let decay = exp(-time / 0.07)
             let release = min(1, (duration - time) / 0.03)
             let phase = 2 * Double.pi * frequency * time
-            let tone = sin(phase) + 0.32 * sin(2 * phase) * exp(-time / 0.05) + 0.12 * sin(3 * phase) * exp(-time / 0.03)
+            let tone = sin(phase) + 0.45 * sin(2 * phase) * exp(-time / 0.06) + 0.08 * sin(3 * phase) * exp(-time / 0.03)
             samples[index] = Float(tone * attack * decay * max(0, release) * 0.17)
         }
         return buffer

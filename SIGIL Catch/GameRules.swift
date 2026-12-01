@@ -123,10 +123,10 @@ enum GameRules {
     }
 
     /// The catch tone climbs C major pentatonic (the music's key) one note per
-    /// catch over two octaves, C5 to A6, then starts the climb again, so a
+    /// catch over two octaves, C4 to A5, then starts the climb again, so a
     /// streak of catches plays a rising tune that never turns shrill.
     static func catchFrequency(forCatch catchNumber: Int) -> Double {
-        let pentatonic: [Double] = [523.25, 587.33, 659.25, 783.99, 880.00]
+        let pentatonic: [Double] = [261.63, 293.66, 329.63, 392.00, 440.00]
         let step = max(catchNumber - 1, 0) % (pentatonic.count * 2)
         let octave = step / pentatonic.count
         return pentatonic[step % pentatonic.count] * pow(2, Double(octave))
@@ -154,29 +154,45 @@ enum GameRules {
         (quality == .perfect ? 2 : 1) * max(1, multiplier)
     }
 
+    // MARK: Sound pacing
+
+    /// Tiles can be caught ten times a second at top speed. Element sounds and
+    /// the Perfect chime are spaced out so fast streaks stay musical, not noisy;
+    /// the pitched catch tone still plays on every catch.
+    static let minimumElementSoundGap: TimeInterval = 0.15
+    static let minimumCatchToneGap: TimeInterval = 0.11
+    static let minimumPerfectChimeGap: TimeInterval = 0.25
+
+    static func shouldPlay(now: TimeInterval, lastPlayed: TimeInterval?, minimumGap: TimeInterval) -> Bool {
+        guard let lastPlayed else { return true }
+        return now - lastPlayed >= minimumGap
+    }
+
     // MARK: Adaptive music
 
-    static let drumsEntryScore = 10
-    static let bassEntryScore = 25
-    static let fullMelodyScore = 50
+    static let drumsEntryCatches = 10
+    static let bassEntryCatches = 25
+    static let fullMelodyCatches = 50
     static let closedMelodyCutoff: Float = 900
     static let openMelodyCutoff: Float = 20_000
     static let maximumMusicTempoRate: Float = 1.08
 
-    /// What the music should sound like at this score: the melody plays from the
-    /// start behind a low-pass filter that opens fully at 50, drums join at 10 and
-    /// bass at 25. The tempo rises with the fall speed, up to 8% faster.
-    static func musicMix(forScore score: Int, tilesCaught: Int) -> MusicMix {
-        let score = max(0, score)
-        let progress = min(1, Float(score) / Float(fullMelodyScore))
-        let cutoff = score >= fullMelodyScore
+    /// What the music should sound like after this many catches: the melody plays
+    /// from the start behind a low-pass filter that opens fully at 50, drums join
+    /// at 10 and bass at 25. The tempo rises with the fall speed, up to 8% faster.
+    /// It follows tiles caught rather than the score, so Perfect bonuses do not
+    /// rush the build-up.
+    static func musicMix(forTilesCaught caught: Int) -> MusicMix {
+        let caught = max(0, caught)
+        let progress = min(1, Float(caught) / Float(fullMelodyCatches))
+        let cutoff = caught >= fullMelodyCatches
             ? openMelodyCutoff
             : closedMelodyCutoff * pow(openMelodyCutoff / closedMelodyCutoff, progress * 0.8)
         let baseSpeed = fallSpeed(forScore: 0)
-        let speedProgress = Float((fallSpeed(forScore: tilesCaught) - baseSpeed) / (fallSpeed(forScore: 1_000) - baseSpeed))
+        let speedProgress = Float((fallSpeed(forScore: caught) - baseSpeed) / (fallSpeed(forScore: 1_000) - baseSpeed))
         return MusicMix(
-            drums: score >= drumsEntryScore ? 1 : 0,
-            bass: score >= bassEntryScore ? 1 : 0,
+            drums: caught >= drumsEntryCatches ? 1 : 0,
+            bass: caught >= bassEntryCatches ? 1 : 0,
             melody: 1,
             melodyCutoff: cutoff,
             tempoRate: 1 + (maximumMusicTempoRate - 1) * min(1, max(0, speedProgress))

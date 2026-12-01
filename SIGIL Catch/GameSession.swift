@@ -96,6 +96,9 @@ final class GameSession: ObservableObject {
     private var floatingLabels: [FloatingLabel] = []
     private var comboGlow: CGFloat = 0
     private var perfectFlashRemaining: CGFloat = 0
+    private var lastElementSoundTime: TimeInterval?
+    private var lastPerfectChimeTime: TimeInterval?
+    private var lastCatchToneTime: TimeInterval?
     private let hapticFeedback = HapticFeedback()
     private var tiles: [FallingTile] = []
     private var particles: [CatchParticle] = []
@@ -136,7 +139,7 @@ final class GameSession: ObservableObject {
     }
 
     var currentMusicMix: MusicMix {
-        GameRules.musicMix(forScore: score, tilesCaught: tilesCaught)
+        GameRules.musicMix(forTilesCaught: tilesCaught)
     }
 
     private var musicAllowed: Bool { soundEnabled && musicEnabled }
@@ -167,6 +170,9 @@ final class GameSession: ObservableObject {
         score = 0
         tilesCaught = 0
         perfectCatches = 0
+        lastElementSoundTime = nil
+        lastPerfectChimeTime = nil
+        lastCatchToneTime = nil
         combo.reset()
         multiplier = 1
         perfectStreak = 0
@@ -392,12 +398,22 @@ final class GameSession: ObservableObject {
         }
 
         if soundEnabled {
-            audio.play(tile.element.catchEffect, volume: 0.55)
-            audio.playTone(frequency: GameRules.catchFrequency(forCatch: tilesCaught), volume: quality == .perfect ? 1 : 0.8)
+            if GameRules.shouldPlay(now: now, lastPlayed: lastElementSoundTime, minimumGap: GameRules.minimumElementSoundGap) {
+                audio.play(tile.element.catchEffect, volume: 0.25, vary: true)
+                lastElementSoundTime = now
+            }
+            // The rising tune is the Perfect reward: each Perfect plays the next note.
+            if quality == .perfect,
+               GameRules.shouldPlay(now: now, lastPlayed: lastCatchToneTime, minimumGap: GameRules.minimumCatchToneGap) {
+                audio.playTone(frequency: GameRules.catchFrequency(forCatch: perfectCatches), volume: 0.55)
+                lastCatchToneTime = now
+            }
             if award.multiplierIncreased {
-                audio.play(.comboUp, volume: 0.75)
-            } else if quality == .perfect {
-                audio.play(.perfect, volume: 0.45)
+                audio.play(.comboUp, volume: 0.5)
+            } else if quality == .perfect,
+                      GameRules.shouldPlay(now: now, lastPlayed: lastPerfectChimeTime, minimumGap: GameRules.minimumPerfectChimeGap) {
+                audio.play(.perfect, volume: 0.22)
+                lastPerfectChimeTime = now
             }
         }
         if hapticsEnabled {

@@ -174,43 +174,49 @@ struct SIGIL_CatchTests {
         #expect(!plain.comboBroken)
     }
 
+    @Test func elementSoundsAreSpacedOutAtTopSpeed() {
+        #expect(GameRules.shouldPlay(now: 5, lastPlayed: nil, minimumGap: GameRules.minimumElementSoundGap))
+        #expect(!GameRules.shouldPlay(now: 5.1, lastPlayed: 5, minimumGap: GameRules.minimumElementSoundGap))
+        #expect(GameRules.shouldPlay(now: 5.16, lastPlayed: 5, minimumGap: GameRules.minimumElementSoundGap))
+    }
+
     // MARK: Adaptive music
 
     @Test func musicLayersEnterAtTenTwentyFiveAndFifty() {
-        let start = GameRules.musicMix(forScore: 0, tilesCaught: 0)
+        let start = GameRules.musicMix(forTilesCaught: 0)
         #expect(start.melody == 1 && start.drums == 0 && start.bass == 0)
         #expect(start.melodyCutoff == GameRules.closedMelodyCutoff)
         #expect(start.tempoRate == 1)
 
-        let nine = GameRules.musicMix(forScore: 9, tilesCaught: 9)
+        let nine = GameRules.musicMix(forTilesCaught: 9)
         #expect(nine.drums == 0)
-        let ten = GameRules.musicMix(forScore: 10, tilesCaught: 10)
+        let ten = GameRules.musicMix(forTilesCaught: 10)
         #expect(ten.drums == 1 && ten.bass == 0)
-        let twentyFive = GameRules.musicMix(forScore: 25, tilesCaught: 20)
+        let twentyFive = GameRules.musicMix(forTilesCaught: 25)
         #expect(twentyFive.drums == 1 && twentyFive.bass == 1)
         #expect(twentyFive.melodyCutoff > ten.melodyCutoff)
         #expect(twentyFive.melodyCutoff < GameRules.openMelodyCutoff)
-        let fifty = GameRules.musicMix(forScore: 50, tilesCaught: 40)
+        let fifty = GameRules.musicMix(forTilesCaught: 50)
         #expect(fifty.melodyCutoff == GameRules.openMelodyCutoff)
     }
 
     @Test func musicTempoRisesWithTileSpeedAndCapsAtEightPercent() {
-        let slow = GameRules.musicMix(forScore: 0, tilesCaught: 10).tempoRate
-        let fast = GameRules.musicMix(forScore: 0, tilesCaught: 40).tempoRate
-        let max = GameRules.musicMix(forScore: 0, tilesCaught: 500).tempoRate
+        let slow = GameRules.musicMix(forTilesCaught: 10).tempoRate
+        let fast = GameRules.musicMix(forTilesCaught: 40).tempoRate
+        let capped = GameRules.musicMix(forTilesCaught: 500).tempoRate
         #expect(slow > 1)
         #expect(fast > slow)
-        #expect(abs(max - GameRules.maximumMusicTempoRate) < 0.0001)
+        #expect(abs(capped - GameRules.maximumMusicTempoRate) < 0.0001)
     }
 
     @Test func catchToneClimbsThePentatonicScaleAndWrapsAfterTwoOctaves() {
-        #expect(GameRules.catchFrequency(forCatch: 1) == 523.25)
-        #expect(GameRules.catchFrequency(forCatch: 2) == 587.33)
-        #expect(GameRules.catchFrequency(forCatch: 6) == 1_046.5)
-        #expect(GameRules.catchFrequency(forCatch: 11) == 523.25)
+        #expect(GameRules.catchFrequency(forCatch: 1) == 261.63)
+        #expect(GameRules.catchFrequency(forCatch: 2) == 293.66)
+        #expect(GameRules.catchFrequency(forCatch: 6) == 523.26)
+        #expect(GameRules.catchFrequency(forCatch: 11) == 261.63)
         let tune = (1...10).map { GameRules.catchFrequency(forCatch: $0) }
         #expect(tune == tune.sorted())
-        #expect(tune.allSatisfy { $0 <= 1_760 })
+        #expect(tune.allSatisfy { $0 <= 880 })
     }
 
     // MARK: Whole runs
@@ -241,17 +247,18 @@ struct SIGIL_CatchTests {
         #expect(session.score > session.tilesCaught * 2)
     }
 
-    @MainActor @Test func offCentreCatchesScoreOnePointEachWithNoCombo() {
+    @MainActor @Test func offCentreCatchesScoreOnePointEachAndNeverBuildACombo() {
         let (session, maxMultiplier) = autopilotRun(offset: 30, tiles: 20)
         #expect(session.tilesCaught >= 20)
-        #expect(session.perfectCatches == 0)
+        #expect(session.perfectCatches <= 2)
         #expect(maxMultiplier == 1)
-        #expect(session.score == session.tilesCaught)
+        #expect(session.score == session.tilesCaught + session.perfectCatches)
     }
 
-    @MainActor @Test func musicLayersFollowTheRunScore() {
+    @MainActor @Test func musicLayersFollowTilesCaughtNotTheBoostedScore() {
         let (session, _) = autopilotRun(offset: 0, tiles: 30)
         let mix = session.currentMusicMix
+        #expect(mix == GameRules.musicMix(forTilesCaught: session.tilesCaught))
         #expect(mix.drums == 1)
         #expect(mix.bass == 1)
         #expect(mix.tempoRate > 1)

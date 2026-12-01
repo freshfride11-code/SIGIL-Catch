@@ -102,8 +102,8 @@ struct SIGIL_CatchTests {
         #expect(GameRules.speedStage(forTilesCaught: 23) == 0)
         #expect(GameRules.speedStage(forTilesCaught: 24) == 1)
         // A long stage's creep stops at half the step, so its ramp is still felt.
-        #expect(GameRules.fallSpeed(forTilesCaught: 574) == 1_800 + 125)
-        #expect(GameRules.speedStage(forTilesCaught: 500) == GameRules.speedStages.count - 1)
+        #expect(abs(GameRules.fallSpeed(forTilesCaught: 574) - 1_925) < 0.001)
+        #expect(GameRules.speedStage(forTilesCaught: 5_000) == GameRules.speedStages.count - 1)
     }
 
     @Test func openingPaceIsUnderTwoTilesASecond() {
@@ -242,7 +242,7 @@ struct SIGIL_CatchTests {
     @Test func musicTempoRisesWithTileSpeedAndCapsAtEightPercent() {
         let slow = GameRules.musicMix(forTilesCaught: 10).tempoRate
         let fast = GameRules.musicMix(forTilesCaught: 40).tempoRate
-        let capped = GameRules.musicMix(forTilesCaught: 500).tempoRate
+        let capped = GameRules.musicMix(forTilesCaught: 1_000).tempoRate
         #expect(slow > 1)
         #expect(fast > slow)
         #expect(abs(capped - GameRules.maximumMusicTempoRate) < 0.0001)

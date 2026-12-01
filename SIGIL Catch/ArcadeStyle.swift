@@ -75,7 +75,7 @@ struct ArcadeLabel: View {
             styled
         }
         .lineLimit(1)
-        .minimumScaleFactor(0.6)
+        .minimumScaleFactor(0.5)
         .compositingGroup()
         .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: depth)
         .shadow(color: glow, radius: 16)

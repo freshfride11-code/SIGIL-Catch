@@ -23,8 +23,58 @@ struct SIGIL_CatchTests {
         #expect(!GameRules.hasMissedTile(tileTop: 730, ballY: 700, ballRadius: 30))
     }
 
-    @Test func liftingFingerEndsTheRunAsReleased() {
-        #expect(GameRules.endReason(for: .fingerLifted) == .released)
+    @Test func missingATileEndsTheRunAsMissed() {
+        #expect(GameRules.endReason(for: .missedTile) == .missed)
+    }
+
+    @MainActor @Test func liftingFingerDoesNotEndTheRun() {
+        let session = GameSession()
+        let size = CGSize(width: 390, height: 844)
+        session.beginTouch(x: 100, size: size, now: 0, seed: 7)
+        session.update(at: 1.0 / 60.0, size: size)
+
+        session.endTouch(now: 2.0 / 60.0)
+
+        #expect(session.phase == .running)
+        #expect(session.endReason == nil)
+    }
+
+    @MainActor @Test func afterLiftingTheBallStaysAndOnlyAMissedTileEndsTheRun() {
+        let session = GameSession()
+        let size = CGSize(width: 390, height: 844)
+        session.beginTouch(x: 100, size: size, now: 0, seed: 7)
+        session.endTouch(now: 0)
+        let ballXAtLift = session.ballX
+
+        var now: TimeInterval = 0
+        while session.phase == .running && now < 30 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+            #expect(session.ballX == ballXAtLift)
+        }
+
+        #expect(session.phase == .gameOver)
+        #expect(session.endReason == .missed)
+    }
+
+    @MainActor @Test func touchingAgainAfterLiftingTakesBackTheBallWithoutRestarting() {
+        let session = GameSession()
+        let size = CGSize(width: 390, height: 844)
+        session.beginTouch(x: 100, size: size, now: 0, seed: 7)
+        session.endTouch(now: 0)
+        let seed = session.currentRunSeed
+
+        session.beginTouch(x: 300, size: size, now: 0.05, seed: 99)
+        session.moveTouch(x: 300, size: size)
+        var now: TimeInterval = 0.05
+        for _ in 0..<12 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+
+        #expect(session.phase == .running)
+        #expect(session.currentRunSeed == seed)
+        #expect(abs(session.ballX - 300) < 1)
     }
 
     @Test func fallSpeedStartsFastAndCapsAt2300() {

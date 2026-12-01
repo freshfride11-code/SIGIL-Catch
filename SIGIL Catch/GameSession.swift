@@ -75,7 +75,7 @@ final class GameSession: ObservableObject {
     private var lastFrameTime: TimeInterval?
     private var lastDeathTime: TimeInterval?
     private var playSize = CGSize.zero
-    private var ballX: CGFloat = 0
+    private(set) var ballX: CGFloat = 0
     private var targetBallX: CGFloat = 0
     private var ballTrail: [BallTrailPoint] = []
     private var deathFlashRemaining: CGFloat = 0

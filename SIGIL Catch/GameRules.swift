@@ -384,6 +384,37 @@ struct ComboTracker: Equatable {
     }
 }
 
+// MARK: Layout
+
+extension GameRules {
+    /// The orb sits this far down the play field.
+    static let ballHeightFraction: CGFloat = 0.78
+    /// Clear space between the bottom of the orb and the top of "Hold to start",
+    /// so the prompt never looks squashed against the orb or its glow.
+    static let startPromptGap: CGFloat = 30
+
+    static func ballY(fieldHeight: CGFloat) -> CGFloat {
+        fieldHeight * ballHeightFraction
+    }
+
+    static func ballRadius(fieldWidth: CGFloat) -> CGFloat {
+        min((fieldWidth / CGFloat(laneCount)) * 0.28, 34)
+    }
+
+    /// Centre y of the "Hold to start" prompt: below the orb with `startPromptGap`
+    /// of space, but never pushed off the bottom of the field.
+    static func startPromptCenterY(fieldSize: CGSize, promptHeight: CGFloat) -> CGFloat {
+        let orbBottom = ballY(fieldHeight: fieldSize.height) + ballRadius(fieldWidth: fieldSize.width)
+        let below = orbBottom + startPromptGap + promptHeight / 2
+        return min(below, fieldSize.height - promptHeight / 2 - 6)
+    }
+
+    /// A run sets a new best once it scores more than the best it started with.
+    static func isNewBest(score: Int, previousBest: Int) -> Bool {
+        score > 0 && score > previousBest
+    }
+}
+
 struct SeedableRandomNumberGenerator: RandomNumberGenerator {
     private var state: UInt64
 

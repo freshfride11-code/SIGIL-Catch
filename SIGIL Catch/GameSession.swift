@@ -62,6 +62,8 @@ private struct FloatingLabel {
     let lifetime: CGFloat
     let color: UIColor
     let size: CGFloat
+    /// Tilt in radians, for a hand-stuck sticker look.
+    var tilt: CGFloat = 0
 }
 
 private struct BallTrailPoint {
@@ -81,6 +83,10 @@ final class GameSession: ObservableObject {
     @Published private(set) var musicEnabled: Bool
     @Published private(set) var multiplier = 1
     @Published private(set) var perfectStreak = 0
+    /// True once this run beats the best score it started with.
+    @Published private(set) var isNewBest = false
+    /// The best score when this run started.
+    private var bestAtRunStart = 0
     /// Tiles caught this run. Difficulty and the catch tune follow this, not the
     /// score, so Perfect bonuses do not speed the tiles up.
     private(set) var tilesCaught = 0
@@ -120,8 +126,10 @@ final class GameSession: ObservableObject {
     private var deathFlashRemaining: CGFloat = 0
     private var deathShakeRemaining: CGFloat = 0
 
-    init() {
-        let defaults = UserDefaults.standard
+    private let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         if defaults.object(forKey: Self.bestKey) == nil {
             let migrated = GameRules.migratedBestScore(legacyBest: defaults.integer(forKey: Self.legacyBestKey))
             defaults.set(migrated, forKey: Self.bestKey)
@@ -135,14 +143,14 @@ final class GameSession: ObservableObject {
     /// The speaker button mutes everything, music included.
     func toggleSound() {
         soundEnabled.toggle()
-        UserDefaults.standard.set(soundEnabled, forKey: Self.soundKey)
+        defaults.set(soundEnabled, forKey: Self.soundKey)
         syncMusicPlayback()
     }
 
     /// The music button turns only the music on or off; effects keep playing.
     func toggleMusic() {
         musicEnabled.toggle()
-        UserDefaults.standard.set(musicEnabled, forKey: Self.musicKey)
+        defaults.set(musicEnabled, forKey: Self.musicKey)
         syncMusicPlayback()
     }
 
@@ -164,7 +172,7 @@ final class GameSession: ObservableObject {
 
     func toggleHaptics() {
         hapticsEnabled.toggle()
-        UserDefaults.standard.set(hapticsEnabled, forKey: Self.hapticsKey)
+        defaults.set(hapticsEnabled, forKey: Self.hapticsKey)
         if hapticsEnabled {
             hapticFeedback.prepare()
         }
@@ -179,6 +187,8 @@ final class GameSession: ObservableObject {
         tilesCaught = 0
         perfectCatches = 0
         speedUpCues = 0
+        bestAtRunStart = bestScore
+        isNewBest = false
         lastElementSoundTime = nil
         lastPerfectChimeTime = nil
         lastCatchToneTime = nil
@@ -242,7 +252,7 @@ final class GameSession: ObservableObject {
 
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
-        let ballY = size.height * 0.78
+        let ballY = GameRules.ballY(fieldHeight: size.height)
         let radius = ballRadius(in: size)
         let speed = GameRules.fallSpeed(forTilesCaught: tilesCaught)
         let travel = speed * delta
@@ -323,7 +333,7 @@ final class GameSession: ObservableObject {
         }
 
         let radius = ballRadius(in: size)
-        let ballY = size.height * 0.78
+        let ballY = GameRules.ballY(fieldHeight: size.height)
         drawBallTrail(y: ballY, radius: radius, in: context)
         drawParticles(in: context)
 
@@ -371,7 +381,23 @@ final class GameSession: ObservableObject {
         }
         if score > bestScore {
             bestScore = score
-            UserDefaults.standard.set(bestScore, forKey: Self.bestKey)
+            defaults.set(bestScore, forKey: Self.bestKey)
+        }
+        if !isNewBest && GameRules.isNewBest(score: score, previousBest: bestAtRunStart) {
+            isNewBest = true
+            // Only a real record gets the callout, not the very first run.
+            if bestAtRunStart > 0 {
+                floatingLabels.append(FloatingLabel(
+                    text: "NEW BEST!",
+                    x: playSize.width / 2,
+                    y: playSize.height * 0.32,
+                    age: 0,
+                    lifetime: 1.3,
+                    color: UIColor(red: 0.62, green: 1, blue: 0.27, alpha: 1),
+                    size: 34,
+                    tilt: 0.07
+                ))
+            }
         }
 
         let burst = quality == .perfect ? 30 : 18
@@ -391,15 +417,16 @@ final class GameSession: ObservableObject {
 
         if quality == .perfect {
             perfectFlashRemaining = 0.22
-            let text = award.multiplier > 1 ? "PERFECT  x\(award.multiplier)" : "PERFECT"
+            let text = award.multiplier > 1 ? "PERFECT! x\(award.multiplier)" : "PERFECT!"
             floatingLabels.append(FloatingLabel(
                 text: text,
                 x: point.x,
                 y: point.y - 46,
                 age: 0,
                 lifetime: 0.7,
-                color: award.multiplier > 1 ? UIColor(red: 1, green: 0.86, blue: 0.45, alpha: 1) : UIColor(red: 0.93, green: 0.84, blue: 1, alpha: 1),
-                size: award.multiplierIncreased ? 26 : 21
+                color: award.multiplier > 1 ? UIColor(red: 1, green: 0.89, blue: 0.22, alpha: 1) : UIColor(red: 1, green: 0.36, blue: 0.75, alpha: 1),
+                size: award.multiplierIncreased ? 30 : 25,
+                tilt: perfectCatches.isMultiple(of: 2) ? -0.09 : 0.09
             ))
             if floatingLabels.count > 6 {
                 floatingLabels.removeFirst(floatingLabels.count - 6)
@@ -410,13 +437,14 @@ final class GameSession: ObservableObject {
         if speedingUp {
             speedUpCues += 1
             floatingLabels.append(FloatingLabel(
-                text: "SPEED UP",
+                text: "SPEED UP!",
                 x: playSize.width / 2,
                 y: playSize.height * 0.42,
                 age: 0,
                 lifetime: 1.1,
-                color: UIColor(red: 0.55, green: 0.92, blue: 1, alpha: 1),
-                size: 30
+                color: UIColor(red: 0.27, green: 0.90, blue: 1, alpha: 1),
+                size: 38,
+                tilt: -0.06
             ))
             if floatingLabels.count > 6 {
                 floatingLabels.removeFirst(floatingLabels.count - 6)
@@ -548,6 +576,8 @@ final class GameSession: ObservableObject {
         context.restoreGState()
     }
 
+    /// Callouts are cartoon stickers: the game face, filled in colour over a thick
+    /// dark outline and a hard drop shadow, tilted a little.
     private func drawFloatingLabels(in context: CGContext) {
         guard !floatingLabels.isEmpty else { return }
         UIGraphicsPushContext(context)
@@ -555,27 +585,43 @@ final class GameSession: ObservableObject {
             let progress = label.age / label.lifetime
             let pop = progress < 0.18 ? 0.7 + 0.3 * (progress / 0.18) * 1.15 : 1.0
             let alpha = progress < 0.6 ? 1 : max(0, 1 - (progress - 0.6) / 0.4)
-            let font = UIFont.systemFont(ofSize: label.size * pop, weight: .heavy)
-            let rounded = font.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: label.size * pop) } ?? font
-            let shadow = NSShadow()
-            shadow.shadowColor = label.color.withAlphaComponent(0.9 * alpha)
-            shadow.shadowBlurRadius = 12
-            shadow.shadowOffset = .zero
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: rounded,
+            let font = GameFonts.uiFont(size: label.size * pop)
+            let ink = UIColor(red: 0.09, green: 0.02, blue: 0.19, alpha: alpha)
+            let outline: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .kern: 1.5,
+                .foregroundColor: ink,
+                .strokeColor: ink,
+                .strokeWidth: 26
+            ]
+            let glow = NSShadow()
+            glow.shadowColor = label.color.withAlphaComponent(0.85 * alpha)
+            glow.shadowBlurRadius = 14
+            glow.shadowOffset = .zero
+            let fill: [NSAttributedString.Key: Any] = [
+                .font: font,
+                .kern: 1.5,
                 .foregroundColor: label.color.withAlphaComponent(alpha),
-                .kern: 2.0,
-                .shadow: shadow
+                .shadow: glow
             ]
             let text = label.text as NSString
-            let textSize = text.size(withAttributes: attributes)
-            text.draw(at: CGPoint(x: label.x - textSize.width / 2, y: label.y - textSize.height / 2), withAttributes: attributes)
+            let textSize = text.size(withAttributes: fill)
+            let origin = CGPoint(x: -textSize.width / 2, y: -textSize.height / 2)
+            let depth = max(3, label.size * 0.13)
+
+            context.saveGState()
+            context.translateBy(x: label.x, y: label.y)
+            context.rotate(by: label.tilt)
+            text.draw(at: CGPoint(x: origin.x, y: origin.y + depth), withAttributes: outline)
+            text.draw(at: origin, withAttributes: outline)
+            text.draw(at: origin, withAttributes: fill)
+            context.restoreGState()
         }
         UIGraphicsPopContext()
     }
 
     private func ballRadius(in size: CGSize) -> CGFloat {
-        min((size.width / CGFloat(GameRules.laneCount)) * 0.28, 34)
+        GameRules.ballRadius(fieldWidth: size.width)
     }
 
     private static func randomSeed() -> UInt64 {

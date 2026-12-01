@@ -32,7 +32,8 @@ final class GameAudio {
         var resourceName: String { "music_" + rawValue }
 
         /// Layers that pass through the low-pass filter that opens as the run builds.
-        var isFiltered: Bool { self != .drums && self != .bass }
+        /// A song's vocals skip it, so the singing is clear from the first tile.
+        var isFiltered: Bool { self != .drums && self != .bass && self != .songVocals }
 
         init?(resourceName: String) {
             guard resourceName.hasPrefix("music_") else { return nil }
@@ -54,6 +55,11 @@ final class GameAudio {
     private let melodyFilter = AVAudioUnitEQ(numberOfBands: 1)
     private let filteredMixer = AVAudioMixerNode()
     private var arrangement: MusicArrangement?
+
+    /// Tempo of the loaded music (the original loop's until a song has loaded).
+    var beatsPerMinute: Double { (arrangement ?? .layeredLoop).beatsPerMinute }
+    /// Semitones that move the Perfect catch tune into the loaded music's key.
+    var catchToneSemitones: Int { (arrangement ?? .layeredLoop).catchToneSemitones }
     private var stemPlayers: [Stem: AVAudioPlayerNode] = [:]
     private var stemBuffers: [Stem: AVAudioPCMBuffer] = [:]
     private var effectBuffers: [Effect: AVAudioPCMBuffer] = [:]

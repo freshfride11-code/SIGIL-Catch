@@ -80,12 +80,13 @@ struct SIGIL_CatchTests {
 
     @Test func runStartsSlowAndSpeedsUpInStagesUntil2300() {
         #expect(GameRules.fallSpeed(forTilesCaught: 0) == 380)
-        #expect(GameRules.fallSpeed(forTilesCaught: 15) == 560)
-        #expect(GameRules.fallSpeed(forTilesCaught: 35) == 800)
-        #expect(GameRules.fallSpeed(forTilesCaught: 200) == 2_300)
-        #expect(GameRules.fallSpeed(forTilesCaught: 1_000) == 2_300)
+        #expect(GameRules.fallSpeed(forTilesCaught: 24) == 500)
+        #expect(GameRules.fallSpeed(forTilesCaught: 44) == 650)
+        #expect(GameRules.fallSpeed(forTilesCaught: 70) == 820)
+        #expect(GameRules.fallSpeed(forTilesCaught: 820) == 2_300)
+        #expect(GameRules.fallSpeed(forTilesCaught: 5_000) == 2_300)
         // Never slows down, and each step is small: no sudden jumps.
-        let speeds = (0...260).map { GameRules.fallSpeed(forTilesCaught: $0) }
+        let speeds = (0...900).map { GameRules.fallSpeed(forTilesCaught: $0) }
         #expect(speeds == speeds.sorted())
         for (a, b) in zip(speeds, speeds.dropFirst()) {
             #expect(b - a <= 60)
@@ -96,10 +97,12 @@ struct SIGIL_CatchTests {
         // Inside the opening stage the pace only creeps up slightly...
         #expect(GameRules.fallSpeed(forTilesCaught: 9) - GameRules.fallSpeed(forTilesCaught: 0) <= 20)
         // ...then the ramp lifts it to the next stage.
-        #expect(GameRules.fallSpeed(forTilesCaught: 14) > GameRules.fallSpeed(forTilesCaught: 9) + 100)
+        #expect(GameRules.fallSpeed(forTilesCaught: 23) > GameRules.fallSpeed(forTilesCaught: 18) + 60)
         #expect(GameRules.speedStage(forTilesCaught: 0) == 0)
-        #expect(GameRules.speedStage(forTilesCaught: 14) == 0)
-        #expect(GameRules.speedStage(forTilesCaught: 15) == 1)
+        #expect(GameRules.speedStage(forTilesCaught: 23) == 0)
+        #expect(GameRules.speedStage(forTilesCaught: 24) == 1)
+        // A long stage's creep stops at half the step, so its ramp is still felt.
+        #expect(GameRules.fallSpeed(forTilesCaught: 574) == 1_800 + 125)
         #expect(GameRules.speedStage(forTilesCaught: 500) == GameRules.speedStages.count - 1)
     }
 
@@ -112,7 +115,8 @@ struct SIGIL_CatchTests {
     @Test func spawnSpacingTightensGraduallyToAFloor() {
         #expect(GameRules.spawnGapMultiplier(forTilesCaught: 0) == 2.0)
         #expect(GameRules.spawnGapMultiplier(forTilesCaught: 50) > 1.5)
-        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 125) == 1.5)
+        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 125) > 1.5)
+        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 250) == 1.5)
     }
 
     @Test func doubleTilesWaitForTheThirdStageAndUseAnotherLane() {
@@ -244,10 +248,31 @@ struct SIGIL_CatchTests {
         #expect(abs(capped - GameRules.maximumMusicTempoRate) < 0.0001)
     }
 
-    @Test func vocalsJoinASplitSongAtTheThirdStage() {
-        #expect(GameRules.musicMix(forTilesCaught: GameRules.vocalsEntryCatches - 1).vocals == 0)
-        #expect(GameRules.musicMix(forTilesCaught: GameRules.vocalsEntryCatches).vocals == 1)
-        #expect(GameRules.vocalsEntryCatches == GameRules.speedStages[2].fromCatch)
+    @Test func aSplitSongSingsFromTheFirstTileWhileTheInstrumentalOpensUp() {
+        let start = GameRules.musicMix(forTilesCaught: 0)
+        #expect(start.vocals == 1)
+        #expect(start.melodyCutoff == GameRules.closedMelodyCutoff)
+        #expect(GameRules.musicMix(forTilesCaught: GameRules.fullMelodyCatches).melodyCutoff == GameRules.openMelodyCutoff)
+    }
+
+    @Test func speedUpCueFiresOnceAsEachFasterStageStartsRamping() {
+        let cues = (0...900).filter { GameRules.speedRampBegins(atTilesCaught: $0) }
+        #expect(cues == GameRules.speedStages.dropFirst().map { $0.fromCatch - GameRules.speedRampTiles })
+        #expect(cues.first == 18)
+        for cue in cues {
+            #expect(GameRules.fallSpeed(forTilesCaught: cue + 1) > GameRules.fallSpeed(forTilesCaught: cue))
+        }
+    }
+
+    @Test func songMusicPulsesAt132BpmAndTheCatchTuneMovesToAFlat() {
+        #expect(MusicArrangement.songStems.beatsPerMinute == 132.5)
+        #expect(MusicArrangement.layeredLoop.beatsPerMinute == 128)
+        #expect(MusicArrangement.layeredLoop.catchToneSemitones == 0)
+        #expect(MusicArrangement.songStems.catchToneSemitones == -4)
+        // C4 moved down 4 semitones is A-flat 3 (207.65 Hz).
+        let aFlat = GameRules.catchFrequency(forCatch: 1, transposedBy: -4)
+        #expect(abs(aFlat - 207.65) < 0.05)
+        #expect(GameRules.catchFrequency(forCatch: 3, transposedBy: 0) == GameRules.catchFrequency(forCatch: 3))
     }
 
     @Test func aDroppedInSongIsPreferredOverTheLayeredLoop() {
@@ -305,6 +330,13 @@ struct SIGIL_CatchTests {
         #expect(session.perfectCatches <= 2)
         #expect(maxMultiplier == 1)
         #expect(session.score == (session.tilesCaught + session.perfectCatches) * 60)
+    }
+
+    @MainActor @Test func aRunShowsSpeedUpWhenTheFirstFasterStageRampsIn() {
+        let (session, _) = autopilotRun(offset: 0, tiles: 30)
+        #expect(session.tilesCaught >= 30)
+        #expect(session.speedUpCues == 1)
+        #expect(session.phase == .running)
     }
 
     @MainActor @Test func musicLayersFollowTilesCaughtNotTheBoostedScore() {

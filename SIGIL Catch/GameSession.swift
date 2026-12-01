@@ -85,6 +85,8 @@ final class GameSession: ObservableObject {
     /// score, so Perfect bonuses do not speed the tiles up.
     private(set) var tilesCaught = 0
     private(set) var perfectCatches = 0
+    /// "SPEED UP" cues shown this run, one as each faster stage starts ramping in.
+    private(set) var speedUpCues = 0
 
     /// Best score in 60-per-tile points. The old key held single points.
     private static let bestKey = "sigil-catch-best-v2"
@@ -176,6 +178,7 @@ final class GameSession: ObservableObject {
         score = 0
         tilesCaught = 0
         perfectCatches = 0
+        speedUpCues = 0
         lastElementSoundTime = nil
         lastPerfectChimeTime = nil
         lastCatchToneTime = nil
@@ -403,6 +406,23 @@ final class GameSession: ObservableObject {
             }
         }
 
+        let speedingUp = GameRules.speedRampBegins(atTilesCaught: tilesCaught)
+        if speedingUp {
+            speedUpCues += 1
+            floatingLabels.append(FloatingLabel(
+                text: "SPEED UP",
+                x: playSize.width / 2,
+                y: playSize.height * 0.42,
+                age: 0,
+                lifetime: 1.1,
+                color: UIColor(red: 0.55, green: 0.92, blue: 1, alpha: 1),
+                size: 30
+            ))
+            if floatingLabels.count > 6 {
+                floatingLabels.removeFirst(floatingLabels.count - 6)
+            }
+        }
+
         if soundEnabled {
             if GameRules.shouldPlay(now: now, lastPlayed: lastElementSoundTime, minimumGap: GameRules.minimumElementSoundGap) {
                 audio.play(tile.element.catchEffect, volume: 0.25, vary: true)
@@ -411,10 +431,10 @@ final class GameSession: ObservableObject {
             // The rising tune is the Perfect reward: each Perfect plays the next note.
             if quality == .perfect,
                GameRules.shouldPlay(now: now, lastPlayed: lastCatchToneTime, minimumGap: GameRules.minimumCatchToneGap) {
-                audio.playTone(frequency: GameRules.catchFrequency(forCatch: perfectCatches), volume: 0.55)
+                audio.playTone(frequency: GameRules.catchFrequency(forCatch: perfectCatches, transposedBy: audio.catchToneSemitones), volume: 0.55)
                 lastCatchToneTime = now
             }
-            if award.multiplierIncreased {
+            if award.multiplierIncreased || speedingUp {
                 audio.play(.comboUp, volume: 0.5)
             } else if quality == .perfect,
                       GameRules.shouldPlay(now: now, lastPlayed: lastPerfectChimeTime, minimumGap: GameRules.minimumPerfectChimeGap) {
@@ -510,7 +530,7 @@ final class GameSession: ObservableObject {
     /// pulsing with the beat, and a quick flash on every Perfect catch.
     private func drawComboGlow(size: CGSize, now: TimeInterval, in context: CGContext) {
         let flash = perfectFlashRemaining / 0.22
-        let beat = 0.5 + 0.5 * cos(now * 2 * .pi * 128 / 60)
+        let beat = 0.5 + 0.5 * cos(now * 2 * .pi * audio.beatsPerMinute / 60)
         let strength = comboGlow * (0.55 + 0.45 * CGFloat(beat)) + flash * 0.6
         guard strength > 0.01 else { return }
 

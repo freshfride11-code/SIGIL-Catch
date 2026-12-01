@@ -37,6 +37,9 @@ struct ContentView: View {
                             .minimumScaleFactor(0.6)
                             .padding(.horizontal, 24)
                             .foregroundStyle(.white)
+                            // Digits roll up as the score climbs in 60s.
+                            .contentTransition(.numericText(value: Double(game.score)))
+                            .animation(.snappy(duration: 0.22), value: game.score)
                             .scaleEffect(game.scorePulse.isMultiple(of: 2) ? 1 : 1.12)
                             .animation(.spring(response: 0.2, dampingFraction: 0.48), value: game.scorePulse)
 

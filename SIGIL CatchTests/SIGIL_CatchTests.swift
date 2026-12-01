@@ -131,4 +131,146 @@ struct SIGIL_CatchTests {
 
         #expect(firstSequence == secondSequence)
     }
+
+    // MARK: Perfect catches and combo
+
+    @Test func deadCentreCatchIsPerfectAndOffCentreIsGood() {
+        #expect(GameRules.catchQuality(ballX: 48, tileMidX: 48, tileWidth: 88) == .perfect)
+        #expect(GameRules.catchQuality(ballX: 67, tileMidX: 48, tileWidth: 88) == .perfect)
+        #expect(GameRules.catchQuality(ballX: 69, tileMidX: 48, tileWidth: 88) == .good)
+        #expect(GameRules.catchQuality(ballX: 20, tileMidX: 48, tileWidth: 88) == .good)
+    }
+
+    @Test func multiplierIsX2FromThirdPerfectAndX3FromSixth() {
+        #expect(GameRules.multiplier(forPerfectStreak: 0) == 1)
+        #expect(GameRules.multiplier(forPerfectStreak: 2) == 1)
+        #expect(GameRules.multiplier(forPerfectStreak: 3) == 2)
+        #expect(GameRules.multiplier(forPerfectStreak: 5) == 2)
+        #expect(GameRules.multiplier(forPerfectStreak: 6) == 3)
+        #expect(GameRules.multiplier(forPerfectStreak: 40) == 3)
+    }
+
+    @Test func perfectIsWorthTwoTimesTheMultiplier() {
+        #expect(GameRules.points(for: .good, multiplier: 1) == 1)
+        #expect(GameRules.points(for: .perfect, multiplier: 1) == 2)
+        #expect(GameRules.points(for: .perfect, multiplier: 3) == 6)
+        #expect(GameRules.points(for: .good, multiplier: 0) == 1)
+    }
+
+    @Test func comboBuildsWithPerfectsAndAnOffCentreCatchResetsIt() {
+        var combo = ComboTracker()
+        let awards = (0..<6).map { _ in combo.register(.perfect) }
+        #expect(awards.map(\.points) == [2, 2, 4, 4, 4, 6])
+        #expect(awards.map(\.multiplierIncreased) == [false, false, true, false, false, true])
+        #expect(combo.multiplier == 3)
+
+        let broken = combo.register(.good)
+        #expect(broken.points == 1)
+        #expect(broken.multiplier == 1)
+        #expect(broken.comboBroken)
+        #expect(combo.perfectStreak == 0)
+
+        let plain = combo.register(.good)
+        #expect(!plain.comboBroken)
+    }
+
+    @Test func elementSoundsAreSpacedOutAtTopSpeed() {
+        #expect(GameRules.shouldPlay(now: 5, lastPlayed: nil, minimumGap: GameRules.minimumElementSoundGap))
+        #expect(!GameRules.shouldPlay(now: 5.1, lastPlayed: 5, minimumGap: GameRules.minimumElementSoundGap))
+        #expect(GameRules.shouldPlay(now: 5.16, lastPlayed: 5, minimumGap: GameRules.minimumElementSoundGap))
+    }
+
+    // MARK: Adaptive music
+
+    @Test func musicLayersEnterAtTenTwentyFiveAndFifty() {
+        let start = GameRules.musicMix(forTilesCaught: 0)
+        #expect(start.melody == 1 && start.drums == 0 && start.bass == 0)
+        #expect(start.melodyCutoff == GameRules.closedMelodyCutoff)
+        #expect(start.tempoRate == 1)
+
+        let nine = GameRules.musicMix(forTilesCaught: 9)
+        #expect(nine.drums == 0)
+        let ten = GameRules.musicMix(forTilesCaught: 10)
+        #expect(ten.drums == 1 && ten.bass == 0)
+        let twentyFive = GameRules.musicMix(forTilesCaught: 25)
+        #expect(twentyFive.drums == 1 && twentyFive.bass == 1)
+        #expect(twentyFive.melodyCutoff > ten.melodyCutoff)
+        #expect(twentyFive.melodyCutoff < GameRules.openMelodyCutoff)
+        let fifty = GameRules.musicMix(forTilesCaught: 50)
+        #expect(fifty.melodyCutoff == GameRules.openMelodyCutoff)
+    }
+
+    @Test func musicTempoRisesWithTileSpeedAndCapsAtEightPercent() {
+        let slow = GameRules.musicMix(forTilesCaught: 10).tempoRate
+        let fast = GameRules.musicMix(forTilesCaught: 40).tempoRate
+        let capped = GameRules.musicMix(forTilesCaught: 500).tempoRate
+        #expect(slow > 1)
+        #expect(fast > slow)
+        #expect(abs(capped - GameRules.maximumMusicTempoRate) < 0.0001)
+    }
+
+    @Test func catchToneClimbsThePentatonicScaleAndWrapsAfterTwoOctaves() {
+        #expect(GameRules.catchFrequency(forCatch: 1) == 261.63)
+        #expect(GameRules.catchFrequency(forCatch: 2) == 293.66)
+        #expect(GameRules.catchFrequency(forCatch: 6) == 523.26)
+        #expect(GameRules.catchFrequency(forCatch: 11) == 261.63)
+        let tune = (1...10).map { GameRules.catchFrequency(forCatch: $0) }
+        #expect(tune == tune.sorted())
+        #expect(tune.allSatisfy { $0 <= 880 })
+    }
+
+    // MARK: Whole runs
+
+    /// Plays a run by steering the orb to the lowest tile, offset from its centre by `offset`.
+    @MainActor private func autopilotRun(offset: CGFloat, tiles: Int) -> (session: GameSession, maxMultiplier: Int) {
+        let session = GameSession()
+        let size = CGSize(width: 390, height: 844)
+        session.beginTouch(x: 390 / 8, size: size, now: 0, seed: 11)
+        var now: TimeInterval = 0
+        var maxMultiplier = 1
+        while session.phase == .running && session.tilesCaught < tiles && now < 60 {
+            now += 1.0 / 120.0
+            if let x = session.lowestTileCenterX(size: size) {
+                session.moveTouch(x: x + offset, size: size)
+            }
+            session.update(at: now, size: size)
+            maxMultiplier = max(maxMultiplier, session.multiplier)
+        }
+        return (session, maxMultiplier)
+    }
+
+    @MainActor @Test func centredCatchesChainPerfectsIntoTheX3Combo() {
+        let (session, maxMultiplier) = autopilotRun(offset: 0, tiles: 30)
+        #expect(session.tilesCaught >= 30)
+        #expect(session.perfectCatches >= 20)
+        #expect(maxMultiplier == 3)
+        #expect(session.score > session.tilesCaught * 2)
+    }
+
+    @MainActor @Test func offCentreCatchesScoreOnePointEachAndNeverBuildACombo() {
+        let (session, maxMultiplier) = autopilotRun(offset: 30, tiles: 20)
+        #expect(session.tilesCaught >= 20)
+        #expect(session.perfectCatches <= 2)
+        #expect(maxMultiplier == 1)
+        #expect(session.score == session.tilesCaught + session.perfectCatches)
+    }
+
+    @MainActor @Test func musicLayersFollowTilesCaughtNotTheBoostedScore() {
+        let (session, _) = autopilotRun(offset: 0, tiles: 30)
+        let mix = session.currentMusicMix
+        #expect(mix == GameRules.musicMix(forTilesCaught: session.tilesCaught))
+        #expect(mix.drums == 1)
+        #expect(mix.bass == 1)
+        #expect(mix.tempoRate > 1)
+    }
+
+    @MainActor @Test func musicToggleFlipsAndIsRemembered() {
+        let session = GameSession()
+        let before = session.musicEnabled
+        session.toggleMusic()
+        #expect(session.musicEnabled == !before)
+        #expect(GameSession().musicEnabled == !before)
+        session.toggleMusic()
+        #expect(session.musicEnabled == before)
+    }
 }

@@ -18,6 +18,7 @@ struct ContentView: View {
                     VStack(spacing: 0) {
                         HStack {
                             soundButton
+                            musicButton
                             Spacer()
                             hapticsButton
                         }
@@ -45,8 +46,15 @@ struct ContentView: View {
                         if game.phase == .running && game.bestScore > 0 {
                             bestScoreMarker
                         }
+
+                        if game.phase == .running && game.multiplier > 1 {
+                            multiplierBadge
+                                .padding(.top, 8)
+                                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        }
                     }
                     .padding(.top, 8)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.55), value: game.multiplier)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Score \(game.score), best \(game.bestScore)")
 
@@ -61,6 +69,12 @@ struct ContentView: View {
                                 .foregroundStyle(Color(red: 0.67, green: 0.60, blue: 0.81))
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.82)
+
+                            Text("Catch dead centre for PERFECT. Chain them for x2, x3.")
+                                .font(.system(size: 13, weight: .medium, design: .rounded))
+                                .foregroundStyle(Color(red: 0.81, green: 0.56, blue: 1).opacity(0.85))
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.75)
                         }
                         .padding(.horizontal, 22)
                         .position(x: fieldWidth / 2, y: geometry.size.height * 0.82)
@@ -130,6 +144,43 @@ struct ContentView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(game.soundEnabled ? "Turn sound off" : "Turn sound on")
+    }
+
+    private var multiplierBadge: some View {
+        let gold = game.multiplier >= 3
+        let color = gold ? Color(red: 1, green: 0.80, blue: 0.36) : Color(red: 0.81, green: 0.56, blue: 1)
+        return Text("x\(game.multiplier)")
+            .font(.system(size: 22, weight: .heavy, design: .rounded))
+            .monospacedDigit()
+            .foregroundStyle(color)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 3)
+            .background(color.opacity(0.14), in: Capsule())
+            .overlay(Capsule().stroke(color.opacity(0.7), lineWidth: 1))
+            .shadow(color: color.opacity(0.8), radius: 10)
+            .id(game.multiplier)
+            .accessibilityLabel("Combo multiplier \(game.multiplier)")
+    }
+
+    private var musicButton: some View {
+        let active = game.musicEnabled && game.soundEnabled
+        return Button(action: game.toggleMusic) {
+            Image(systemName: "music.note")
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(.white.opacity(active ? 0.60 : 0.30))
+                .overlay {
+                    if !game.musicEnabled {
+                        Capsule()
+                            .fill(.white.opacity(0.45))
+                            .frame(width: 1.8, height: 22)
+                            .rotationEffect(.degrees(-45))
+                    }
+                }
+                .frame(width: 38, height: 38)
+                .background(.white.opacity(0.035), in: Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(game.musicEnabled ? "Turn music off" : "Turn music on")
     }
 
     private var hapticsButton: some View {

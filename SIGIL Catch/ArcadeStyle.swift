@@ -67,7 +67,7 @@ struct ArcadeLabel: View {
     var body: some View {
         ZStack {
             ForEach(0..<12, id: \.self) { step in
-                let angle = Double(step) / 12 * 2 * .pi
+                let angle = CGFloat(step) / 12 * 2 * .pi
                 plain
                     .foregroundStyle(ArcadePalette.ink)
                     .offset(x: cos(angle) * outlineWidth, y: sin(angle) * outlineWidth)
@@ -93,8 +93,8 @@ struct StarburstShape: Shape {
         let outerY = rect.height / 2
         var path = Path()
         for index in 0..<(points * 2) {
-            let angle = Double(index) / Double(points * 2) * 2 * .pi - .pi / 2
-            let scale = index.isMultiple(of: 2) ? 1 : innerRatio
+            let angle = CGFloat(index) / CGFloat(points * 2) * 2 * .pi - .pi / 2
+            let scale: CGFloat = index.isMultiple(of: 2) ? 1 : innerRatio
             let point = CGPoint(
                 x: center.x + cos(angle) * outerX * scale,
                 y: center.y + sin(angle) * outerY * scale

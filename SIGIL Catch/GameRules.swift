@@ -223,6 +223,9 @@ enum GameRules {
     static let drumsEntryCatches = 10
     static let bassEntryCatches = 25
     static let fullMelodyCatches = 50
+    /// When the music is a song split into instrumental and vocals, the singing
+    /// joins here, once the run has picked up pace (the third speed stage).
+    static let vocalsEntryCatches = 35
     static let closedMelodyCutoff: Float = 900
     static let openMelodyCutoff: Float = 20_000
     static let maximumMusicTempoRate: Float = 1.08
@@ -244,6 +247,7 @@ enum GameRules {
             drums: caught >= drumsEntryCatches ? 1 : 0,
             bass: caught >= bassEntryCatches ? 1 : 0,
             melody: 1,
+            vocals: caught >= vocalsEntryCatches ? 1 : 0,
             melodyCutoff: cutoff,
             tempoRate: 1 + (maximumMusicTempoRate - 1) * min(1, max(0, speedProgress))
         )
@@ -261,8 +265,41 @@ struct MusicMix: Equatable {
     var drums: Float
     var bass: Float
     var melody: Float
+    /// Only used by a song split into instrumental + vocals.
+    var vocals: Float
     var melodyCutoff: Float
     var tempoRate: Float
+}
+
+/// Which music files the game plays. The first one whose files are all in the
+/// app bundle wins, so a song can be dropped in without code changes:
+/// - `songStems`: `music_song_instrumental` + `music_song_vocals` (e.g. a Suno
+///   two-stem export). The instrumental plays from the start behind the filter;
+///   the vocals join at `vocalsEntryCatches`.
+/// - `song`: one full-mix file, `music_song`. It plays from the start, muffled at
+///   first and opening up as the run builds.
+/// - `layeredLoop`: the original 30 s loop split into melody, drums and bass.
+/// Each file may be .m4a, .mp3 or .wav. Song files can be any length; they loop
+/// as a whole.
+enum MusicArrangement: CaseIterable, Equatable {
+    case songStems
+    case song
+    case layeredLoop
+
+    var resourceNames: [String] {
+        switch self {
+        case .songStems: ["music_song_instrumental", "music_song_vocals"]
+        case .song: ["music_song"]
+        case .layeredLoop: ["music_melody", "music_drums", "music_bass"]
+        }
+    }
+
+    /// The preferred arrangement whose files are all available, if any.
+    static func preferred(available: Set<String>) -> MusicArrangement? {
+        allCases.first { arrangement in
+            arrangement.resourceNames.allSatisfy(available.contains)
+        }
+    }
 }
 
 /// What one catch earned.

@@ -11,3 +11,13 @@ None of it copies or samples an existing song.
 | Catch tone | Bell-like pluck climbing C major pentatonic | Synthesised in code (`GameAudio.makePluck`) | Original code |
 
 The files may be used in the app; they must not be resold or redistributed on their own as sound packs.
+
+## Dropping in a song
+
+The game picks its music from whichever files are in `SIGIL Catch/Resources/Audio/` (`MusicArrangement` in `GameRules.swift`), in this order:
+
+1. `music_song_instrumental` + `music_song_vocals`: a song split into two stems (e.g. Suno's stem export). The instrumental plays from the first tile, muffled at first and opening up as the run builds; the vocals come in at 35 catches.
+2. `music_song`: one full-mix song file. It plays from the first tile, muffled at first and opening up as the run builds.
+3. `music_melody` + `music_drums` + `music_bass`: the current 30 s layered loop.
+
+Files can be .m4a, .mp3 or .wav, up to 120 s (longer files are cut); the song loops as a whole, so cut it to a section that loops cleanly. Add a row above with its source and licence (for Suno: made on a paid Pro/Premier plan, which grants commercial use).

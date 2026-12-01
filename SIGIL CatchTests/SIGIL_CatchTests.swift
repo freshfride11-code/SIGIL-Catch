@@ -244,6 +244,23 @@ struct SIGIL_CatchTests {
         #expect(abs(capped - GameRules.maximumMusicTempoRate) < 0.0001)
     }
 
+    @Test func vocalsJoinASplitSongAtTheThirdStage() {
+        #expect(GameRules.musicMix(forTilesCaught: GameRules.vocalsEntryCatches - 1).vocals == 0)
+        #expect(GameRules.musicMix(forTilesCaught: GameRules.vocalsEntryCatches).vocals == 1)
+        #expect(GameRules.vocalsEntryCatches == GameRules.speedStages[2].fromCatch)
+    }
+
+    @Test func aDroppedInSongIsPreferredOverTheLayeredLoop() {
+        let loop: Set = ["music_melody", "music_drums", "music_bass"]
+        #expect(MusicArrangement.preferred(available: loop) == .layeredLoop)
+        #expect(MusicArrangement.preferred(available: loop.union(["music_song"])) == .song)
+        #expect(MusicArrangement.preferred(available: loop.union(["music_song", "music_song_instrumental", "music_song_vocals"])) == .songStems)
+        // Half a pair of stems falls back to the full mix, or to the loop.
+        #expect(MusicArrangement.preferred(available: loop.union(["music_song", "music_song_vocals"])) == .song)
+        #expect(MusicArrangement.preferred(available: loop.union(["music_song_instrumental"])) == .layeredLoop)
+        #expect(MusicArrangement.preferred(available: []) == nil)
+    }
+
     @Test func catchToneClimbsThePentatonicScaleAndWrapsAfterTwoOctaves() {
         #expect(GameRules.catchFrequency(forCatch: 1) == 261.63)
         #expect(GameRules.catchFrequency(forCatch: 2) == 293.66)

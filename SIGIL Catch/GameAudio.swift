@@ -1,8 +1,8 @@
 import AVFoundation
 import Foundation
 
-/// All of the game's sound: the adaptive music (three looping layers that play
-/// in sync and fade in as the score climbs), the per-element catch sounds, the
+/// All of the game's sound: the adaptive music (a looping track, or layers that
+/// play in sync and fade in as the run builds; see `MusicArrangement`), the per-element catch sounds, the
 /// pitched catch tone, and the Perfect / combo / game-over effects.
 ///
 /// Audio is an optional layer: if a file is missing or the audio session is
@@ -25,17 +25,35 @@ final class GameAudio {
         case melody
         case drums
         case bass
+        case song
+        case songInstrumental = "song_instrumental"
+        case songVocals = "song_vocals"
 
         var resourceName: String { "music_" + rawValue }
+
+        /// Layers that pass through the low-pass filter that opens as the run builds.
+        var isFiltered: Bool { self != .drums && self != .bass }
+
+        init?(resourceName: String) {
+            guard resourceName.hasPrefix("music_") else { return nil }
+            self.init(rawValue: String(resourceName.dropFirst("music_".count)))
+        }
     }
 
-    /// Every music layer is exactly this long and loops on itself (16 bars at 128 BPM).
+    /// The original layered loop is exactly this long (16 bars at 128 BPM).
     nonisolated static let loopSeconds: Double = 30
+    nonisolated static let audioExtensions = ["m4a", "mp3", "wav"]
+    nonisolated static let maximumSongSeconds: Double = 120
+    /// A finished song stretches less than the instrumental loop: vocals warble
+    /// when sped up much.
+    private static let songTempoShare: Float = 0.5
 
     private let engine = AVAudioEngine()
     private let musicMixer = AVAudioMixerNode()
     private let tempo = AVAudioUnitTimePitch()
     private let melodyFilter = AVAudioUnitEQ(numberOfBands: 1)
+    private let filteredMixer = AVAudioMixerNode()
+    private var arrangement: MusicArrangement?
     private var stemPlayers: [Stem: AVAudioPlayerNode] = [:]
     private var stemBuffers: [Stem: AVAudioPCMBuffer] = [:]
     private var effectBuffers: [Effect: AVAudioPCMBuffer] = [:]
@@ -65,6 +83,7 @@ final class GameAudio {
         engine.attach(musicMixer)
         engine.attach(tempo)
         engine.attach(melodyFilter)
+        engine.attach(filteredMixer)
         engine.connect(musicMixer, to: tempo, format: stereoFormat)
         engine.connect(tempo, to: engine.mainMixerNode, format: stereoFormat)
         musicMixer.outputVolume = Self.musicVolume
@@ -74,13 +93,14 @@ final class GameAudio {
         band.frequency = GameRules.closedMelodyCutoff
         band.bandwidth = 0.6
         band.bypass = false
+        engine.connect(filteredMixer, to: melodyFilter, format: stereoFormat)
         engine.connect(melodyFilter, to: musicMixer, format: stereoFormat)
 
         for stem in Stem.allCases {
             let player = AVAudioPlayerNode()
             engine.attach(player)
-            if stem == .melody {
-                engine.connect(player, to: melodyFilter, format: stereoFormat)
+            if stem.isFiltered {
+                engine.connect(player, to: filteredMixer, format: stereoFormat)
             } else {
                 engine.connect(player, to: musicMixer, format: stereoFormat)
             }
@@ -107,6 +127,7 @@ final class GameAudio {
             let loaded = Self.loadAudio(stereo: stereo, mono: mono)
             Task { @MainActor [weak self] in
                 self?.stemBuffers = loaded.stems
+                self?.arrangement = loaded.arrangement
                 self?.effectBuffers = loaded.effects
             }
         }
@@ -116,7 +137,7 @@ final class GameAudio {
 
     /// Starts the music from the top of the loop with the layers for `mix`.
     func startMusic(mix: MusicMix) {
-        guard stemBuffers.count == Stem.allCases.count, startEngine() else { return }
+        guard let arrangement, !stemBuffers.isEmpty, startEngine() else { return }
         for player in stemPlayers.values {
             player.stop()
         }
@@ -124,7 +145,7 @@ final class GameAudio {
         targetMix = mix
         cutoff = mix.melodyCutoff
         melodyFilter.bands[0].frequency = cutoff
-        tempo.rate = mix.tempoRate
+        tempo.rate = tempoRate(for: mix, in: arrangement)
         musicMixer.outputVolume = Self.musicVolume
         musicFadeOutRemaining = nil
 
@@ -189,7 +210,14 @@ final class GameAudio {
         let glide = Float(1 - exp(-delta / 0.35))
         cutoff = exp(log(cutoff) + (log(targetMix.melodyCutoff) - log(cutoff)) * glide)
         melodyFilter.bands[0].frequency = min(GameRules.openMelodyCutoff, cutoff)
-        tempo.rate += (targetMix.tempoRate - tempo.rate) * glide
+        if let arrangement {
+            tempo.rate += (tempoRate(for: targetMix, in: arrangement) - tempo.rate) * glide
+        }
+    }
+
+    private func tempoRate(for mix: MusicMix, in arrangement: MusicArrangement) -> Float {
+        guard arrangement != .layeredLoop else { return mix.tempoRate }
+        return 1 + (mix.tempoRate - 1) * Self.songTempoShare
     }
 
     private func finishStoppingMusic() {
@@ -206,6 +234,8 @@ final class GameAudio {
         case .melody: mix.melody
         case .drums: mix.drums
         case .bass: mix.bass
+        case .song, .songInstrumental: 1
+        case .songVocals: mix.vocals
         }
     }
 
@@ -258,20 +288,34 @@ final class GameAudio {
 
     private struct LoadedAudio {
         var stems: [Stem: AVAudioPCMBuffer] = [:]
+        var arrangement: MusicArrangement?
         var effects: [Effect: AVAudioPCMBuffer] = [:]
     }
 
     nonisolated private static func loadAudio(stereo: AVAudioFormat, mono: AVAudioFormat) -> LoadedAudio {
         var loaded = LoadedAudio()
-        let loopFrames = AVAudioFrameCount(stereo.sampleRate * loopSeconds)
-        for stem in Stem.allCases {
-            if let buffer = loadBuffer(named: stem.resourceName, format: stereo, exactFrames: loopFrames) {
-                loaded.stems[stem] = buffer
+        // Use the first arrangement whose files all load, so layers never drift apart.
+        for arrangement in MusicArrangement.allCases {
+            let stems = arrangement.resourceNames.compactMap(Stem.init(resourceName:))
+            // A song is capped at `maximumSongSeconds` to keep memory in check
+            // (decoded audio is about 21 MB a minute per file).
+            let exactFrames = AVAudioFrameCount(
+                stereo.sampleRate * (arrangement == .layeredLoop ? loopSeconds : maximumSongSeconds)
+            )
+            var buffers: [Stem: AVAudioPCMBuffer] = [:]
+            for stem in stems {
+                if let buffer = loadBuffer(named: stem.resourceName, format: stereo, exactFrames: exactFrames) {
+                    buffers[stem] = buffer
+                }
             }
-        }
-        // Only keep the music if every layer loaded, so layers can never drift apart.
-        if loaded.stems.count != Stem.allCases.count {
-            loaded.stems = [:]
+            guard buffers.count == stems.count, !stems.isEmpty else { continue }
+            // Song stems are cut to the shortest so they loop together.
+            if let shortest = buffers.values.map(\.frameLength).min() {
+                buffers = buffers.mapValues { trimmed($0, to: shortest) }
+            }
+            loaded.stems = buffers
+            loaded.arrangement = arrangement
+            break
         }
         for effect in Effect.allCases {
             if let buffer = loadBuffer(named: effect.resourceName, format: mono, exactFrames: nil) {
@@ -284,7 +328,7 @@ final class GameAudio {
     /// Reads a bundled .m4a into memory in `format`. With `exactFrames`, the
     /// result is trimmed to exactly that length so the loop is seamless.
     nonisolated private static func loadBuffer(named name: String, format: AVAudioFormat, exactFrames: AVAudioFrameCount?) -> AVAudioPCMBuffer? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: "m4a"),
+        guard let url = audioExtensions.lazy.compactMap({ Bundle.main.url(forResource: name, withExtension: $0) }).first,
               let file = try? AVAudioFile(forReading: url),
               file.length > 0 else { return nil }
 

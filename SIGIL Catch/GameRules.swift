@@ -122,12 +122,119 @@ enum GameRules {
         return min(1, CGFloat(max(0, score)) / CGFloat(bestScore))
     }
 
-    static func catchFrequency(forScore score: Int) -> Double {
+    /// The catch tone climbs C major pentatonic (the music's key) one note per
+    /// catch over two octaves, C5 to A6, then starts the climb again, so a
+    /// streak of catches plays a rising tune that never turns shrill.
+    static func catchFrequency(forCatch catchNumber: Int) -> Double {
         let pentatonic: [Double] = [523.25, 587.33, 659.25, 783.99, 880.00]
-        let positiveScore = max(score - 1, 0)
-        let note = positiveScore % pentatonic.count
-        let octave = min(positiveScore / pentatonic.count, 3)
-        return pentatonic[note] * pow(2, Double(octave))
+        let step = max(catchNumber - 1, 0) % (pentatonic.count * 2)
+        let octave = step / pentatonic.count
+        return pentatonic[step % pentatonic.count] * pow(2, Double(octave))
+    }
+
+    // MARK: Perfect catches and combo
+
+    /// A catch is Perfect when the orb's centre is within this fraction of the
+    /// tile's width from the tile's centre (about 20 pt either side on a phone).
+    static let perfectCatchTolerance: CGFloat = 0.22
+
+    static func catchQuality(ballX: CGFloat, tileMidX: CGFloat, tileWidth: CGFloat) -> CatchQuality {
+        abs(ballX - tileMidX) <= max(0, tileWidth) * perfectCatchTolerance ? .perfect : .good
+    }
+
+    /// Perfect catches in a row raise the multiplier: x2 from the 3rd, x3 from the 6th.
+    static let comboThresholds: [(streak: Int, multiplier: Int)] = [(6, 3), (3, 2)]
+
+    static func multiplier(forPerfectStreak streak: Int) -> Int {
+        comboThresholds.first { streak >= $0.streak }?.multiplier ?? 1
+    }
+
+    /// A good catch is worth 1, a Perfect 2, times the current multiplier.
+    static func points(for quality: CatchQuality, multiplier: Int) -> Int {
+        (quality == .perfect ? 2 : 1) * max(1, multiplier)
+    }
+
+    // MARK: Adaptive music
+
+    static let drumsEntryScore = 10
+    static let bassEntryScore = 25
+    static let fullMelodyScore = 50
+    static let closedMelodyCutoff: Float = 900
+    static let openMelodyCutoff: Float = 20_000
+    static let maximumMusicTempoRate: Float = 1.08
+
+    /// What the music should sound like at this score: the melody plays from the
+    /// start behind a low-pass filter that opens fully at 50, drums join at 10 and
+    /// bass at 25. The tempo rises with the fall speed, up to 8% faster.
+    static func musicMix(forScore score: Int, tilesCaught: Int) -> MusicMix {
+        let score = max(0, score)
+        let progress = min(1, Float(score) / Float(fullMelodyScore))
+        let cutoff = score >= fullMelodyScore
+            ? openMelodyCutoff
+            : closedMelodyCutoff * pow(openMelodyCutoff / closedMelodyCutoff, progress * 0.8)
+        let baseSpeed = fallSpeed(forScore: 0)
+        let speedProgress = Float((fallSpeed(forScore: tilesCaught) - baseSpeed) / (fallSpeed(forScore: 1_000) - baseSpeed))
+        return MusicMix(
+            drums: score >= drumsEntryScore ? 1 : 0,
+            bass: score >= bassEntryScore ? 1 : 0,
+            melody: 1,
+            melodyCutoff: cutoff,
+            tempoRate: 1 + (maximumMusicTempoRate - 1) * min(1, max(0, speedProgress))
+        )
+    }
+}
+
+enum CatchQuality: Equatable {
+    case good
+    case perfect
+}
+
+/// Target levels for the three music layers (0 silent, 1 full), the melody's
+/// low-pass cutoff in Hz, and the playback tempo (1 = original 128 BPM).
+struct MusicMix: Equatable {
+    var drums: Float
+    var bass: Float
+    var melody: Float
+    var melodyCutoff: Float
+    var tempoRate: Float
+}
+
+/// What one catch earned.
+struct CatchAward: Equatable {
+    let quality: CatchQuality
+    let points: Int
+    let multiplier: Int
+    let multiplierIncreased: Bool
+    let comboBroken: Bool
+}
+
+/// Tracks Perfect catches in a row. A good (off-centre) catch breaks the combo
+/// and drops the multiplier back to x1; missing a tile ends the run anyway.
+struct ComboTracker: Equatable {
+    private(set) var perfectStreak = 0
+
+    var multiplier: Int { GameRules.multiplier(forPerfectStreak: perfectStreak) }
+
+    mutating func register(_ quality: CatchQuality) -> CatchAward {
+        let previousMultiplier = multiplier
+        switch quality {
+        case .perfect:
+            perfectStreak += 1
+        case .good:
+            perfectStreak = 0
+        }
+        let current = multiplier
+        return CatchAward(
+            quality: quality,
+            points: GameRules.points(for: quality, multiplier: current),
+            multiplier: current,
+            multiplierIncreased: current > previousMultiplier,
+            comboBroken: quality == .good && previousMultiplier > 1
+        )
+    }
+
+    mutating func reset() {
+        perfectStreak = 0
     }
 }
 

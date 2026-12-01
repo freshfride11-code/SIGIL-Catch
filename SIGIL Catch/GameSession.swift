@@ -25,6 +25,15 @@ private enum SigilElement: Int, CaseIterable {
         case .lightning: UIColor(red: 0.88, green: 0.66, blue: 0.02, alpha: 1)
         }
     }
+
+    var catchEffect: GameAudio.Effect {
+        switch self {
+        case .fire: .fire
+        case .water: .water
+        case .leaf: .leaf
+        case .lightning: .lightning
+        }
+    }
 }
 
 private struct FallingTile {
@@ -44,6 +53,17 @@ private struct CatchParticle {
     let element: SigilElement
 }
 
+/// "PERFECT" / "x2" text that pops up where a tile was caught.
+private struct FloatingLabel {
+    let text: String
+    let x: CGFloat
+    var y: CGFloat
+    var age: CGFloat
+    let lifetime: CGFloat
+    let color: UIColor
+    let size: CGFloat
+}
+
 private struct BallTrailPoint {
     let x: CGFloat
     var age: CGFloat
@@ -58,12 +78,24 @@ final class GameSession: ObservableObject {
     @Published private(set) var scorePulse = 0
     @Published private(set) var soundEnabled: Bool
     @Published private(set) var hapticsEnabled: Bool
+    @Published private(set) var musicEnabled: Bool
+    @Published private(set) var multiplier = 1
+    @Published private(set) var perfectStreak = 0
+    /// Tiles caught this run. Difficulty and the catch tune follow this, not the
+    /// score, so Perfect bonuses do not speed the tiles up.
+    private(set) var tilesCaught = 0
+    private(set) var perfectCatches = 0
 
     private static let bestKey = "sigil-catch-best"
     private static let soundKey = "sigil-catch-sound-enabled"
     private static let hapticsKey = "sigil-catch-haptics-enabled"
+    private static let musicKey = "sigil-catch-music-enabled"
 
-    private let tonePlayer = TonePlayer()
+    private let audio = GameAudio()
+    private var combo = ComboTracker()
+    private var floatingLabels: [FloatingLabel] = []
+    private var comboGlow: CGFloat = 0
+    private var perfectFlashRemaining: CGFloat = 0
     private let hapticFeedback = HapticFeedback()
     private var tiles: [FallingTile] = []
     private var particles: [CatchParticle] = []
@@ -86,11 +118,37 @@ final class GameSession: ObservableObject {
         bestScore = defaults.integer(forKey: Self.bestKey)
         soundEnabled = defaults.object(forKey: Self.soundKey) as? Bool ?? true
         hapticsEnabled = defaults.object(forKey: Self.hapticsKey) as? Bool ?? true
+        musicEnabled = defaults.object(forKey: Self.musicKey) as? Bool ?? true
     }
 
+    /// The speaker button mutes everything, music included.
     func toggleSound() {
         soundEnabled.toggle()
         UserDefaults.standard.set(soundEnabled, forKey: Self.soundKey)
+        syncMusicPlayback()
+    }
+
+    /// The music button turns only the music on or off; effects keep playing.
+    func toggleMusic() {
+        musicEnabled.toggle()
+        UserDefaults.standard.set(musicEnabled, forKey: Self.musicKey)
+        syncMusicPlayback()
+    }
+
+    var currentMusicMix: MusicMix {
+        GameRules.musicMix(forScore: score, tilesCaught: tilesCaught)
+    }
+
+    private var musicAllowed: Bool { soundEnabled && musicEnabled }
+
+    private func syncMusicPlayback() {
+        if phase == .running && musicAllowed {
+            if !audio.isMusicPlaying {
+                audio.startMusic(mix: currentMusicMix)
+            }
+        } else if audio.isMusicPlaying {
+            audio.stopMusic(dramatic: false)
+        }
     }
 
     func toggleHaptics() {
@@ -107,6 +165,13 @@ final class GameSession: ObservableObject {
 
         playSize = size
         score = 0
+        tilesCaught = 0
+        perfectCatches = 0
+        combo.reset()
+        multiplier = 1
+        perfectStreak = 0
+        comboGlow = 0
+        floatingLabels.removeAll(keepingCapacity: true)
         endReason = nil
         tiles.removeAll(keepingCapacity: true)
         particles.removeAll(keepingCapacity: true)
@@ -126,6 +191,9 @@ final class GameSession: ObservableObject {
         lastFrameTime = now
         hapticFeedback.prepare()
         phase = .running
+        if musicAllowed {
+            audio.startMusic(mix: currentMusicMix)
+        }
     }
 
     func moveTouch(x: CGFloat, size: CGSize) {
@@ -148,6 +216,7 @@ final class GameSession: ObservableObject {
         let dt = lastFrameTime.map { GameRules.frameDelta(previousTime: $0, currentTime: now) } ?? 0
         lastFrameTime = now
         updateVisualEffects(delta: CGFloat(dt))
+        audio.update(delta: dt)
 
         guard phase == .running else { return }
 
@@ -160,7 +229,7 @@ final class GameSession: ObservableObject {
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let ballY = size.height * 0.78
         let radius = ballRadius(in: size)
-        let speed = GameRules.fallSpeed(forScore: score)
+        let speed = GameRules.fallSpeed(forScore: tilesCaught)
         let travel = speed * delta
 
         for index in tiles.indices {
@@ -170,7 +239,7 @@ final class GameSession: ObservableObject {
         distanceToNextSpawn -= travel
         while distanceToNextSpawn <= 0 {
             let pairOffset = spawnTile(top: -tileHeight, in: size)
-            distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(forScore: score) + pairOffset
+            distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(forScore: tilesCaught) + pairOffset
         }
 
         let catchRadius = radius * 1.08
@@ -190,7 +259,8 @@ final class GameSession: ObservableObject {
                 rectangle: tileRect
             ) {
                 caughtIDs.insert(tile.id)
-                catchTile(tile, at: CGPoint(x: tileRect.midX, y: min(max(ballY, tileRect.minY), tileRect.maxY)), now: now)
+                let quality = GameRules.catchQuality(ballX: ballX, tileMidX: tileRect.midX, tileWidth: tileRect.width)
+                catchTile(tile, quality: quality, at: CGPoint(x: tileRect.midX, y: min(max(ballY, tileRect.minY), tileRect.maxY)), now: now)
             } else if GameRules.hasMissedTile(tileTop: tile.top, ballY: ballY, ballRadius: radius) {
                 finish(with: .missedTile, at: now)
                 break
@@ -199,6 +269,16 @@ final class GameSession: ObservableObject {
         if !caughtIDs.isEmpty {
             tiles.removeAll { caughtIDs.contains($0.id) }
         }
+        if phase == .running {
+            audio.setMusicMix(currentMusicMix)
+        }
+    }
+
+    /// Centre x of the lowest tile still falling (nil when there is none).
+    /// Lets tests steer the orb like a player would.
+    func lowestTileCenterX(size: CGSize) -> CGFloat? {
+        let laneWidth = size.width / CGFloat(GameRules.laneCount)
+        return tiles.max { $0.top < $1.top }.map { CGFloat($0.lane) * laneWidth + laneWidth / 2 }
     }
 
     func draw(in context: CGContext, size: CGSize, now: TimeInterval) {
@@ -207,6 +287,7 @@ final class GameSession: ObservableObject {
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
 
         context.saveGState()
+        drawComboGlow(size: size, now: now, in: context)
         if deathShakeRemaining > 0 {
             let strength = deathShakeRemaining / 0.34
             context.translateBy(x: sin(now * 95) * 7 * strength, y: 0)
@@ -232,6 +313,7 @@ final class GameSession: ObservableObject {
         drawParticles(in: context)
 
         drawBall(x: phase == .ready ? size.width / 2 : ballX, y: ballY, radius: radius, in: context)
+        drawFloatingLabels(in: context)
 
         if deathFlashRemaining > 0 {
             let alpha = 0.20 * (deathFlashRemaining / 0.30)
@@ -250,7 +332,7 @@ final class GameSession: ObservableObject {
         nextTileID &+= 1
         previousLane = firstLane
 
-        guard GameRules.shouldSpawnDoubleTile(forScore: score, using: &random) else { return 0 }
+        guard GameRules.shouldSpawnDoubleTile(forScore: tilesCaught, using: &random) else { return 0 }
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let pairOffset = tileHeight * 0.85
@@ -262,17 +344,25 @@ final class GameSession: ObservableObject {
         return pairOffset
     }
 
-    private func catchTile(_ tile: FallingTile, at point: CGPoint, now: TimeInterval) {
-        score += 1
+    private func catchTile(_ tile: FallingTile, quality: CatchQuality, at point: CGPoint, now: TimeInterval) {
+        let award = combo.register(quality)
+        tilesCaught += 1
+        score += award.points
         scorePulse &+= 1
+        multiplier = award.multiplier
+        perfectStreak = combo.perfectStreak
+        if quality == .perfect {
+            perfectCatches += 1
+        }
         if score > bestScore {
             bestScore = score
             UserDefaults.standard.set(bestScore, forKey: Self.bestKey)
         }
 
-        for _ in 0..<18 {
+        let burst = quality == .perfect ? 30 : 18
+        for _ in 0..<burst {
             let angle = CGFloat.random(in: 0...(2 * .pi), using: &random)
-            let velocity = CGFloat.random(in: 42...190, using: &random)
+            let velocity = CGFloat.random(in: 42...(quality == .perfect ? 260 : 190), using: &random)
             particles.append(CatchParticle(
                 x: point.x,
                 y: point.y,
@@ -284,11 +374,38 @@ final class GameSession: ObservableObject {
             ))
         }
 
+        if quality == .perfect {
+            perfectFlashRemaining = 0.22
+            let text = award.multiplier > 1 ? "PERFECT  x\(award.multiplier)" : "PERFECT"
+            floatingLabels.append(FloatingLabel(
+                text: text,
+                x: point.x,
+                y: point.y - 46,
+                age: 0,
+                lifetime: 0.7,
+                color: award.multiplier > 1 ? UIColor(red: 1, green: 0.86, blue: 0.45, alpha: 1) : UIColor(red: 0.93, green: 0.84, blue: 1, alpha: 1),
+                size: award.multiplierIncreased ? 26 : 21
+            ))
+            if floatingLabels.count > 6 {
+                floatingLabels.removeFirst(floatingLabels.count - 6)
+            }
+        }
+
         if soundEnabled {
-            tonePlayer.play(frequency: GameRules.catchFrequency(forScore: score), duration: 0.095)
+            audio.play(tile.element.catchEffect, volume: 0.55)
+            audio.playTone(frequency: GameRules.catchFrequency(forCatch: tilesCaught), volume: quality == .perfect ? 1 : 0.8)
+            if award.multiplierIncreased {
+                audio.play(.comboUp, volume: 0.75)
+            } else if quality == .perfect {
+                audio.play(.perfect, volume: 0.45)
+            }
         }
         if hapticsEnabled {
-            hapticFeedback.impactCatch()
+            if quality == .perfect {
+                hapticFeedback.impactPerfect()
+            } else {
+                hapticFeedback.impactCatch()
+            }
         }
     }
 
@@ -300,9 +417,13 @@ final class GameSession: ObservableObject {
         deathFlashRemaining = 0.30
         deathShakeRemaining = 0.34
         phase = .gameOver
+        multiplier = 1
+        perfectStreak = 0
+        combo.reset()
 
+        audio.stopMusic(dramatic: true)
         if soundEnabled {
-            tonePlayer.play(frequency: 146.83, duration: 0.28)
+            audio.play(.gameOver, volume: 0.9)
         }
         if hapticsEnabled {
             hapticFeedback.impactGameOver()
@@ -312,6 +433,15 @@ final class GameSession: ObservableObject {
     private func updateVisualEffects(delta: CGFloat) {
         deathFlashRemaining = max(0, deathFlashRemaining - delta)
         deathShakeRemaining = max(0, deathShakeRemaining - delta)
+        perfectFlashRemaining = max(0, perfectFlashRemaining - delta)
+        let glowTarget: CGFloat = phase == .running ? min(1, CGFloat(multiplier - 1) / 2) : 0
+        comboGlow += (glowTarget - comboGlow) * min(1, delta * 6)
+
+        for index in floatingLabels.indices {
+            floatingLabels[index].age += delta
+            floatingLabels[index].y -= 52 * delta
+        }
+        floatingLabels.removeAll { $0.age >= $0.lifetime }
 
         for index in ballTrail.indices {
             ballTrail[index].age += delta
@@ -352,6 +482,54 @@ final class GameSession: ObservableObject {
             context.fillEllipse(in: rect)
         }
         context.setShadow(offset: .zero, blur: 0, color: nil)
+    }
+
+    /// A neon glow around the screen edge: steady while a multiplier is active,
+    /// pulsing with the beat, and a quick flash on every Perfect catch.
+    private func drawComboGlow(size: CGSize, now: TimeInterval, in context: CGContext) {
+        let flash = perfectFlashRemaining / 0.22
+        let beat = 0.5 + 0.5 * cos(now * 2 * .pi * 128 / 60)
+        let strength = comboGlow * (0.55 + 0.45 * CGFloat(beat)) + flash * 0.6
+        guard strength > 0.01 else { return }
+
+        let color = multiplier >= 3
+            ? UIColor(red: 1, green: 0.78, blue: 0.32, alpha: 1)
+            : UIColor(red: 0.74, green: 0.38, blue: 1, alpha: 1)
+        context.saveGState()
+        let thickness: CGFloat = 26
+        for (index, alpha) in [0.30, 0.16, 0.07].enumerated() {
+            let inset = CGFloat(index) * thickness / 3
+            context.setStrokeColor(color.withAlphaComponent(CGFloat(alpha) * min(1, strength)).cgColor)
+            context.setLineWidth(thickness / 3)
+            context.stroke(CGRect(origin: .zero, size: size).insetBy(dx: inset + thickness / 6, dy: inset + thickness / 6))
+        }
+        context.restoreGState()
+    }
+
+    private func drawFloatingLabels(in context: CGContext) {
+        guard !floatingLabels.isEmpty else { return }
+        UIGraphicsPushContext(context)
+        for label in floatingLabels {
+            let progress = label.age / label.lifetime
+            let pop = progress < 0.18 ? 0.7 + 0.3 * (progress / 0.18) * 1.15 : 1.0
+            let alpha = progress < 0.6 ? 1 : max(0, 1 - (progress - 0.6) / 0.4)
+            let font = UIFont.systemFont(ofSize: label.size * pop, weight: .heavy)
+            let rounded = font.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: label.size * pop) } ?? font
+            let shadow = NSShadow()
+            shadow.shadowColor = label.color.withAlphaComponent(0.9 * alpha)
+            shadow.shadowBlurRadius = 12
+            shadow.shadowOffset = .zero
+            let attributes: [NSAttributedString.Key: Any] = [
+                .font: rounded,
+                .foregroundColor: label.color.withAlphaComponent(alpha),
+                .kern: 2.0,
+                .shadow: shadow
+            ]
+            let text = label.text as NSString
+            let textSize = text.size(withAttributes: attributes)
+            text.draw(at: CGPoint(x: label.x - textSize.width / 2, y: label.y - textSize.height / 2), withAttributes: attributes)
+        }
+        UIGraphicsPopContext()
     }
 
     private func ballRadius(in size: CGSize) -> CGFloat {
@@ -457,6 +635,7 @@ enum GamePhase: Equatable {
 @MainActor
 private final class HapticFeedback {
     private let catchImpact = UIImpactFeedbackGenerator(style: .light)
+    private let perfectImpact = UIImpactFeedbackGenerator(style: .rigid)
     private let endImpact = UIImpactFeedbackGenerator(style: .heavy)
 
     init() {
@@ -465,6 +644,7 @@ private final class HapticFeedback {
 
     func prepare() {
         catchImpact.prepare()
+        perfectImpact.prepare()
         endImpact.prepare()
     }
 
@@ -473,48 +653,13 @@ private final class HapticFeedback {
         catchImpact.prepare()
     }
 
+    func impactPerfect() {
+        perfectImpact.impactOccurred(intensity: 0.9)
+        perfectImpact.prepare()
+    }
+
     func impactGameOver() {
         endImpact.impactOccurred(intensity: 1)
         endImpact.prepare()
-    }
-}
-
-@MainActor
-private final class TonePlayer {
-    private let engine = AVAudioEngine()
-    private let player = AVAudioPlayerNode()
-    private let format = AVAudioFormat(standardFormatWithSampleRate: 44_100, channels: 1)!
-
-    init() {
-        engine.attach(player)
-        engine.connect(player, to: engine.mainMixerNode, format: format)
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
-    }
-
-    func play(frequency: Double, duration: Double) {
-        let frames = AVAudioFrameCount(format.sampleRate * duration)
-        guard let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: frames),
-              let samples = buffer.floatChannelData?[0] else { return }
-        buffer.frameLength = frames
-
-        let sampleRate = format.sampleRate
-        for index in 0..<Int(frames) {
-            let time = Double(index) / sampleRate
-            let attack = min(1, time / 0.008)
-            let release = min(1, (duration - time) / 0.035)
-            let envelope = max(0, min(attack, release))
-            samples[index] = Float(sin(2 * .pi * frequency * time) * envelope * 0.22)
-        }
-
-        do {
-            if !engine.isRunning {
-                try engine.start()
-            }
-            player.stop()
-            player.scheduleBuffer(buffer, at: nil, options: [])
-            player.play()
-        } catch {
-            // Audio is an optional layer; gameplay continues if the audio session is unavailable.
-        }
     }
 }

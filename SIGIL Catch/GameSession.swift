@@ -393,24 +393,7 @@ final class GameSession: ObservableObject {
                 options: []
             )
         }
-        if let highlight = CGGradient(
-            colorsSpace: colorSpace,
-            colors: [UIColor.white.withAlphaComponent(0.26).cgColor, UIColor.white.withAlphaComponent(0).cgColor] as CFArray,
-            locations: [0, 1]
-        ) {
-            context.drawLinearGradient(
-                highlight,
-                start: CGPoint(x: rect.midX, y: rect.minY),
-                end: CGPoint(x: rect.midX, y: rect.minY + rect.height * 0.25),
-                options: []
-            )
-        }
         context.restoreGState()
-
-        context.addPath(path)
-        context.setStrokeColor(UIColor.white.withAlphaComponent(0.50).cgColor)
-        context.setLineWidth(2)
-        context.strokePath()
     }
 
     private func drawBall(x: CGFloat, y: CGFloat, radius: CGFloat, in context: CGContext) {

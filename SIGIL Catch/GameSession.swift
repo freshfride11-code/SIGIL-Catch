@@ -85,8 +85,12 @@ final class GameSession: ObservableObject {
     /// score, so Perfect bonuses do not speed the tiles up.
     private(set) var tilesCaught = 0
     private(set) var perfectCatches = 0
+    /// "SPEED UP" cues shown this run, one as each faster stage starts ramping in.
+    private(set) var speedUpCues = 0
 
-    private static let bestKey = "sigil-catch-best"
+    /// Best score in 60-per-tile points. The old key held single points.
+    private static let bestKey = "sigil-catch-best-v2"
+    private static let legacyBestKey = "sigil-catch-best"
     private static let soundKey = "sigil-catch-sound-enabled"
     private static let hapticsKey = "sigil-catch-haptics-enabled"
     private static let musicKey = "sigil-catch-music-enabled"
@@ -118,6 +122,10 @@ final class GameSession: ObservableObject {
 
     init() {
         let defaults = UserDefaults.standard
+        if defaults.object(forKey: Self.bestKey) == nil {
+            let migrated = GameRules.migratedBestScore(legacyBest: defaults.integer(forKey: Self.legacyBestKey))
+            defaults.set(migrated, forKey: Self.bestKey)
+        }
         bestScore = defaults.integer(forKey: Self.bestKey)
         soundEnabled = defaults.object(forKey: Self.soundKey) as? Bool ?? true
         hapticsEnabled = defaults.object(forKey: Self.hapticsKey) as? Bool ?? true
@@ -170,6 +178,7 @@ final class GameSession: ObservableObject {
         score = 0
         tilesCaught = 0
         perfectCatches = 0
+        speedUpCues = 0
         lastElementSoundTime = nil
         lastPerfectChimeTime = nil
         lastCatchToneTime = nil
@@ -193,7 +202,7 @@ final class GameSession: ObservableObject {
         targetBallX = ballX
         let height = GameRules.tileHeight(laneWidth: size.width / CGFloat(GameRules.laneCount), screenHeight: size.height)
         spawnTile(top: -height, in: size)
-        distanceToNextSpawn = height * GameRules.spawnGapMultiplier(forScore: 0)
+        distanceToNextSpawn = height * GameRules.spawnGapMultiplier(forTilesCaught: 0)
         lastFrameTime = now
         hapticFeedback.prepare()
         phase = .running
@@ -235,7 +244,7 @@ final class GameSession: ObservableObject {
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let ballY = size.height * 0.78
         let radius = ballRadius(in: size)
-        let speed = GameRules.fallSpeed(forScore: tilesCaught)
+        let speed = GameRules.fallSpeed(forTilesCaught: tilesCaught)
         let travel = speed * delta
 
         for index in tiles.indices {
@@ -245,7 +254,7 @@ final class GameSession: ObservableObject {
         distanceToNextSpawn -= travel
         while distanceToNextSpawn <= 0 {
             let pairOffset = spawnTile(top: -tileHeight, in: size)
-            distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(forScore: tilesCaught) + pairOffset
+            distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(forTilesCaught: tilesCaught) + pairOffset
         }
 
         let catchRadius = radius * 1.08
@@ -338,7 +347,7 @@ final class GameSession: ObservableObject {
         nextTileID &+= 1
         previousLane = firstLane
 
-        guard GameRules.shouldSpawnDoubleTile(forScore: tilesCaught, using: &random) else { return 0 }
+        guard GameRules.shouldSpawnDoubleTile(forTilesCaught: tilesCaught, using: &random) else { return 0 }
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let pairOffset = tileHeight * 0.85
@@ -397,6 +406,23 @@ final class GameSession: ObservableObject {
             }
         }
 
+        let speedingUp = GameRules.speedRampBegins(atTilesCaught: tilesCaught)
+        if speedingUp {
+            speedUpCues += 1
+            floatingLabels.append(FloatingLabel(
+                text: "SPEED UP",
+                x: playSize.width / 2,
+                y: playSize.height * 0.42,
+                age: 0,
+                lifetime: 1.1,
+                color: UIColor(red: 0.55, green: 0.92, blue: 1, alpha: 1),
+                size: 30
+            ))
+            if floatingLabels.count > 6 {
+                floatingLabels.removeFirst(floatingLabels.count - 6)
+            }
+        }
+
         if soundEnabled {
             if GameRules.shouldPlay(now: now, lastPlayed: lastElementSoundTime, minimumGap: GameRules.minimumElementSoundGap) {
                 audio.play(tile.element.catchEffect, volume: 0.25, vary: true)
@@ -405,10 +431,10 @@ final class GameSession: ObservableObject {
             // The rising tune is the Perfect reward: each Perfect plays the next note.
             if quality == .perfect,
                GameRules.shouldPlay(now: now, lastPlayed: lastCatchToneTime, minimumGap: GameRules.minimumCatchToneGap) {
-                audio.playTone(frequency: GameRules.catchFrequency(forCatch: perfectCatches), volume: 0.55)
+                audio.playTone(frequency: GameRules.catchFrequency(forCatch: perfectCatches, transposedBy: audio.catchToneSemitones), volume: 0.55)
                 lastCatchToneTime = now
             }
-            if award.multiplierIncreased {
+            if award.multiplierIncreased || speedingUp {
                 audio.play(.comboUp, volume: 0.5)
             } else if quality == .perfect,
                       GameRules.shouldPlay(now: now, lastPlayed: lastPerfectChimeTime, minimumGap: GameRules.minimumPerfectChimeGap) {
@@ -504,7 +530,7 @@ final class GameSession: ObservableObject {
     /// pulsing with the beat, and a quick flash on every Perfect catch.
     private func drawComboGlow(size: CGSize, now: TimeInterval, in context: CGContext) {
         let flash = perfectFlashRemaining / 0.22
-        let beat = 0.5 + 0.5 * cos(now * 2 * .pi * 128 / 60)
+        let beat = 0.5 + 0.5 * cos(now * 2 * .pi * audio.beatsPerMinute / 60)
         let strength = comboGlow * (0.55 + 0.45 * CGFloat(beat)) + flash * 0.6
         guard strength > 0.01 else { return }
 

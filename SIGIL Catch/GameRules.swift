@@ -24,16 +24,78 @@ enum GameRules {
         return current + (target - current) * CGFloat(progress)
     }
 
-    static func fallSpeed(forScore score: Int) -> CGFloat {
-        min(900 + CGFloat(max(0, score)) * 22, 2_300)
+    // MARK: Pace
+
+    /// The run speeds up in stages, by tiles caught (not score): each stage holds
+    /// a steady pace that creeps up a little, then a short ramp of `speedRampTiles`
+    /// catches lifts it to the next. It opens slow (about 1.5 tiles a second) and
+    /// builds for about two minutes of perfect play before it tops out.
+    ///
+    /// The stages are timed to the bundled song for a player who catches every
+    /// tile: the pace first lifts with the verse (about 16 s in), again on
+    /// "Faster, faster" (25 s), on the first chorus (34 s), the post-chorus (52 s),
+    /// the second verse (71 s), its "Faster, faster" (85 s), the second chorus
+    /// (94 s) and as the song loops (110 s), and reaches full speed at about 130 s.
+    static let speedStages: [(fromCatch: Int, speed: CGFloat)] = [
+        (0, 380),
+        (24, 500),
+        (44, 650),
+        (70, 820),
+        (140, 1_020),
+        (240, 1_250),
+        (340, 1_500),
+        (420, 1_800),
+        (580, 2_050),
+        (820, 2_300),
+    ]
+    static let speedRampTiles = 6
+    /// Within a stage the pace still creeps up a little, so it never feels static,
+    /// but by at most half the step to the next stage, so each ramp is still felt.
+    static let inStageSpeedCreep: CGFloat = 2
+    static let maximumCreepShareOfStep: CGFloat = 0.5
+
+    /// Which pace stage (0 = the opening stage) this many catches has reached.
+    static func speedStage(forTilesCaught caught: Int) -> Int {
+        let caught = max(0, caught)
+        return (speedStages.lastIndex { caught >= $0.fromCatch }) ?? 0
     }
 
-    static func spawnGapMultiplier(forScore score: Int) -> CGFloat {
-        max(1.5, 2.0 - CGFloat(max(0, score)) * 0.01)
+    static func fallSpeed(forTilesCaught caught: Int) -> CGFloat {
+        let caught = max(0, caught)
+        let stage = speedStage(forTilesCaught: caught)
+        let current = speedStages[stage]
+        guard stage + 1 < speedStages.count else { return current.speed }
+        let next = speedStages[stage + 1]
+        let rampStart = next.fromCatch - speedRampTiles
+        let creep = min(
+            CGFloat(max(0, min(caught, rampStart) - current.fromCatch)) * inStageSpeedCreep,
+            (next.speed - current.speed) * maximumCreepShareOfStep
+        )
+        let plateau = current.speed + creep
+        guard caught > rampStart else { return plateau }
+        let progress = CGFloat(caught - rampStart) / CGFloat(speedRampTiles)
+        return plateau + (next.speed - plateau) * progress
     }
 
-    static func shouldSpawnDoubleTile<R: RandomNumberGenerator>(forScore score: Int, using generator: inout R) -> Bool {
-        guard score >= 10 else { return false }
+    /// True on the catch where the pace starts ramping up to its next stage: the
+    /// game flashes "SPEED UP" then, so the player feels each level-up coming.
+    static func speedRampBegins(atTilesCaught caught: Int) -> Bool {
+        speedStages.dropFirst().contains { caught == $0.fromCatch - speedRampTiles }
+    }
+
+    static var maximumFallSpeed: CGFloat { speedStages.last?.speed ?? 2_300 }
+
+    /// Gap between tiles, in tile heights: roomy at first, tighter as the run goes on.
+    static func spawnGapMultiplier(forTilesCaught caught: Int) -> CGFloat {
+        max(1.5, 2.0 - CGFloat(max(0, caught)) * 0.002)
+    }
+
+    /// Double tiles (two lanes at once) only start on the fourth stage, which
+    /// lands on the song's first chorus.
+    static let doubleTilesFromCatch = 70
+
+    static func shouldSpawnDoubleTile<R: RandomNumberGenerator>(forTilesCaught caught: Int, using generator: inout R) -> Bool {
+        guard caught >= doubleTilesFromCatch else { return false }
         return Double.random(in: 0..<1, using: &generator) < 0.25
     }
 
@@ -125,11 +187,14 @@ enum GameRules {
     /// The catch tone climbs C major pentatonic (the music's key) one note per
     /// catch over two octaves, C4 to A5, then starts the climb again, so a
     /// streak of catches plays a rising tune that never turns shrill.
-    static func catchFrequency(forCatch catchNumber: Int) -> Double {
+    /// `transposedBy` moves the tune into another key, in semitones (the bundled
+    /// song is in A-flat major: -4).
+    static func catchFrequency(forCatch catchNumber: Int, transposedBy semitones: Int = 0) -> Double {
         let pentatonic: [Double] = [261.63, 293.66, 329.63, 392.00, 440.00]
         let step = max(catchNumber - 1, 0) % (pentatonic.count * 2)
         let octave = step / pentatonic.count
-        return pentatonic[step % pentatonic.count] * pow(2, Double(octave))
+        let frequency = pentatonic[step % pentatonic.count] * pow(2, Double(octave))
+        return semitones == 0 ? frequency : frequency * pow(2, Double(semitones) / 12)
     }
 
     // MARK: Perfect catches and combo
@@ -149,9 +214,17 @@ enum GameRules {
         comboThresholds.first { streak >= $0.streak }?.multiplier ?? 1
     }
 
-    /// A good catch is worth 1, a Perfect 2, times the current multiplier.
+    /// Every tile caught is worth 60; a Perfect doubles it to 120. Both are then
+    /// multiplied by the combo (x2, x3), so a Perfect at x3 is worth 360.
+    static let pointsPerTile = 60
+
     static func points(for quality: CatchQuality, multiplier: Int) -> Int {
-        (quality == .perfect ? 2 : 1) * max(1, multiplier)
+        pointsPerTile * (quality == .perfect ? 2 : 1) * max(1, multiplier)
+    }
+
+    /// Best scores saved before tiles were worth 60 were counted in single points.
+    static func migratedBestScore(legacyBest: Int) -> Int {
+        max(0, legacyBest) * pointsPerTile
     }
 
     // MARK: Sound pacing
@@ -173,6 +246,13 @@ enum GameRules {
     static let drumsEntryCatches = 10
     static let bassEntryCatches = 25
     static let fullMelodyCatches = 50
+    /// When the music is a song split into instrumental and vocals, the singing
+    /// is there from the first tile, clear and unfiltered, while the instrumental
+    /// starts muffled and opens up as the run builds.
+    static let vocalsEntryCatches = 0
+    /// The bundled song ("Light It Up"): 132.5 BPM, A-flat major (4 semitones below C).
+    static let songBeatsPerMinute: Double = 132.5
+    static let songKeySemitonesFromC = -4
     static let closedMelodyCutoff: Float = 900
     static let openMelodyCutoff: Float = 20_000
     static let maximumMusicTempoRate: Float = 1.08
@@ -188,12 +268,13 @@ enum GameRules {
         let cutoff = caught >= fullMelodyCatches
             ? openMelodyCutoff
             : closedMelodyCutoff * pow(openMelodyCutoff / closedMelodyCutoff, progress * 0.8)
-        let baseSpeed = fallSpeed(forScore: 0)
-        let speedProgress = Float((fallSpeed(forScore: caught) - baseSpeed) / (fallSpeed(forScore: 1_000) - baseSpeed))
+        let baseSpeed = fallSpeed(forTilesCaught: 0)
+        let speedProgress = Float((fallSpeed(forTilesCaught: caught) - baseSpeed) / (maximumFallSpeed - baseSpeed))
         return MusicMix(
             drums: caught >= drumsEntryCatches ? 1 : 0,
             bass: caught >= bassEntryCatches ? 1 : 0,
             melody: 1,
+            vocals: caught >= vocalsEntryCatches ? 1 : 0,
             melodyCutoff: cutoff,
             tempoRate: 1 + (maximumMusicTempoRate - 1) * min(1, max(0, speedProgress))
         )
@@ -211,8 +292,57 @@ struct MusicMix: Equatable {
     var drums: Float
     var bass: Float
     var melody: Float
+    /// Only used by a song split into instrumental + vocals.
+    var vocals: Float
     var melodyCutoff: Float
     var tempoRate: Float
+}
+
+/// Which music files the game plays. The first one whose files are all in the
+/// app bundle wins, so a song can be dropped in without code changes:
+/// - `songStems`: `music_song_instrumental` + `music_song_vocals` (e.g. a Suno
+///   two-stem export). The instrumental plays from the start behind the filter;
+///   the vocals join at `vocalsEntryCatches`.
+/// - `song`: one full-mix file, `music_song`. It plays from the start, muffled at
+///   first and opening up as the run builds.
+/// - `layeredLoop`: the original 30 s loop split into melody, drums and bass.
+/// Each file may be .m4a, .mp3 or .wav. Song files can be any length; they loop
+/// as a whole.
+enum MusicArrangement: CaseIterable, Equatable {
+    case songStems
+    case song
+    case layeredLoop
+
+    var resourceNames: [String] {
+        switch self {
+        case .songStems: ["music_song_instrumental", "music_song_vocals"]
+        case .song: ["music_song"]
+        case .layeredLoop: ["music_melody", "music_drums", "music_bass"]
+        }
+    }
+
+    /// Tempo of the music, for effects that pulse on the beat.
+    var beatsPerMinute: Double {
+        switch self {
+        case .songStems, .song: GameRules.songBeatsPerMinute
+        case .layeredLoop: 128
+        }
+    }
+
+    /// How far to move the Perfect catch tune so it sits in the music's key.
+    var catchToneSemitones: Int {
+        switch self {
+        case .songStems, .song: GameRules.songKeySemitonesFromC
+        case .layeredLoop: 0
+        }
+    }
+
+    /// The preferred arrangement whose files are all available, if any.
+    static func preferred(available: Set<String>) -> MusicArrangement? {
+        allCases.first { arrangement in
+            arrangement.resourceNames.allSatisfy(available.contains)
+        }
+    }
 }
 
 /// What one catch earned.

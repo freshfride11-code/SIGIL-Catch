@@ -1,13 +1,13 @@
 import CoreGraphics
 import Foundation
 
+/// Why a run ended. Missing a tile is the only way to lose: lifting the finger
+/// off the ball does not end the run.
 enum GameEndCause {
-    case fingerLifted
     case missedTile
 }
 
 enum GameEndReason: String, Equatable {
-    case released = "RELEASED"
     case missed = "MISSED"
 }
 
@@ -103,8 +103,6 @@ enum GameRules {
 
     static func endReason(for cause: GameEndCause) -> GameEndReason {
         switch cause {
-        case .fingerLifted:
-            return .released
         case .missedTile:
             return .missed
         }

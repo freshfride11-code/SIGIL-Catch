@@ -56,7 +56,7 @@ struct ContentView: View {
                                 .font(.system(size: 32, weight: .bold, design: .rounded))
                                 .foregroundStyle(Color(red: 0.93, green: 0.90, blue: 1))
 
-                            Text("Slide to catch every tile. Let go and you lose.")
+                            Text("Slide to catch every tile. Miss one and you lose.")
                                 .font(.system(size: 15, weight: .medium, design: .rounded))
                                 .foregroundStyle(Color(red: 0.67, green: 0.60, blue: 0.81))
                                 .lineLimit(1)

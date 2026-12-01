@@ -75,7 +75,7 @@ final class GameSession: ObservableObject {
     private var lastFrameTime: TimeInterval?
     private var lastDeathTime: TimeInterval?
     private var playSize = CGSize.zero
-    private var ballX: CGFloat = 0
+    private(set) var ballX: CGFloat = 0
     private var targetBallX: CGFloat = 0
     private var ballTrail: [BallTrailPoint] = []
     private var deathFlashRemaining: CGFloat = 0
@@ -135,10 +135,11 @@ final class GameSession: ObservableObject {
         targetBallX = min(max(x, radius), size.width - radius)
     }
 
-    func endTouch(now: TimeInterval) {
-        guard phase == .running else { return }
-        finish(with: .fingerLifted, at: now)
-    }
+    /// Called when the finger leaves the screen. Lifting no longer ends the run:
+    /// the ball finishes gliding to where the finger last was and stays there,
+    /// tiles keep falling, and the run ends only when a tile is missed.
+    /// Touching the screen again takes control of the ball from that spot.
+    func endTouch(now: TimeInterval) {}
 
     func update(at now: TimeInterval, size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }

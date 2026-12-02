@@ -32,9 +32,8 @@ struct GameSettingsView: View {
                 .allowsHitTesting(false)
 
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 20) {
                     header
-                    introSticker
 
                     settingsGroup(title: "SOUND & MUSIC", icon: "waveform", tint: ArcadePalette.pink) {
                         VStack(spacing: 0) {
@@ -107,15 +106,6 @@ struct GameSettingsView: View {
                         }
                     }
 
-                    themeNote
-
-                    Text("SIGIL CATCH • PLAY YOUR WAY")
-                        .font(GameFonts.display(12))
-                        .tracking(2)
-                        .foregroundStyle(.white.opacity(0.42))
-                        .frame(maxWidth: .infinity)
-                        .padding(.top, 2)
-                        .padding(.bottom, 24)
                 }
                 .padding(.horizontal, 20)
                 .padding(.top, 18)
@@ -130,25 +120,19 @@ struct GameSettingsView: View {
 
     private var header: some View {
         HStack(alignment: .center) {
-            VStack(alignment: .leading, spacing: 3) {
-                ArcadeLabel(
-                    "SETTINGS",
-                    size: 34,
-                    fill: AnyShapeStyle(LinearGradient(
-                        colors: [ArcadePalette.yellow, ArcadePalette.orange],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )),
-                    outline: 3,
-                    depth: 4,
-                    glow: ArcadePalette.orange.opacity(0.32),
-                    tracking: 1.5
-                )
-                Text("MAKE THE GAME YOURS")
-                    .font(GameFonts.display(12))
-                    .tracking(1.8)
-                    .foregroundStyle(.white.opacity(0.68))
-            }
+            ArcadeLabel(
+                "SETTINGS",
+                size: 34,
+                fill: AnyShapeStyle(LinearGradient(
+                    colors: [ArcadePalette.yellow, ArcadePalette.orange],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )),
+                outline: 3,
+                depth: 4,
+                glow: ArcadePalette.orange.opacity(0.32),
+                tracking: 1.5
+            )
 
             Spacer(minLength: 12)
 
@@ -167,42 +151,6 @@ struct GameSettingsView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Close settings")
         }
-    }
-
-    private var introSticker: some View {
-        HStack(spacing: 12) {
-            Image(systemName: "sparkles")
-                .font(.system(size: 24, weight: .black))
-                .foregroundStyle(ArcadePalette.ink)
-                .frame(width: 48, height: 48)
-                .background(ArcadePalette.yellow, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 15, style: .continuous).stroke(ArcadePalette.ink, lineWidth: 2.5))
-                .rotationEffect(.degrees(-7))
-
-            VStack(alignment: .leading, spacing: 3) {
-                Text("READY, PLAYER ONE?")
-                    .font(GameFonts.display(16))
-                    .tracking(0.7)
-                    .foregroundStyle(.white)
-                Text("Pick your vibe, then jump back in.")
-                    .font(.system(size: 13, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.68))
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background(
-            LinearGradient(
-                colors: [ArcadePalette.violet.opacity(0.36), ArcadePalette.pink.opacity(0.18)],
-                startPoint: .leading,
-                endPoint: .trailing
-            ),
-            in: RoundedRectangle(cornerRadius: 20, style: .continuous)
-        )
-        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).stroke(ArcadePalette.violet.opacity(0.8), lineWidth: 2))
-        .compositingGroup()
-        .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 5)
-        .rotationEffect(.degrees(-0.7))
     }
 
     private func settingsGroup<Content: View>(
@@ -248,28 +196,6 @@ struct GameSettingsView: View {
             .padding(.trailing, 12)
     }
 
-    private var themeNote: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "paintpalette.fill")
-                .font(.system(size: 17, weight: .black))
-                .foregroundStyle(ArcadePalette.pink)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("NEW LOOKS, EARNED")
-                    .font(GameFonts.display(13))
-                    .tracking(1)
-                    .foregroundStyle(.white)
-                Text("The tiles and backdrop switch up every 10 Perfect catches.")
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.64))
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(.horizontal, 14)
-        .padding(.vertical, 12)
-        .background(ArcadePalette.ink.opacity(0.48), in: RoundedRectangle(cornerRadius: 17, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 17, style: .continuous).stroke(.white.opacity(0.11), lineWidth: 1))
-    }
 }
 
 private struct SettingsToggleRow: View {

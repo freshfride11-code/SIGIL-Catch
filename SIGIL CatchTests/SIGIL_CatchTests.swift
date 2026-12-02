@@ -486,6 +486,21 @@ struct SIGIL_CatchTests {
         #expect(restored.screenShakeEnabled)
     }
 
+    @MainActor @Test func settingsFeedbackOnlyBuzzesWhenHapticsAreEnabled() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-settings-feedback-\(UUID().uuidString)")!
+        let haptics = RecordingHaptics()
+        let session = GameSession(defaults: defaults, haptics: haptics)
+
+        session.playSettingsFeedback()
+        #expect(haptics.played == [.menuTap])
+        #expect(haptics.prepareCount == 1)
+
+        session.toggleHaptics()
+        session.playSettingsFeedback()
+        #expect(haptics.played == [.menuTap])
+        #expect(haptics.prepareCount == 1)
+    }
+
     // MARK: Look and layout
 
     @Test func holdToStartSitsClearlyBelowTheOrbOnEveryPhone() {

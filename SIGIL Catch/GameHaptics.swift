@@ -15,6 +15,8 @@ enum HapticEvent: Equatable, CaseIterable {
     case gameOver
     /// Haptics were just switched on: a sample buzz so the player knows they work.
     case switchedOn
+    /// A light tap for opening or closing an in-game menu.
+    case menuTap
 }
 
 @MainActor
@@ -184,6 +186,8 @@ final class GameHaptics: HapticPlaying {
             )
         case .switchedOn:
             return try CHHapticPattern(events: [tap(0.9, 0.6), tap(0.7, 0.9, at: 0.09)], parameters: [])
+        case .menuTap:
+            return try CHHapticPattern(events: [tap(0.55, 0.78)], parameters: [])
         }
     }
 
@@ -191,7 +195,7 @@ final class GameHaptics: HapticPlaying {
 
     private func playFallback(_ event: HapticEvent) {
         switch event {
-        case .tileCatch:
+        case .tileCatch, .menuTap:
             fallbackTap.impactOccurred(intensity: 1)
             fallbackTap.prepare()
         case .perfect, .levelUp, .switchedOn:

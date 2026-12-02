@@ -198,6 +198,17 @@ final class GameSession: ObservableObject {
         defaults.set(screenShakeEnabled, forKey: Self.screenShakeKey)
     }
 
+    /// Plays the menu chime when sound is enabled and a light tap when haptics are enabled.
+    func playSettingsFeedback() {
+        if soundEnabled {
+            audio.play(.comboUp, volume: 0.38)
+        }
+        if hapticsEnabled {
+            haptics.prepare()
+            haptics.play(.menuTap)
+        }
+    }
+
     /// Restores player-facing options without changing the saved best score.
     func restoreDefaultSettings() {
         soundEnabled = true

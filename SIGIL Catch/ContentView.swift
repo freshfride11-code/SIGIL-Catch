@@ -104,7 +104,7 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
-        .sheet(isPresented: $isSettingsPresented) {
+        .sheet(isPresented: $isSettingsPresented, onDismiss: game.playSettingsFeedback) {
             NavigationStack {
                 GameSettingsView(game: game)
             }
@@ -329,6 +329,7 @@ struct ContentView: View {
 
     private var settingsButton: some View {
         Button {
+            game.playSettingsFeedback()
             isSettingsPresented = true
         } label: {
             Image(systemName: "gearshape.fill")

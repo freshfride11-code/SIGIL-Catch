@@ -298,33 +298,39 @@ struct MusicMix: Equatable {
     var tempoRate: Float
 }
 
-/// Which music files the game plays. The first one whose files are all in the
-/// app bundle wins, so a song can be dropped in without code changes:
+/// Bundled soundtrack entries. Complete song entries are shuffled between runs;
+/// the layered loop is retained as a fallback when no complete song is bundled.
 /// - `songStems`: `music_song_instrumental` + `music_song_vocals` (e.g. a Suno
 ///   two-stem export). The instrumental plays from the start behind the filter;
 ///   the vocals join at `vocalsEntryCatches`.
 /// - `song`: one full-mix file, `music_song`. It plays from the start, muffled at
 ///   first and opening up as the run builds.
+/// - `afrobeat`: the selected 8-bar Afrobeat loop, `music_afrobeat`.
 /// - `layeredLoop`: the original 30 s loop split into melody, drums and bass.
-/// Each file may be .m4a, .mp3 or .wav. Song files can be any length; they loop
-/// as a whole.
-enum MusicArrangement: CaseIterable, Equatable {
+/// Each file may be .m4a, .mp3 or .wav. Add future songs here with their asset,
+/// tempo and key so the run-start shuffle can include them automatically.
+enum MusicArrangement: CaseIterable, Equatable, Hashable {
     case songStems
     case song
+    case afrobeat
     case layeredLoop
 
     var resourceNames: [String] {
         switch self {
         case .songStems: ["music_song_instrumental", "music_song_vocals"]
         case .song: ["music_song"]
+        case .afrobeat: ["music_afrobeat"]
         case .layeredLoop: ["music_melody", "music_drums", "music_bass"]
         }
     }
+
+    var isStandaloneSong: Bool { self != .layeredLoop }
 
     /// Tempo of the music, for effects that pulse on the beat.
     var beatsPerMinute: Double {
         switch self {
         case .songStems, .song: GameRules.songBeatsPerMinute
+        case .afrobeat: 112.5
         case .layeredLoop: 128
         }
     }
@@ -333,15 +339,30 @@ enum MusicArrangement: CaseIterable, Equatable {
     var catchToneSemitones: Int {
         switch self {
         case .songStems, .song: GameRules.songKeySemitonesFromC
+        case .afrobeat: 5
         case .layeredLoop: 0
         }
     }
 
-    /// The preferred arrangement whose files are all available, if any.
-    static func preferred(available: Set<String>) -> MusicArrangement? {
-        allCases.first { arrangement in
+    /// Complete songs that can actually play, or the layered loop as a fallback.
+    static func playable(available: Set<String>) -> [MusicArrangement] {
+        let complete = allCases.filter { arrangement in
             arrangement.resourceNames.allSatisfy(available.contains)
         }
+        let songs = complete.filter(\.isStandaloneSong)
+        return songs.isEmpty ? complete : songs
+    }
+
+    /// Pick a random playable entry without repeating the immediately previous one.
+    static func next(after previous: MusicArrangement?, among available: [MusicArrangement]) -> MusicArrangement? {
+        guard !available.isEmpty else { return nil }
+        let alternatives = available.filter { $0 != previous }
+        return (alternatives.isEmpty ? available : alternatives).randomElement()
+    }
+
+    /// The first complete arrangement, retained for older callers and tests.
+    static func preferred(available: Set<String>) -> MusicArrangement? {
+        playable(available: available).first
     }
 }
 

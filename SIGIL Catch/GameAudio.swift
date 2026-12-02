@@ -28,12 +28,13 @@ final class GameAudio {
         case song
         case songInstrumental = "song_instrumental"
         case songVocals = "song_vocals"
+        case afrobeat
 
         var resourceName: String { "music_" + rawValue }
 
         /// Layers that pass through the low-pass filter that opens as the run builds.
-        /// A song's vocals skip it, so the singing is clear from the first tile.
-        var isFiltered: Bool { self != .drums && self != .bass && self != .songVocals }
+        /// Vocals and the Afrobeat full mix skip it, keeping their defining parts clear.
+        var isFiltered: Bool { self != .drums && self != .bass && self != .songVocals && self != .afrobeat }
 
         init?(resourceName: String) {
             guard resourceName.hasPrefix("music_") else { return nil }
@@ -54,14 +55,17 @@ final class GameAudio {
     private let tempo = AVAudioUnitTimePitch()
     private let melodyFilter = AVAudioUnitEQ(numberOfBands: 1)
     private let filteredMixer = AVAudioMixerNode()
+    private var arrangements: [MusicArrangement: [Stem: AVAudioPCMBuffer]] = [:]
     private var arrangement: MusicArrangement?
+    private var lastPlayedArrangement: MusicArrangement?
+    private var needsNewArrangement = false
+    private var wantsMusicToPlay = false
 
-    /// Tempo of the loaded music (the original loop's until a song has loaded).
+    /// Tempo of the selected music, or the fallback loop before the first run starts.
     var beatsPerMinute: Double { (arrangement ?? .layeredLoop).beatsPerMinute }
     /// Semitones that move the Perfect catch tune into the loaded music's key.
     var catchToneSemitones: Int { (arrangement ?? .layeredLoop).catchToneSemitones }
     private var stemPlayers: [Stem: AVAudioPlayerNode] = [:]
-    private var stemBuffers: [Stem: AVAudioPCMBuffer] = [:]
     private var effectBuffers: [Effect: AVAudioPCMBuffer] = [:]
     private var effectPlayers: [AVAudioPlayerNode] = []
     private var nextEffectPlayer = 0
@@ -132,34 +136,65 @@ final class GameAudio {
         DispatchQueue.global(qos: .userInitiated).async {
             let loaded = Self.loadAudio(stereo: stereo, mono: mono)
             Task { @MainActor [weak self] in
-                self?.stemBuffers = loaded.stems
-                self?.arrangement = loaded.arrangement
+                self?.arrangements = loaded.arrangements
                 self?.effectBuffers = loaded.effects
+                self?.selectPendingArrangement()
+                self?.startSelectedMusicIfReady()
             }
         }
     }
 
     // MARK: Music
 
-    /// Starts the music from the top of the loop with the layers for `mix`.
+    /// Chooses the soundtrack for a new run. If loading is still in progress,
+    /// the choice is made as soon as the bundled audio is ready.
+    func selectTrackForNewRun() {
+        needsNewArrangement = true
+        arrangement = nil
+        selectPendingArrangement()
+    }
+
+    /// Starts the selected track from its loop beginning with the layers for `mix`.
     func startMusic(mix: MusicMix) {
-        guard let arrangement, !stemBuffers.isEmpty, startEngine() else { return }
+        targetMix = mix
+        wantsMusicToPlay = true
+        if arrangement == nil && !needsNewArrangement {
+            needsNewArrangement = true
+        }
+        selectPendingArrangement()
+        startSelectedMusicIfReady()
+    }
+
+    private func selectPendingArrangement() {
+        guard needsNewArrangement, !arrangements.isEmpty else { return }
+        let available = MusicArrangement.allCases.filter { arrangements[$0] != nil }
+        arrangement = MusicArrangement.next(after: lastPlayedArrangement, among: available)
+        lastPlayedArrangement = arrangement
+        needsNewArrangement = false
+    }
+
+    private func startSelectedMusicIfReady() {
+        guard wantsMusicToPlay,
+              let arrangement,
+              let buffers = arrangements[arrangement],
+              !buffers.isEmpty,
+              startEngine() else { return }
+
         for player in stemPlayers.values {
             player.stop()
         }
 
-        targetMix = mix
-        cutoff = mix.melodyCutoff
+        cutoff = targetMix.melodyCutoff
         melodyFilter.bands[0].frequency = cutoff
-        tempo.rate = tempoRate(for: mix, in: arrangement)
+        tempo.rate = tempoRate(for: targetMix, in: arrangement)
         musicMixer.outputVolume = Self.musicVolume
         musicFadeOutRemaining = nil
 
         // All layers start on the same sample so they stay locked together.
         let startTime = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.06))
         for stem in Stem.allCases {
-            guard let player = stemPlayers[stem], let buffer = stemBuffers[stem] else { continue }
-            let level = Self.level(of: stem, in: mix)
+            guard let player = stemPlayers[stem], let buffer = buffers[stem] else { continue }
+            let level = Self.level(of: stem, in: targetMix)
             stemLevels[stem] = level
             player.volume = level
             player.scheduleBuffer(buffer, at: nil, options: .loops)
@@ -176,6 +211,7 @@ final class GameAudio {
 
     /// Ends the music. `dramatic` slams the filter shut and fades out fast for a loss.
     func stopMusic(dramatic: Bool) {
+        wantsMusicToPlay = false
         guard isMusicPlaying else { return }
         if dramatic {
             musicFadeOutRemaining = Self.deathFadeSeconds
@@ -240,7 +276,7 @@ final class GameAudio {
         case .melody: mix.melody
         case .drums: mix.drums
         case .bass: mix.bass
-        case .song, .songInstrumental: 1
+        case .song, .songInstrumental, .afrobeat: 1
         case .songVocals: mix.vocals
         }
     }
@@ -293,15 +329,16 @@ final class GameAudio {
     // MARK: Loading and synthesis
 
     private struct LoadedAudio {
-        var stems: [Stem: AVAudioPCMBuffer] = [:]
-        var arrangement: MusicArrangement?
+        var arrangements: [MusicArrangement: [Stem: AVAudioPCMBuffer]] = [:]
         var effects: [Effect: AVAudioPCMBuffer] = [:]
     }
 
     nonisolated private static func loadAudio(stereo: AVAudioFormat, mono: AVAudioFormat) -> LoadedAudio {
         var loaded = LoadedAudio()
-        // Use the first arrangement whose files all load, so layers never drift apart.
-        for arrangement in MusicArrangement.allCases {
+        let availableNames = Set(MusicArrangement.allCases.flatMap(\.resourceNames).filter { name in
+            audioExtensions.contains { Bundle.main.url(forResource: name, withExtension: $0) != nil }
+        })
+        for arrangement in MusicArrangement.playable(available: availableNames) {
             let stems = arrangement.resourceNames.compactMap(Stem.init(resourceName:))
             // A song is capped at `maximumSongSeconds` to keep memory in check
             // (decoded audio is about 21 MB a minute per file).
@@ -319,9 +356,7 @@ final class GameAudio {
             if let shortest = buffers.values.map(\.frameLength).min() {
                 buffers = buffers.mapValues { trimmed($0, to: shortest) }
             }
-            loaded.stems = buffers
-            loaded.arrangement = arrangement
-            break
+            loaded.arrangements[arrangement] = buffers
         }
         for effect in Effect.allCases {
             if let buffer = loadBuffer(named: effect.resourceName, format: mono, exactFrames: nil) {

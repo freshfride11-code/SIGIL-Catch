@@ -353,6 +353,12 @@ struct SIGIL_CatchTests {
         #expect(GameRules.catchFrequency(forCatch: 3, transposedBy: 0) == GameRules.catchFrequency(forCatch: 3))
     }
 
+    @Test func afrobeatLoopUsesItsDetectedTempoAndFCenteredCatchTune() {
+        #expect(MusicArrangement.afrobeat.beatsPerMinute == 112.5)
+        #expect(MusicArrangement.afrobeat.catchToneSemitones == 5)
+        #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 5) - 349.23) < 0.05)
+    }
+
     @Test func aDroppedInSongIsPreferredOverTheLayeredLoop() {
         let loop: Set = ["music_melody", "music_drums", "music_bass"]
         #expect(MusicArrangement.preferred(available: loop) == .layeredLoop)
@@ -362,6 +368,19 @@ struct SIGIL_CatchTests {
         #expect(MusicArrangement.preferred(available: loop.union(["music_song", "music_song_vocals"])) == .song)
         #expect(MusicArrangement.preferred(available: loop.union(["music_song_instrumental"])) == .layeredLoop)
         #expect(MusicArrangement.preferred(available: []) == nil)
+    }
+
+    @Test func soundtrackCatalogShufflesEveryCompleteSongAndUsesLayeredFallback() {
+        let bundled = Set(["music_song_instrumental", "music_song_vocals", "music_afrobeat", "music_melody", "music_drums", "music_bass"])
+        #expect(MusicArrangement.playable(available: bundled) == [.songStems, .afrobeat])
+        #expect(MusicArrangement.playable(available: ["music_melody", "music_drums", "music_bass"]) == [.layeredLoop])
+    }
+
+    @Test func soundtrackShuffleAvoidsRepeatingThePreviousSongWhenPossible() {
+        let tracks: [MusicArrangement] = [.songStems, .afrobeat]
+        #expect(MusicArrangement.next(after: .afrobeat, among: tracks) == .songStems)
+        #expect(MusicArrangement.next(after: .songStems, among: [.songStems]) == .songStems)
+        #expect(MusicArrangement.next(after: nil, among: []) == nil)
     }
 
     @Test func catchToneClimbsThePentatonicScaleAndWrapsAfterTwoOctaves() {

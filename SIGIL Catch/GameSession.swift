@@ -246,6 +246,7 @@ final class GameSession: ObservableObject {
         if hapticsEnabled {
             haptics.prepare()
         }
+        audio.selectTrackForNewRun()
         phase = .running
         if musicAllowed {
             audio.startMusic(mix: currentMusicMix)

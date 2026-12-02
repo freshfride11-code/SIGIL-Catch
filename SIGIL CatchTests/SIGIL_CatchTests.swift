@@ -399,20 +399,50 @@ struct SIGIL_CatchTests {
 
     @MainActor @Test func aLongPerfectStreakPaysMilestonesAndArmsOneShield() {
         let (session, _) = autopilotRun(offset: 0, tiles: 40)
-        #expect(session.perfectCatches >= GameRules.shieldPerfectStreak)
+        #expect(session.perfectCatches >= GameRules.deepRunShieldStreak)
         #expect(session.shieldArmed)
         #expect(session.streakMilestones >= 1)
         // Tiles are scored as before, plus a milestone bonus for every five.
         #expect(session.score > session.tilesCaught * 120)
     }
 
-    @Test func theShieldIsEarnedAtSixPerfectsAndOnlyOnce() {
-        #expect(!GameRules.earnsShield(atPerfectStreak: 5, alreadyEarned: false))
-        #expect(GameRules.earnsShield(atPerfectStreak: 6, alreadyEarned: false))
-        #expect(!GameRules.earnsShield(atPerfectStreak: 20, alreadyEarned: true))
-        // It arrives with the x3 combo, so the best moment is also the safest.
-        #expect(GameRules.shieldPerfectStreak == 6)
-        #expect(GameRules.multiplier(forPerfectStreak: GameRules.shieldPerfectStreak) == 3)
+    @Test func theFirstRunAlwaysGetsASaveAndLaterRunsOnlySometimesDo() {
+        var firstRunRandom = SeedableRandomNumberGenerator(seed: 1)
+        #expect(GameRules.shieldPlan(firstRun: true, using: &firstRunRandom) == GameRules.firstRunShieldStreak)
+
+        var random = SeedableRandomNumberGenerator(seed: 99)
+        let plans = (0..<400).map { _ in GameRules.shieldPlan(firstRun: false, using: &random) }
+        let withSave = plans.compactMap { $0 }
+        // Most runs carry no save at all...
+        #expect(withSave.count < plans.count / 2)
+        #expect(!withSave.isEmpty)
+        // ...and a run that does carry one never gives it at a fixed moment.
+        #expect(withSave.allSatisfy { GameRules.shieldStreakRange.contains($0) })
+        #expect(Set(withSave).count > 1)
+    }
+
+    @Test func aSaveArmsAtItsStreakAndALongRunAlwaysGetsOne() {
+        #expect(!GameRules.earnsShield(atPerfectStreak: 5, plannedStreak: 6, alreadyEarned: false))
+        #expect(GameRules.earnsShield(atPerfectStreak: 6, plannedStreak: 6, alreadyEarned: false))
+        #expect(!GameRules.earnsShield(atPerfectStreak: 12, plannedStreak: 12, alreadyEarned: true))
+        // A run the draw gave no save to still gets one when it gets far up.
+        #expect(!GameRules.earnsShield(
+            atPerfectStreak: GameRules.deepRunShieldStreak - 1,
+            plannedStreak: nil,
+            alreadyEarned: false
+        ))
+        #expect(GameRules.earnsShield(
+            atPerfectStreak: GameRules.deepRunShieldStreak,
+            plannedStreak: nil,
+            alreadyEarned: false
+        ))
+        #expect(GameRules.earnsShield(
+            atPerfectStreak: GameRules.deepRunShieldStreak + 7,
+            plannedStreak: nil,
+            alreadyEarned: false
+        ))
+        // It arrives at or above the x3 combo, so the best moment is also the safest.
+        #expect(GameRules.multiplier(forPerfectStreak: GameRules.firstRunShieldStreak) == 3)
     }
 
     @MainActor @Test func theShieldTakesTheFirstMissAndTheRunCarriesOn() {

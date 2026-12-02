@@ -113,6 +113,9 @@ final class GameSession: ObservableObject {
     private(set) var runsPlayed: Int
     /// Shields earned this run; a second one would make missing free.
     private var shieldsEarned = 0
+    /// The Perfect streak this run's save is drawn to arrive at, decided once
+    /// when the run starts. `nil` means this run carries no save of its own.
+    private var shieldPlanStreak: Int?
 
     /// Best score in 60-per-tile points. The old key held single points.
     private static let bestKey = "sigil-catch-best-v2"
@@ -283,6 +286,11 @@ final class GameSession: ObservableObject {
         let runSeed = seed ?? Self.randomSeed()
         currentRunSeed = runSeed
         random = SeedableRandomNumberGenerator(seed: runSeed)
+        // The first run a player ever plays always gets a save; after that it is
+        // drawn per run, so a save is a moment, not a given. The draw uses its
+        // own seed so the tiles a run spawns stay exactly as they were.
+        var shieldRandom = SeedableRandomNumberGenerator(seed: runSeed ^ 0x5A1E_5EED_5A1E_5EED)
+        shieldPlanStreak = GameRules.shieldPlan(firstRun: runsPlayed == 0, using: &shieldRandom)
 
         let radius = ballRadius(in: size)
         ballX = min(max(x, radius), size.width - radius)
@@ -499,6 +507,7 @@ final class GameSession: ObservableObject {
         // A long Perfect streak arms the orb's one shield.
         let earnedShield = GameRules.earnsShield(
             atPerfectStreak: perfectStreak,
+            plannedStreak: shieldPlanStreak,
             alreadyEarned: shieldsEarned > 0
         )
         if earnedShield {

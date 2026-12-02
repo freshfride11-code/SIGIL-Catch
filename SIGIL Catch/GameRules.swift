@@ -244,14 +244,38 @@ enum GameRules {
 
     // MARK: Save-me shield
 
-    /// This many Perfects in a row arm a shield around the orb that absorbs the
-    /// next missed tile, so one slip does not throw a great run away. It lands on
-    /// the same catch as the x3 combo, so reaching max combo is the big moment.
-    static let shieldPerfectStreak = 6
+    /// The very first run a player ever plays arms a save at this streak, so the
+    /// mechanic is taught once before it is ever a surprise.
+    static let firstRunShieldStreak = 6
 
-    /// One shield a run: earning it again after it breaks would make missing free.
-    static func earnsShield(atPerfectStreak streak: Int, alreadyEarned: Bool) -> Bool {
-        !alreadyEarned && streak >= shieldPerfectStreak
+    /// After that only some runs carry a save at all. A save in every run would
+    /// make missing a tile free, which is the one thing it must never be.
+    static let shieldRunChance = 0.4
+
+    /// When a run does carry one it arms somewhere in this range, so even the
+    /// runs that do have a save never give it at a predictable moment.
+    static let shieldStreakRange = 6...14
+
+    /// A great run is never cut down without a chance to be saved: this many
+    /// Perfects in a row arms one even when the draw said no. Long enough that
+    /// most runs never reach it.
+    static let deepRunShieldStreak = 18
+
+    /// Where this run's save comes from, drawn once as the run starts so the
+    /// moment cannot shift under the player. `nil` means this run carries none.
+    static func shieldPlan(firstRun: Bool, using rng: inout some RandomNumberGenerator) -> Int? {
+        if firstRun { return firstRunShieldStreak }
+        guard Double.random(in: 0..<1, using: &rng) < shieldRunChance else { return nil }
+        return Int.random(in: shieldStreakRange, using: &rng)
+    }
+
+    /// One save a run at most: earning it again after it breaks would make
+    /// missing free.
+    static func earnsShield(atPerfectStreak streak: Int, plannedStreak: Int?, alreadyEarned: Bool) -> Bool {
+        guard !alreadyEarned, streak > 0 else { return false }
+        if streak >= deepRunShieldStreak { return true }
+        guard let plannedStreak else { return false }
+        return streak >= plannedStreak
     }
 
     // MARK: Game-over framing

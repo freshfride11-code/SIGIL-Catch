@@ -547,7 +547,7 @@ struct SIGIL_CatchTests {
         #expect(unlocks.first == 0)
         #expect(unlocks == unlocks.sorted())
         #expect(Set(unlocks).count == unlocks.count)
-        #expect(GameThemes.all.count == 8)
+        #expect(GameThemes.all.count == 14)
         #expect(GameThemes.perfectsPerThemeChange == 10)
         #expect(GameThemes.index(forPerfectCatches: 0) == 0)
         #expect(GameThemes.index(forPerfectCatches: 9) == 0)
@@ -556,6 +556,9 @@ struct SIGIL_CatchTests {
         #expect(GameThemes.index(forPerfectCatches: 20) == 2)
         #expect(GameThemes.index(forPerfectCatches: 69) == 6)
         #expect(GameThemes.index(forPerfectCatches: 70) == 7)
+        #expect(GameThemes.index(forPerfectCatches: 80) == 8)
+        #expect(GameThemes.index(forPerfectCatches: 129) == 12)
+        #expect(GameThemes.index(forPerfectCatches: 130) == 13)
     }
 
     @Test func pastTheLastThemeTheLooksKeepRotatingWithoutTheOpeningOne() {

@@ -87,6 +87,42 @@ enum GameThemes {
             laneLine: UIColor(red: 0.85, green: 0.65, blue: 1, alpha: 0.20),
             accent: UIColor(hex: 0xFFD86B)
         ),
+        GameTheme(
+            key: "honey_hive", name: "HONEY HIVE!", unlockPerfects: 80,
+            tileColors: palette(0xE8542A, 0x3B9BE0, 0x6FB33A, 0xFFB81C),
+            laneLine: UIColor(red: 0.45, green: 0.22, blue: 0.02, alpha: 0.30),
+            accent: UIColor(hex: 0xFFE27A)
+        ),
+        GameTheme(
+            key: "bubble_pop", name: "BUBBLE POP!", unlockPerfects: 90,
+            tileColors: palette(0xFF4D6D, 0x3DA5FF, 0x3FD07A, 0xFFC933),
+            laneLine: UIColor(red: 1, green: 1, blue: 1, alpha: 0.28),
+            accent: UIColor(hex: 0xFF8FD8)
+        ),
+        GameTheme(
+            key: "paper_craft", name: "PAPER CRAFT!", unlockPerfects: 100,
+            tileColors: palette(0xF2664B, 0x4C8FE8, 0x4FB873, 0xF7B731),
+            laneLine: UIColor(red: 0.55, green: 0.33, blue: 0.22, alpha: 0.25),
+            accent: UIColor(hex: 0xFF8A7A)
+        ),
+        GameTheme(
+            key: "sunset_surf", name: "SUNSET SURF!", unlockPerfects: 110,
+            tileColors: palette(0xE8473C, 0x2E9BD6, 0x3DAA6A, 0xF4C03A),
+            laneLine: UIColor(red: 1, green: 0.96, blue: 0.86, alpha: 0.25),
+            accent: UIColor(hex: 0xFFE36E)
+        ),
+        GameTheme(
+            key: "kente_weave", name: "KENTE WEAVE!", unlockPerfects: 120,
+            tileColors: palette(0xD7372B, 0x2C62C9, 0x1F9A4E, 0xF2B21B),
+            laneLine: UIColor(red: 1, green: 0.78, blue: 0.30, alpha: 0.22),
+            accent: UIColor(hex: 0xF2B21B)
+        ),
+        GameTheme(
+            key: "chrome_cosmos", name: "CHROME COSMOS!!", unlockPerfects: 130,
+            tileColors: palette(0xFF4A6E, 0x3FA8FF, 0x3BE38C, 0xFFC83D),
+            laneLine: UIColor(red: 0.65, green: 0.85, blue: 1, alpha: 0.20),
+            accent: UIColor(hex: 0x7CE8FF)
+        ),
     ]
 
     /// Perfects between each new background and matching tile palette.

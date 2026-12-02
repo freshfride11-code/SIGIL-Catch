@@ -13,3 +13,7 @@ Each tile is lit like a small 3D object (bevel, grain, holes, studs, stitches, f
 a real material. To add a theme: add a tile function and a background function, list it in `THEMES`
 and `BACKGROUNDS`, then add a matching entry (same key, unlock score, colours) to
 `GameThemes.all` in `SIGIL Catch/GameThemes.swift`.
+
+Append new themes to the end of `THEMES`: each theme's random seed comes from its position, so
+inserting one earlier would change the art of every theme after it. Regenerate only the new ones
+by passing their keys, e.g. `... "SIGIL Catch/Assets.xcassets" honey_hive,bubble_pop`.

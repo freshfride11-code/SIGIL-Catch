@@ -355,6 +355,187 @@ def tile_gem(color, seed):
     return finish(cv, col, 0.97, shadow=0.45, shadow_blur=8, shadow_dy=9, glow=color, glow_strength=0.4)
 
 
+def hex_edge(x, y, size):
+    """0 in a hexagon's middle, 1 on its outline, for a pointy-top honeycomb."""
+    # axial hex rounding
+    q = (x * math.sqrt(3) / 3 - y / 3) / size
+    r = (y * 2 / 3) / size
+    cx_, cz_ = q, r
+    cy_ = -cx_ - cz_
+    rx, ry, rz = np.round(cx_), np.round(cy_), np.round(cz_)
+    dx, dy, dz = np.abs(rx - cx_), np.abs(ry - cy_), np.abs(rz - cz_)
+    fix_x = (dx > dy) & (dx > dz)
+    fix_y = ~fix_x & (dy > dz)
+    rx = np.where(fix_x, -ry - rz, rx)
+    ry = np.where(fix_y, -rx - rz, ry)
+    rz = np.where(~fix_x & ~fix_y, -rx - ry, rz)
+    hx = size * math.sqrt(3) * (rx + rz / 2)
+    hy = size * 1.5 * rz
+    px, py = np.abs(x - hx), np.abs(y - hy)
+    inradius = size * math.sqrt(3) / 2
+    return np.maximum(px, px / 2 + py * math.sqrt(3) / 2) / inradius
+
+
+def tile_honey(color, seed):
+    """Translucent honey-glazed comb: hexagon cells pressed into a glossy amber slab."""
+    cv = Canvas(corner=0.18, seed=seed)
+    d = -cv.sd
+    dome = smoothstep(0, 0.20 * cv.w, d) ** 0.7
+    cell = hex_edge(cv.x - cv.w / 2, cv.y - cv.h / 2 + 0.02 * cv.h, 0.16 * cv.w)
+    wall = smoothstep(0.78, 0.95, cell)
+    pit = 1 - smoothstep(0.0, 0.9, cell)
+    height = dome * 30 + wall * 6 * dome - pit * 5 * dome
+    honey = np.clip(color * 0.75 + np.array([0.22, 0.12, 0.0]), 0, 1)
+    deep = color * 0.55
+    depth = np.clip(d / (0.45 * cv.w), 0, 1)
+    albedo = deep * (1 - depth[..., None]) + honey * depth[..., None]
+    albedo = albedo * (1 - 0.25 * pit[..., None] * dome[..., None]) + wall[..., None] * 0.08
+    col, _ = shade(cv, height, albedo, relief=0.9, ambient=0.66, diffuse=0.45, spec=0.95, shininess=90,
+                   spec_color=(1, 0.95, 0.8))
+    # warm glowing core and a drip of shine across the top
+    core = np.exp(-(((cv.u - 0.5) / 0.38) ** 2 + ((cv.v - 0.62) / 0.42) ** 2)) * 0.18
+    blob = np.exp(-(((cv.u - 0.30) / 0.15) ** 2 + ((cv.v - 0.15) / 0.05) ** 2)) * 0.5
+    col = np.clip(col + core[..., None] * np.array([1, 0.85, 0.45]) + blob[..., None], 0, 1)
+    rim = np.exp(-((d - 2.5 * SS) / (1.8 * SS)) ** 2) * 0.35
+    col = np.clip(col + rim[..., None] * np.array([1, 0.9, 0.6]), 0, 1)
+    alpha = 0.88 + 0.12 * (1 - depth)
+    return finish(cv, col, alpha, shadow=0.42, shadow_blur=7, shadow_dy=8, glow=np.clip(color * 1.1, 0, 1), glow_strength=0.3)
+
+
+def tile_balloon(color, seed):
+    """An inflated rubber pillow: puffy edges, satin sheen and a little tied knot."""
+    cv = Canvas(corner=0.30, seed=seed)
+    d = -cv.sd
+    puff = np.sqrt(np.clip(d / (0.5 * cv.w), 0, 1))
+    puff = ndimage.gaussian_filter(puff, 14 * SS) * (d > 0)
+    puff = puff / (puff.max() + 1e-6)
+    height = puff * 46
+    rubber = np.clip(color * 1.05 + 0.04, 0, 1)
+    albedo = rubber * (0.82 + 0.18 * puff)[..., None]
+    col, _ = shade(cv, height, albedo, relief=0.65, ambient=0.55, diffuse=0.6, spec=0.55, shininess=40)
+    # broad satin highlight plus a small hot spot
+    sheen = np.exp(-(((cv.u - 0.33) / 0.22) ** 2 + ((cv.v - 0.24) / 0.13) ** 2)) * 0.30
+    hot = np.exp(-(((cv.u - 0.28) / 0.06) ** 2 + ((cv.v - 0.17) / 0.035) ** 2)) * 0.55
+    # soft wrinkles near the edge where the rubber pinches
+    wrinkle = (1 - smoothstep(0, 0.12 * cv.w, d)) * (0.5 + 0.5 * np.sin(np.arctan2(cv.y - cv.h / 2, cv.x - cv.w / 2) * 22))
+    col = col + (sheen + hot)[..., None] - wrinkle[..., None] * 0.06
+    # knot at the bottom centre
+    kd = np.hypot((cv.x - cv.w / 2) / 1.0, (cv.y - (cv.h + 4 * SS)) / 0.7)
+    knot = 1 - smoothstep(9 * SS, 11 * SS, kd)
+    knot_col, _ = shade(cv, (1 - smoothstep(0, 11 * SS, kd)) * 20, color * 0.8, relief=1.0, ambient=0.5, diffuse=0.6, spec=0.5, shininess=30)
+    col = col * (1 - knot[..., None]) + knot_col * knot[..., None]
+    cv.sd = np.minimum(cv.sd, kd - 11 * SS)
+    col = np.clip(col, 0, 1)
+    return finish(cv, col, 1.0, shadow=0.40, shadow_blur=8, shadow_dy=9)
+
+
+def tile_paper(color, seed):
+    """Folded origami card: four creased facets, paper fibre and a crisp cut edge."""
+    cv = Canvas(corner=0.04, seed=seed)
+    d = -cv.sd
+    # a shallow pyramid: each pixel's height is its distance to the nearest edge,
+    # measured in tile-relative units so the creases run corner to corner
+    du = 0.5 - np.abs(cv.u - 0.5)
+    dv = 0.5 - np.abs(cv.v - 0.5)
+    ridge = np.minimum(du, dv)
+    # second, smaller fold: a horizontal valley a third of the way down
+    valley = np.exp(-((cv.v - 0.36) / 0.012) ** 2) * 0.3
+    fibre = fbm(d.shape, 2.5 * SS, cv.rng, 2) * 0.5 + fbm(d.shape, 18 * SS, cv.rng, 2) * 0.6
+    height = ridge * cv.w * 0.55 - valley * 10 + fibre * 0.6
+    paper = np.clip(color * 0.92 + 0.06, 0, 1)
+    albedo = paper * (1 + 0.025 * fibre)[..., None]
+    col, _ = shade(cv, height, albedo, relief=1.0, ambient=0.48, diffuse=0.62, spec=0.04, shininess=6)
+    # bright cut edge and specks of paper pulp
+    cut = np.exp(-((d - 1.2 * SS) / (1.0 * SS)) ** 2) * 0.28
+    pulp = (fbm(d.shape, 1.2 * SS, cv.rng, 1) > 0.72).astype(float) * 0.06
+    col = np.clip(col + (cut + pulp)[..., None], 0, 1)
+    return finish(cv, col, 1.0, shadow=0.38, shadow_blur=4, shadow_dy=5)
+
+
+def tile_wood(color, seed):
+    """Painted beach-hut plank: wood grain under chalky paint that has worn off the edges."""
+    cv = Canvas(corner=0.10, seed=seed)
+    d = -cv.sd
+    bevel = smoothstep(0, 0.06 * cv.w, d)
+    warp = fbm(d.shape, 40 * SS, cv.rng, 3)
+    rings = np.sin((cv.x + warp * 22 * SS + 0.35 * np.sin(cv.y / (60 * SS)) * 14 * SS) / (5.5 * SS))
+    grain_ = 0.5 + 0.5 * rings
+    planks = np.exp(-(((cv.u * 3) % 1.0 - 0.0) / 0.02) ** 2) + np.exp(-(((cv.u * 3) % 1.0 - 1.0) / 0.02) ** 2)
+    planks *= (cv.u > 0.05) & (cv.u < 0.95)
+    height = bevel * 14 + grain_ * 1.8 - planks * 5
+    wood = np.array([0.80, 0.62, 0.42]) * (0.85 + 0.15 * grain_)[..., None]
+    wear = fbm(d.shape, 9 * SS, cv.rng, 3) + (1 - smoothstep(0, 0.14 * cv.w, d)) * 0.9
+    worn = smoothstep(0.55, 0.7, wear)
+    paint = np.clip(color * 1.02, 0, 1) * (0.94 + 0.06 * grain_)[..., None]
+    albedo = paint * (1 - worn[..., None]) + wood * worn[..., None]
+    albedo = albedo * (1 - planks[..., None] * 0.35)
+    col, _ = shade(cv, height + (1 - worn) * 1.5, albedo, relief=1.0, ambient=0.56, diffuse=0.6, spec=0.10, shininess=12)
+    sun = (1 - smoothstep(0.0, 0.6, cv.v)) * 0.06
+    col = np.clip(col + sun[..., None], 0, 1)
+    return finish(cv, col, 1.0, shadow=0.45, shadow_blur=6, shadow_dy=8)
+
+
+KENTE_GOLD, KENTE_GREEN, KENTE_BLACK = np.array([0.98, 0.76, 0.12]), np.array([0.05, 0.50, 0.25]), np.array([0.08, 0.06, 0.05])
+
+
+def tile_kente(color, seed):
+    """Hand-woven strip cloth: an over-under weave in the element colour with gold, green and black bands."""
+    cv = Canvas(corner=0.12, seed=seed)
+    d = -cv.sd
+    edge = smoothstep(0, 0.06 * cv.w, d)
+    cell = 9.0 * SS
+    ix, iy = np.floor(cv.x / cell), np.floor(cv.y / cell)
+    fx, fy = (cv.x / cell) % 1.0, (cv.y / cell) % 1.0
+    over_warp = ((ix + iy) % 2) == 0
+    # each thread is a rounded ridge across its cell
+    warp_h = np.sin(fx * math.pi) * np.sin(fy * math.pi) ** 0.3
+    weft_h = np.sin(fy * math.pi) * np.sin(fx * math.pi) ** 0.3
+    thread = np.where(over_warp, warp_h, weft_h)
+    # pattern: element colour field with woven-in stripe blocks
+    band_v = (cv.v * 9) % 3.0
+    stripes = np.select([band_v < 0.25, (band_v >= 0.25) & (band_v < 0.42), (band_v >= 1.6) & (band_v < 1.75)],
+                        [1, 2, 3], 0)
+    block = ((np.floor(cv.u * 4) + np.floor(cv.v * 3)) % 2 == 0) & (stripes == 0)
+    base = color
+    albedo = np.where((stripes == 1)[..., None], KENTE_GOLD, base)
+    albedo = np.where((stripes == 2)[..., None], KENTE_BLACK, albedo)
+    albedo = np.where((stripes == 3)[..., None], KENTE_GREEN, albedo)
+    # zig-zag motif inside alternate blocks
+    zig = np.abs(((cv.u * 4) % 1.0) - 0.5) * 2
+    zz = np.abs(((cv.v * 3) % 1.0) * 2 - zig - 0.4) < 0.18
+    motif = KENTE_BLACK if color.mean() > 0.5 and color[0] > 0.8 else KENTE_GOLD
+    albedo = np.where((block & zz & over_warp)[..., None], motif, albedo)
+    fuzz = fbm(d.shape, 1.2 * SS, cv.rng, 2)
+    albedo = albedo * (0.70 + 0.30 * thread)[..., None] * (1 + 0.06 * fuzz)[..., None]
+    height = edge * 10 + thread * 3.5 * edge + fuzz * 0.6
+    col, _ = shade(cv, height, albedo, relief=1.0, ambient=0.6, diffuse=0.55, spec=0.12, shininess=14)
+    return finish(cv, np.clip(col, 0, 1), 1.0, shadow=0.45, shadow_blur=6, shadow_dy=7)
+
+
+def tile_chrome(color, seed):
+    """Anodised chrome slab: mirror bevels reflecting a horizon, brushed metal face."""
+    cv = Canvas(corner=0.14, seed=seed)
+    d = -cv.sd
+    bevel_w = 0.12 * cv.w
+    chamfer = smoothstep(0, bevel_w, d)
+    brushed = ndimage.gaussian_filter(cv.rng.standard_normal(d.shape), (0.4 * SS, 18 * SS))
+    brushed = brushed / (np.abs(brushed).max() + 1e-6)
+    height = chamfer * 22 + brushed * 0.5
+    # fake environment reflection: sky / horizon / ground bands keyed on the normal
+    gy, gx = np.gradient(height)
+    tilt = np.clip(-gy * 0.9 + (cv.v - 0.5) * 0.9, -1, 1)
+    env = np.where(tilt < -0.05, 1.0 - 0.4 * (tilt + 1), 0.25 + 0.2 * (tilt + 1))
+    horizon = np.exp(-(tilt / 0.06) ** 2) * 0.6
+    tint = np.clip(color * 0.85 + 0.12, 0, 1)
+    metal = tint * (0.45 + 0.65 * env + horizon)[..., None]
+    metal = metal * (1 + 0.05 * brushed)[..., None]
+    col, _ = shade(cv, height, metal, relief=1.1, ambient=0.75, diffuse=0.35, spec=1.0, shininess=200)
+    edge = np.exp(-((d - bevel_w) / (1.0 * SS)) ** 2) * 0.45 + np.exp(-((d - 1.2 * SS) / (1.0 * SS)) ** 2) * 0.55
+    streak = smoothstep(0.38, 0.40, cv.u + cv.v * 0.4) - smoothstep(0.48, 0.52, cv.u + cv.v * 0.4)
+    col = np.clip(col + (edge + streak * 0.18 * (chamfer >= 1))[..., None], 0, 1)
+    return finish(cv, col, 1.0, shadow=0.5, shadow_blur=8, shadow_dy=9, glow=color, glow_strength=0.45)
+
+
 # --------------------------------------------------------------------------- themes
 # Order = the order they unlock during a run. Colours are (fire, water, leaf, lightning).
 
@@ -375,6 +556,20 @@ THEMES = [
          colors=["#FF7BB5", "#5AB8FF", "#5CF2C2", "#FFE680"]),
     dict(key="gem_vault", maker=tile_gem,
          colors=["#E3173E", "#1F5BFF", "#11B95C", "#FFB300"]),
+    # Appended themes: keep new ones at the end so the fixed seeds of the
+    # earlier themes (and so their art) never change.
+    dict(key="honey_hive", maker=tile_honey,
+         colors=["#E8542A", "#3B9BE0", "#6FB33A", "#FFB81C"]),
+    dict(key="bubble_pop", maker=tile_balloon,
+         colors=["#FF4D6D", "#3DA5FF", "#3FD07A", "#FFC933"]),
+    dict(key="paper_craft", maker=tile_paper,
+         colors=["#F2664B", "#4C8FE8", "#4FB873", "#F7B731"]),
+    dict(key="sunset_surf", maker=tile_wood,
+         colors=["#E8473C", "#2E9BD6", "#3DAA6A", "#F4C03A"]),
+    dict(key="kente_weave", maker=tile_kente,
+         colors=["#D7372B", "#2C62C9", "#1F9A4E", "#F2B21B"]),
+    dict(key="chrome_cosmos", maker=tile_chrome,
+         colors=["#FF4A6E", "#3FA8FF", "#3BE38C", "#FFC83D"]),
 ]
 
 
@@ -591,9 +786,200 @@ def bg_gem(rng):
     return vignette(img, 0.38)
 
 
+def bg_honey(rng):
+    img = vgrad("#FFC23D", "#D9780F", 1.0)
+    ys, xs = np.mgrid[0:BG_H, 0:BG_W].astype(float)
+    cell = hex_edge(xs - BG_W / 2, ys, 58)
+    wall = smoothstep(0.86, 0.97, cell)
+    inner = 1 - smoothstep(0.2, 0.95, cell)
+    img = img * (1 - 0.06 * inner)[..., None] + wall[..., None] * rgb("#FFE9A6") * 0.09
+    img = img * (1 + 0.05 * fbm((BG_H, BG_W), 60, rng, 3))[..., None]
+    # honey drips running down from the top edge
+    layer = Image.new("RGBA", (BG_W, BG_H), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(layer)
+    dr.rectangle([0, 0, BG_W, 46], fill=(255, 176, 28, 235))
+    x = -20.0
+    while x < BG_W + 40:
+        w = rng.uniform(34, 70)
+        L = rng.uniform(60, 260)
+        dr.rounded_rectangle([x, 0, x + w, 46 + L], radius=w / 2, fill=(255, 176, 28, 235))
+        dr.ellipse([x + w * 0.2, 46 + L - w * 0.9, x + w * 0.45, 46 + L - w * 0.3], fill=(255, 236, 170, 170))
+        x += w + rng.uniform(10, 60)
+    shadow = layer.filter(ImageFilter.GaussianBlur(10))
+    img = over(img, Image.fromarray((np.asarray(shadow) * np.array([0.35, 0.2, 0, 0.5])).astype(np.uint8), "RGBA"))
+    img = over(img, layer.filter(ImageFilter.GaussianBlur(1)))
+    img = blobs(img, rng, 18, ["#FFF4C4", "#FFD36B"], 10, 40, 0.18, 14, area=(0.2, 1))
+    return vignette(img, 0.32)
+
+
+def bubble_layer(rng, count, rmin, rmax):
+    layer = Image.new("RGBA", (BG_W, BG_H), (0, 0, 0, 0))
+    hue = [(255, 140, 220), (120, 220, 255), (190, 255, 170), (255, 236, 140), (190, 160, 255)]
+    for _ in range(count):
+        r = rng.uniform(rmin, rmax)
+        x, y = rng.uniform(-r, BG_W + r), rng.uniform(-r, BG_H + r)
+        size = int(r * 2 + 8)
+        b = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+        bd = ImageDraw.Draw(b)
+        c = size / 2
+        bd.ellipse([c - r, c - r, c + r, c + r], fill=(255, 255, 255, 22))
+        for k in range(3):
+            col = hue[(k + rng.integers(5)) % 5]
+            bd.arc([c - r + k, c - r + k, c + r - k, c + r - k], rng.uniform(0, 360), rng.uniform(0, 360) + 200,
+                   fill=col + (150,), width=max(2, int(r * 0.06)))
+        bd.ellipse([c - r * 0.55, c - r * 0.62, c - r * 0.15, c - r * 0.38], fill=(255, 255, 255, 190))
+        b = b.filter(ImageFilter.GaussianBlur(max(0.8, r * 0.02)))
+        layer.alpha_composite(b, (int(x - c), int(y - c)))
+    return layer
+
+
+def bg_bubbles(rng):
+    img = vgrad("#B79CFF", "#7DE3E8", 1.0)
+    img = blobs(img, rng, 9, ["#FF9BD8", "#9BE7FF", "#FFE59B"], 160, 300, 0.25, 110)
+    img = over(img, bubble_layer(rng, 10, 70, 140).filter(ImageFilter.GaussianBlur(5)))
+    img = over(img, bubble_layer(rng, 26, 16, 60))
+    return vignette(img, 0.20)
+
+
+def bg_paper(rng):
+    img = vgrad("#FFF3E0", "#FBE2C8", 1.0)
+    fibre = fbm((BG_H, BG_W), 3, rng, 2) * 0.5 + fbm((BG_H, BG_W), 30, rng, 3)
+    img = img * (1 + 0.03 * fibre)[..., None]
+    # layered cut-paper hills, each with a soft shadow on the layer behind it
+    for i, (base, colour) in enumerate([(0.70, "#FFB5A7"), (0.78, "#9ED9C9"), (0.86, "#8FB8FF"), (0.93, "#FFD166")]):
+        xs = np.arange(BG_W + 1)
+        phase, freq = rng.uniform(0, 6), rng.uniform(1.2, 2.2)
+        tops = base * BG_H + 40 * np.sin(xs / BG_W * freq * math.pi * 2 + phase) + 14 * np.sin(xs / 37 + phase)
+        pts = [(0, BG_H)] + [(int(x), float(t)) for x, t in zip(xs[::4], tops[::4])] + [(BG_W, BG_H)]
+        shadow = Image.new("RGBA", (BG_W, BG_H), (0, 0, 0, 0))
+        ImageDraw.Draw(shadow).polygon([(x, y + 8) for x, y in pts], fill=(90, 50, 30, 70))
+        img = over(img, shadow.filter(ImageFilter.GaussianBlur(9)))
+        layer = Image.new("RGBA", (BG_W, BG_H), (0, 0, 0, 0))
+        ImageDraw.Draw(layer).polygon(pts, fill=tuple(int(v * 255) for v in rgb(colour)) + (255,))
+        img = over(img, layer)
+        img = img * (1 + 0.025 * fibre)[..., None]
+    # paper confetti dots
+    layer = Image.new("RGBA", (BG_W, BG_H), (0, 0, 0, 0))
+    dr = ImageDraw.Draw(layer)
+    for _ in range(70):
+        r = rng.uniform(5, 13)
+        x, y = rng.uniform(0, BG_W), rng.uniform(0, BG_H * 0.66)
+        c = rgb(["#FF8A7A", "#5CC8B0", "#6E9CFF", "#FFC23D", "#C58BFF"][rng.integers(5)])
+        dr.ellipse([x - r + 2, y - r + 3, x + r + 2, y + r + 3], fill=(90, 50, 30, 40))
+        dr.ellipse([x - r, y - r, x + r, y + r], fill=tuple(int(v * 255) for v in c) + (215,))
+    img = over(img, layer)
+    return vignette(img, 0.18)
+
+
+def bg_beach(rng):
+    img = vgrad("#FF7A59", "#FFC86B", 1.0)
+    ys, xs = np.mgrid[0:BG_H, 0:BG_W].astype(float)
+    top = np.clip(1 - ys / (BG_H * 0.35), 0, 1)
+    img = img * (1 - top[..., None] * 0.25) + top[..., None] * rgb("#7B4BC4") * 0.25
+    # big striped sun sinking into the sea
+    sea_y = BG_H * 0.56
+    sun_r = 190
+    sd = np.hypot(xs - BG_W / 2, ys - (sea_y - 40))
+    sun = (sd < sun_r) & ((ys < sea_y - 120) | (np.sin(ys / 9) > -0.2))   # striped lower half
+    sun = ndimage.gaussian_filter(sun.astype(float), 1.0)
+    halo = np.exp(-((sd - sun_r) / 120).clip(0) ** 2) * 0.25
+    img = img + halo[..., None] * rgb("#FFE9A0") * 0.6
+    img = img * (1 - sun[..., None]) + rgb("#FFE36E") * sun[..., None]
+    # sea with glittering stripes
+    sea = ys > sea_y
+    t = np.clip((ys - sea_y) / (BG_H * 0.25), 0, 1)
+    sea_col = rgb("#2F8FC4") * (1 - t[..., None]) + rgb("#1E5E9E") * t[..., None]
+    img = np.where(sea[..., None], sea_col, img)
+    wav = np.sin(xs / 26 + np.sin(ys / 13) * 2 + ys * 0.3)
+    glint = (wav > 0.92) * sea * np.exp(-np.abs(xs - BG_W / 2) / 170) * np.exp(-(ys - sea_y) / 260) * 0.7
+    img = img + ndimage.gaussian_filter(glint.astype(float), 0.8)[..., None] * rgb("#FFF0B0")
+    # sand with a foamy wave edge
+    shore = BG_H * 0.82 + 22 * np.sin(xs / BG_W * math.pi * 2.3 + 1.0)
+    sand = ys > shore
+    sand_col = rgb("#F6D8A6") * (1 + 0.05 * fbm((BG_H, BG_W), 4, rng, 2))[..., None]
+    img = np.where(sand[..., None], sand_col, img)
+    foam = np.exp(-((ys - shore) / 6) ** 2) * 0.85 + np.exp(-((ys - shore + 34) / 4) ** 2) * 0.35 * (ys < shore)
+    img = img + foam[..., None] * (1 - img) * 0.9
+    img = grain(img, rng, 0.015)
+    return vignette(np.clip(img, 0, 1), 0.28)
+
+
+def bg_kente(rng):
+    ys, xs = np.mgrid[0:BG_H, 0:BG_W].astype(float)
+    strip_w = BG_W / 5
+    col = np.floor(xs / strip_w)
+    fx = (xs % strip_w) / strip_w
+    block_h = strip_w * 1.25
+    row = np.floor((ys + (col % 2) * block_h / 2) / block_h)
+    fy = ((ys + (col % 2) * block_h / 2) % block_h) / block_h
+    gold, green, red, black, blue = (rgb(h) for h in ("#E9A81B", "#1D7A3E", "#B8322A", "#1A120C", "#2A4FA0"))
+    palette = [gold, green, red, blue]
+    pick = ((row + col * 2) % 4).astype(int)
+    base = np.stack([p for p in palette])[pick]
+    # warp-faced stripes in "plain" blocks, weft-faced motifs in the others
+    plain = ((row + col) % 2) == 0
+    stripe = np.select([np.abs(fx - 0.5) < 0.05, np.abs(fx - 0.22) < 0.03, np.abs(fx - 0.78) < 0.03], [1, 2, 2], 0)
+    motif_band = (np.abs(fy - 0.5) < 0.30)
+    zig = np.abs(((fx * 3) % 1.0) - 0.5) * 2
+    zz = np.abs(((fy - 0.2) * 3 % 1.0) - zig) < 0.18
+    bars = (np.abs(fy - 0.1) < 0.035) | (np.abs(fy - 0.9) < 0.035)
+    img = base.copy()
+    img = np.where((plain & (stripe == 1))[..., None], black, img)
+    img = np.where((plain & (stripe == 2))[..., None], gold * 1.05, img)
+    img = np.where((~plain & motif_band & zz)[..., None], black, img)
+    img = np.where((~plain & bars)[..., None], gold, img)
+    img = np.where((~plain & bars & (base[..., 0] > 0.8))[..., None], green, img)
+    # strip seams and woven thread texture
+    seam = np.exp(-((fx * strip_w) / 2.0) ** 2) + np.exp(-(((1 - fx) * strip_w) / 2.0) ** 2)
+    thread = 0.92 + 0.08 * np.sin(xs * 1.6) * np.sin(ys * 1.6)
+    img = img * thread[..., None] * (1 - 0.45 * seam)[..., None]
+    img = img * (1 + 0.05 * fbm((BG_H, BG_W), 40, rng, 3))[..., None]
+    # knock it back so the falling tiles stay the brightest thing on screen
+    img = ndimage.gaussian_filter(img, (1.2, 1.2, 0))
+    grey = img.mean(axis=2, keepdims=True)
+    img = (img * 0.7 + grey * 0.3) * 0.42 + rgb("#1A0F08") * 0.10
+    return vignette(np.clip(img, 0, 1), 0.40)
+
+
+def bg_cosmic(rng):
+    img = vgrad("#0A0B2E", "#1B0B35", 1.0)
+    neb = np.zeros((BG_H, BG_W, 3))
+    for colour, scale, gain in [("#2FD3FF", 220, 0.35), ("#FF4FD1", 160, 0.32), ("#7A5CFF", 300, 0.30)]:
+        n = np.clip(fbm((BG_H, BG_W), scale, rng, 4), 0, 1) ** 1.6
+        neb += n[..., None] * rgb(colour) * gain
+    ys, xs = np.mgrid[0:BG_H, 0:BG_W].astype(float)
+    band = np.exp(-(((ys - BG_H * 0.45) - (xs - BG_W / 2) * 0.9) / 420) ** 2)
+    img = img + neb * (0.4 + 0.6 * band)[..., None]
+    img = stars(img, rng, 320, "#FFFFFF", rmax=2.0)
+    img = sparkle_stars(img, rng, 14, "#BFF4FF", size=(6, 16))
+    # a ringed planet in the top corner
+    px, py, pr = BG_W * 0.78, BG_H * 0.15, 95
+    pd = np.hypot(xs - px, ys - py)
+    body = 1 - smoothstep(pr - 1.5, pr + 1.5, pd)
+    lit = np.clip(1 - np.hypot(xs - (px - pr * 0.45), ys - (py - pr * 0.45)) / (pr * 1.7), 0, 1)
+    stripes = 0.85 + 0.15 * np.sin((ys - py) / 9 + np.sin((xs - px) / 40))
+    planet = rgb("#FF8A5C") * (0.25 + 0.85 * lit)[..., None] * stripes[..., None]
+    rx, ry = (xs - px), (ys - py)
+    rot = math.radians(-18)
+    ex = rx * math.cos(rot) - ry * math.sin(rot)
+    ey = rx * math.sin(rot) + ry * math.cos(rot)
+    rr = np.hypot(ex / 1.0, ey / 0.28)
+    ring = ((rr > pr * 1.28) & (rr < pr * 1.75)).astype(float) * (0.55 + 0.45 * np.sin(rr / 4))
+    front = ey > 0
+    ring_col = rgb("#FFD7A3")
+    img = img * (1 - (ring * ~front * 0.8)[..., None]) + (ring * ~front * 0.8)[..., None] * ring_col
+    img = img * (1 - body[..., None]) + planet * body[..., None]
+    img = img * (1 - (ring * front * 0.85)[..., None]) + (ring * front * 0.85)[..., None] * ring_col
+    glow = np.exp(-((pd - pr) / 30).clip(0) ** 2) * (1 - body) * 0.25
+    img = img + glow[..., None] * rgb("#FF8A5C")
+    return vignette(np.clip(img, 0, 1), 0.35)
+
+
 BACKGROUNDS = {
     "neon_jelly": bg_neon, "biscuit": bg_biscuit, "toy_box": bg_toy, "candy_shop": bg_candy,
     "glass_lagoon": bg_glass, "cozy_knit": bg_knit, "frozen_aurora": bg_aurora, "gem_vault": bg_gem,
+    "honey_hive": bg_honey, "bubble_pop": bg_bubbles, "paper_craft": bg_paper, "sunset_surf": bg_beach,
+    "kente_weave": bg_kente, "chrome_cosmos": bg_cosmic,
 }
 
 

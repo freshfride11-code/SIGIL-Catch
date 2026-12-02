@@ -102,6 +102,18 @@ jobs:
           echo "BUILD_NUMBER=$BUILD" >> "$GITHUB_ENV"
           echo "Build number: $BUILD"
 
+      - name: Strip the alpha channel from the app icon
+        # App Store Connect rejects an app icon that carries an alpha channel
+        # (ITMS-90717), and a build like that never becomes installable in
+        # TestFlight. The icon is drawn fully opaque, so the channel is only
+        # metadata: pngcrush (bundled with Xcode) rewrites it as plain RGB.
+        run: |
+          ICON="SIGIL Catch/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
+          xcrun pngcrush -q -c 2 "$ICON" "$RUNNER_TEMP/AppIcon-rgb.png"
+          mv "$RUNNER_TEMP/AppIcon-rgb.png" "$ICON"
+          python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(33); t=struct.unpack(">IIBB", d[16:26]); print("icon:", t[0], "x", t[1], "color type", t[3], "(2 = no alpha)")' "$ICON"
+          test "$(python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(33); print(struct.unpack(">IIBB", d[16:26])[3])' "$ICON")" = "2"
+
       - name: Archive
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

@@ -35,10 +35,10 @@ struct ContentView: View {
 
                     VStack(spacing: 0) {
                         HStack(spacing: 10) {
-                            Spacer()
                             if gameCenter.isSignedIn {
                                 gameCenterButton
                             }
+                            Spacer(minLength: 0)
                             settingsButton
                         }
                         .padding(.horizontal, 18)
@@ -243,17 +243,17 @@ struct ContentView: View {
     // MARK: Game over
 
     private func gameOverPanel(reason: GameEndReason) -> some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 12) {
             ArcadeLabel(
                 "\(reason.rawValue)!",
-                size: 66,
+                size: 54,
                 fill: AnyShapeStyle(LinearGradient(
                     colors: [ArcadePalette.yellow, ArcadePalette.orange, ArcadePalette.red],
                     startPoint: .top,
                     endPoint: .bottom
                 )),
-                outline: 5,
-                depth: 7,
+                outline: 4,
+                depth: 6,
                 glow: ArcadePalette.red.opacity(0.6),
                 tracking: 3
             )
@@ -285,7 +285,6 @@ struct ContentView: View {
                 }
             }
             .onDisappear { retryPulse = false }
-            .padding(.top, 4)
         }
         .multilineTextAlignment(.center)
         .accessibilityElement(children: .combine)
@@ -315,7 +314,7 @@ struct ContentView: View {
                 .frame(width: 3, height: 52)
             statColumn(title: "BEST", value: game.bestScore, color: ArcadePalette.cyan)
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 10)
         .padding(.horizontal, 8)
         .frame(width: 262)
         .background(

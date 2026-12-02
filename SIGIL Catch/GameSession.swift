@@ -89,8 +89,7 @@ final class GameSession: ObservableObject {
     /// True once this run beats the best score it started with.
     @Published private(set) var isNewBest = false
     /// Index into `GameThemes.all`: the tile texture and background on screen.
-    /// Climbs with the score during a run and goes back to the first look on
-    /// the start screen.
+    /// Advances after each ten cumulative Perfect catches and resets on a new run.
     @Published private(set) var themeIndex = 0
     /// Theme changes seen this run.
     private(set) var themeChanges = 0
@@ -520,16 +519,16 @@ final class GameSession: ObservableObject {
         }
     }
 
-    /// Moves to the next look once the score passes its threshold, with a
-    /// callout and a flash. Returns true when the theme changed.
+    /// Moves to the next look at a Perfect-catch milestone, with a callout and a
+    /// flash. Returns true when the theme changed.
     private func advanceThemeIfNeeded() -> Bool {
-        let next = GameThemes.index(forScore: score)
+        let next = GameThemes.index(forPerfectCatches: perfectCatches)
         guard next != themeIndex else { return false }
         themeIndex = next
         themeChanges += 1
         themeFlashRemaining = 0.35
         themeArt.preload(theme: next)
-        themeArt.preload(theme: GameThemes.index(forScore: score + GameThemes.rotateEvery))
+        themeArt.preload(theme: GameThemes.index(forPerfectCatches: perfectCatches + GameThemes.perfectsPerThemeChange))
         if next + 1 < GameThemes.all.count {
             themeArt.preload(theme: next + 1)
         }

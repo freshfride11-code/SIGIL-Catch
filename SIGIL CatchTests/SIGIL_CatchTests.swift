@@ -501,29 +501,30 @@ struct SIGIL_CatchTests {
 
     // MARK: Themes
 
-    @Test func themesUnlockInOrderAtTheListedScores() {
-        let unlocks = GameThemes.all.map(\.unlockScore)
+    @Test func themesUnlockInOrderAtPerfectCatchMilestones() {
+        let unlocks = GameThemes.all.map(\.unlockPerfects)
         #expect(unlocks.first == 0)
         #expect(unlocks == unlocks.sorted())
         #expect(Set(unlocks).count == unlocks.count)
         #expect(GameThemes.all.count == 8)
-        #expect(GameThemes.index(forScore: 0) == 0)
-        #expect(GameThemes.index(forScore: 599) == 0)
-        #expect(GameThemes.index(forScore: 600) == 1)
-        #expect(GameThemes.index(forScore: 1_499) == 1)
-        #expect(GameThemes.index(forScore: 1_500) == 2)
-        #expect(GameThemes.index(forScore: 10_499) == 6)
-        #expect(GameThemes.index(forScore: 10_500) == 7)
+        #expect(GameThemes.perfectsPerThemeChange == 10)
+        #expect(GameThemes.index(forPerfectCatches: 0) == 0)
+        #expect(GameThemes.index(forPerfectCatches: 9) == 0)
+        #expect(GameThemes.index(forPerfectCatches: 10) == 1)
+        #expect(GameThemes.index(forPerfectCatches: 19) == 1)
+        #expect(GameThemes.index(forPerfectCatches: 20) == 2)
+        #expect(GameThemes.index(forPerfectCatches: 69) == 6)
+        #expect(GameThemes.index(forPerfectCatches: 70) == 7)
     }
 
     @Test func pastTheLastThemeTheLooksKeepRotatingWithoutTheOpeningOne() {
         let last = GameThemes.all.count - 1
-        let lastUnlock = GameThemes.all[last].unlockScore
-        #expect(GameThemes.index(forScore: lastUnlock + GameThemes.rotateEvery - 1) == last)
-        #expect(GameThemes.index(forScore: lastUnlock + GameThemes.rotateEvery) == 1)
-        #expect(GameThemes.index(forScore: lastUnlock + 2 * GameThemes.rotateEvery) == 2)
+        let lastUnlock = GameThemes.all[last].unlockPerfects
+        #expect(GameThemes.index(forPerfectCatches: lastUnlock + GameThemes.perfectsPerThemeChange - 1) == last)
+        #expect(GameThemes.index(forPerfectCatches: lastUnlock + GameThemes.perfectsPerThemeChange) == 1)
+        #expect(GameThemes.index(forPerfectCatches: lastUnlock + 2 * GameThemes.perfectsPerThemeChange) == 2)
         for step in 0..<40 {
-            let index = GameThemes.index(forScore: lastUnlock + step * GameThemes.rotateEvery)
+            let index = GameThemes.index(forPerfectCatches: lastUnlock + step * GameThemes.perfectsPerThemeChange)
             #expect((1...last).contains(index))
         }
     }
@@ -549,8 +550,8 @@ struct SIGIL_CatchTests {
 
     @MainActor @Test func aGoodRunMovesThroughThemesAndTheStartScreenGoesBackToTheFirst() {
         let (session, _) = autopilotRun(offset: 0, tiles: 30)
-        #expect(session.score >= GameThemes.all[2].unlockScore)
-        #expect(session.themeIndex == GameThemes.index(forScore: session.score))
+        #expect(session.perfectCatches >= GameThemes.all[2].unlockPerfects)
+        #expect(session.themeIndex == GameThemes.index(forPerfectCatches: session.perfectCatches))
         #expect(session.themeIndex >= 2)
         #expect(session.themeChanges == session.themeIndex)
 

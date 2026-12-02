@@ -9,8 +9,8 @@ struct GameTheme: Equatable {
     let key: String
     /// Shown as a callout when the theme kicks in during a run.
     let name: String
-    /// Score at which this theme takes over within a run.
-    let unlockScore: Int
+    /// Cumulative Perfect catches required for this theme within a run.
+    let unlockPerfects: Int
     /// Tile colours in element order (fire, water, leaf, lightning); used for
     /// the catch sparks so they match the tile that was hit.
     let tileColors: [UIColor]
@@ -36,71 +36,70 @@ enum GameThemes {
         hexes.map { UIColor(hex: $0) }
     }
 
-    /// In unlock order. Thresholds are in game points (60 per tile, Perfects and
-    /// combos score more), tuned so a decent run sees a few changes and a great
-    /// run sees them all. Tweak `unlockScore` here to change the pacing.
+    /// In unlock order. New looks are earned through accurate catches rather
+    /// than score, so ordinary catches cannot rush through the art.
     static let all: [GameTheme] = [
         GameTheme(
-            key: "neon_jelly", name: "NEON JELLY", unlockScore: 0,
+            key: "neon_jelly", name: "NEON JELLY", unlockPerfects: 0,
             tileColors: palette(0xFF4F86, 0x3FB0FF, 0x36E07A, 0xFFC21A),
             laneLine: UIColor(red: 0.55, green: 0.30, blue: 0.85, alpha: 0.30),
             accent: UIColor(hex: 0xFF5CC8)
         ),
         GameTheme(
-            key: "biscuit", name: "BISCUIT BAKERY!", unlockScore: 600,
+            key: "biscuit", name: "BISCUIT BAKERY!", unlockPerfects: 10,
             tileColors: palette(0xDC544C, 0x6FBBDF, 0x7DBA4F, 0xF7B455),
             laneLine: UIColor(red: 0.42, green: 0.25, blue: 0.13, alpha: 0.35),
             accent: UIColor(hex: 0xFFC46B)
         ),
         GameTheme(
-            key: "toy_box", name: "TOY BOX!", unlockScore: 1_500,
+            key: "toy_box", name: "TOY BOX!", unlockPerfects: 20,
             tileColors: palette(0xE8352E, 0x2D6FE0, 0x2FAE4A, 0xFFC414),
             laneLine: UIColor(red: 0.13, green: 0.40, blue: 0.70, alpha: 0.25),
             accent: UIColor(hex: 0xFFD23F)
         ),
         GameTheme(
-            key: "candy_shop", name: "CANDY SHOP!", unlockScore: 2_700,
+            key: "candy_shop", name: "CANDY SHOP!", unlockPerfects: 30,
             tileColors: palette(0xFF3B6B, 0x36A8FF, 0x3DDB86, 0xFFB020),
             laneLine: UIColor(red: 0.70, green: 0.15, blue: 0.45, alpha: 0.25),
             accent: UIColor(hex: 0x7CF2FF)
         ),
         GameTheme(
-            key: "glass_lagoon", name: "GLASS LAGOON!", unlockScore: 4_200,
+            key: "glass_lagoon", name: "GLASS LAGOON!", unlockPerfects: 40,
             tileColors: palette(0xFF6FA8, 0x5FD8FF, 0x7CFFB5, 0xFFE36A),
             laneLine: UIColor(red: 0.50, green: 0.95, blue: 1, alpha: 0.18),
             accent: UIColor(hex: 0x5FFBFF)
         ),
         GameTheme(
-            key: "cozy_knit", name: "COZY KNIT!", unlockScore: 6_000,
+            key: "cozy_knit", name: "COZY KNIT!", unlockPerfects: 50,
             tileColors: palette(0xD9483B, 0x3F7FBF, 0x5E9E4A, 0xF2B33D),
             laneLine: UIColor(red: 0.55, green: 0.22, blue: 0.08, alpha: 0.28),
             accent: UIColor(hex: 0xFFF1A8)
         ),
         GameTheme(
-            key: "frozen_aurora", name: "FROZEN AURORA!", unlockScore: 8_100,
+            key: "frozen_aurora", name: "FROZEN AURORA!", unlockPerfects: 60,
             tileColors: palette(0xFF7BB5, 0x5AB8FF, 0x5CF2C2, 0xFFE680),
             laneLine: UIColor(red: 0.60, green: 0.85, blue: 1, alpha: 0.18),
             accent: UIColor(hex: 0x5CF2C2)
         ),
         GameTheme(
-            key: "gem_vault", name: "GEM VAULT!!", unlockScore: 10_500,
+            key: "gem_vault", name: "GEM VAULT!!", unlockPerfects: 70,
             tileColors: palette(0xE3173E, 0x1F5BFF, 0x11B95C, 0xFFB300),
             laneLine: UIColor(red: 0.85, green: 0.65, blue: 1, alpha: 0.20),
             accent: UIColor(hex: 0xFFD86B)
         ),
     ]
 
-    /// Past the last theme the looks keep rotating (skipping the opening one)
-    /// every this many points, so a long run never settles on one look.
-    static let rotateEvery = 3_000
+    /// Perfects between each new background and matching tile palette.
+    static let perfectsPerThemeChange = 10
 
-    /// Which theme a run shows at this score.
-    static func index(forScore score: Int) -> Int {
+    /// Which theme a run shows after this many cumulative Perfect catches.
+    static func index(forPerfectCatches perfectCatches: Int) -> Int {
+        let perfectCatches = max(0, perfectCatches)
         let last = all.count - 1
-        guard let lastUnlock = all.last?.unlockScore, score >= lastUnlock else {
-            return all.lastIndex { score >= $0.unlockScore } ?? 0
+        guard let lastUnlock = all.last?.unlockPerfects, perfectCatches >= lastUnlock else {
+            return all.lastIndex { perfectCatches >= $0.unlockPerfects } ?? 0
         }
-        let steps = (score - lastUnlock) / rotateEvery
+        let steps = (perfectCatches - lastUnlock) / perfectsPerThemeChange
         // steps 0 -> last theme, then 1, 2, ... last, 1, 2, ...
         return 1 + (last - 1 + steps) % last
     }

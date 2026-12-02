@@ -27,13 +27,15 @@
 		0A0000000000000000000003 /* SIGIL Catch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "SIGIL Catch.app"; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A0000000000000000000023 /* SIGIL CatchTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "SIGIL CatchTests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
 		0A0000000000000000000033 /* SIGIL CatchUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = "SIGIL CatchUITests.xctest"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A3BD46D3903C2B5F68D69624 /* SIGIL Catch.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; name = "SIGIL Catch.entitlements"; path = "SIGIL Catch/SIGIL Catch.entitlements"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		0A0000000000000000000011 /* Exceptions for "SIGIL Catch" folder in "SIGIL Catch" target */ = {
+		0A0000000000000000000011 /* PBXFileSystemSynchronizedBuildFileExceptionSet */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
 				Info.plist,
+				"SIGIL Catch.entitlements",
 			);
 			target = 0A0000000000000000000006 /* SIGIL Catch */;
 		};
@@ -43,7 +45,7 @@
 		0A0000000000000000000005 /* SIGIL Catch */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				0A0000000000000000000011 /* Exceptions for "SIGIL Catch" folder in "SIGIL Catch" target */,
+				0A0000000000000000000011 /* PBXFileSystemSynchronizedBuildFileExceptionSet */,
 			);
 			path = "SIGIL Catch";
 			sourceTree = "<group>";
@@ -92,6 +94,7 @@
 				0A0000000000000000000025 /* SIGIL CatchTests */,
 				0A0000000000000000000035 /* SIGIL CatchUITests */,
 				0A0000000000000000000004 /* Products */,
+				A3BD46D3903C2B5F68D69624 /* SIGIL Catch.entitlements */,
 			);
 			sourceTree = "<group>";
 		};
@@ -406,9 +409,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "SIGIL Catch/SIGIL Catch.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "SIGIL Catch/Info.plist";
@@ -423,7 +427,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.allentackie.ballaster";
+				PRODUCT_BUNDLE_IDENTIFIER = com.allentackie.ballaster;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -440,9 +444,10 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_ENTITLEMENTS = "SIGIL Catch/SIGIL Catch.entitlements";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				ENABLE_PREVIEWS = YES;
 				GENERATE_INFOPLIST_FILE = NO;
 				INFOPLIST_FILE = "SIGIL Catch/Info.plist";
@@ -457,7 +462,7 @@
 					"@executable_path/Frameworks",
 				);
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.allentackie.ballaster";
+				PRODUCT_BUNDLE_IDENTIFIER = com.allentackie.ballaster;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
 				SUPPORTS_MACCATALYST = NO;
@@ -474,12 +479,12 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.allentackie.ballasterTests";
+				PRODUCT_BUNDLE_IDENTIFIER = com.allentackie.ballasterTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
@@ -493,12 +498,12 @@
 			buildSettings = {
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.allentackie.ballasterTests";
+				PRODUCT_BUNDLE_IDENTIFIER = com.allentackie.ballasterTests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
@@ -511,12 +516,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.allentackie.ballasterUITests";
+				PRODUCT_BUNDLE_IDENTIFIER = com.allentackie.ballasterUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;
@@ -529,12 +534,12 @@
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				CODE_SIGN_STYLE = Automatic;
-				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				CURRENT_PROJECT_VERSION = 1;
+				DEVELOPMENT_TEAM = 24TJHWVK8T;
 				GENERATE_INFOPLIST_FILE = YES;
 				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
 				MARKETING_VERSION = 1.0;
-				PRODUCT_BUNDLE_IDENTIFIER = "com.allentackie.ballasterUITests";
+				PRODUCT_BUNDLE_IDENTIFIER = com.allentackie.ballasterUITests;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_EMIT_LOC_STRINGS = NO;
 				SWIFT_VERSION = 5.0;

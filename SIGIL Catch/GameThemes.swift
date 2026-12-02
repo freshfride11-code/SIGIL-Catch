@@ -117,6 +117,20 @@ enum GameThemes {
     static func backgroundImageName(theme: Int) -> String {
         "bg_\(all[theme].key)"
     }
+
+    /// The next look still to be reached this run, and how many Perfects away it
+    /// is. Past the last look the rotation keeps going, so a hint always exists
+    /// once there is a next milestone to name.
+    static func nextUnlock(afterPerfectCatches perfectCatches: Int) -> (name: String, perfects: Int)? {
+        let perfects = max(0, perfectCatches)
+        if let next = all.first(where: { $0.unlockPerfects > perfects }) {
+            return (next.name, next.unlockPerfects - perfects)
+        }
+        guard let lastUnlock = all.last?.unlockPerfects else { return nil }
+        let remaining = perfectsPerThemeChange - (perfects - lastUnlock) % perfectsPerThemeChange
+        let index = index(forPerfectCatches: perfects + remaining)
+        return (all[index].name, remaining)
+    }
 }
 
 /// Decoded tile images, loaded a theme at a time so drawing never stalls.

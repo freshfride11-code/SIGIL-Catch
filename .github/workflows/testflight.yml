@@ -1,5 +1,7 @@
 # Builds SIGIL Catch (scheme "Ballaster") and uploads it to TestFlight.
-# Run it from GitHub: Actions > "TestFlight" > Run workflow (or push a tag like v1.0.1).
+# Every push to main publishes a build, so a fix reaches testers without
+# leaving the app; run it by hand from GitHub: Actions > "TestFlight" > Run
+# workflow (or push a tag like v1.0.1) when you want a specific build number.
 #
 # Needs three repository secrets (Settings > Secrets and variables > Actions):
 #   ASC_KEY_ID     - App Store Connect API key id (10 characters)
@@ -16,6 +18,8 @@ on:
         required: false
         default: ""
   push:
+    branches:
+      - main
     tags:
       - "v*"
 

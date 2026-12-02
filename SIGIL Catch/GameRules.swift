@@ -227,6 +227,46 @@ enum GameRules {
         max(0, legacyBest) * pointsPerTile
     }
 
+    // MARK: Streak rewards
+
+    /// Every five Perfects in a row is a milestone: a bonus and a callout, so a
+    /// long streak keeps paying instead of flattening out at x3.
+    static let streakMilestone = 5
+
+    static func isStreakMilestone(_ streak: Int) -> Bool {
+        streak > 0 && streak.isMultiple(of: streakMilestone)
+    }
+
+    /// A milestone pays five tiles' worth at the multiplier the streak has earned.
+    static func streakBonus(forMultiplier multiplier: Int) -> Int {
+        pointsPerTile * streakMilestone * max(1, multiplier)
+    }
+
+    // MARK: Save-me shield
+
+    /// This many Perfects in a row arm a shield around the orb that absorbs the
+    /// next missed tile, so one slip does not throw a great run away. It lands on
+    /// the same catch as the x3 combo, so reaching max combo is the big moment.
+    static let shieldPerfectStreak = 6
+
+    /// One shield a run: earning it again after it breaks would make missing free.
+    static func earnsShield(atPerfectStreak streak: Int, alreadyEarned: Bool) -> Bool {
+        !alreadyEarned && streak >= shieldPerfectStreak
+    }
+
+    // MARK: Game-over framing
+
+    /// What the player was close to, so the next run has a target: the points
+    /// between them and their best, or the Perfects left before the next look.
+    static func nearMissHint(score: Int, bestScore: Int, perfectCatches: Int) -> String? {
+        if bestScore > 0, score < bestScore {
+            return "\((bestScore - score).formatted()) SHORT OF YOUR BEST"
+        }
+        guard let next = GameThemes.nextUnlock(afterPerfectCatches: perfectCatches) else { return nil }
+        let noun = next.perfects == 1 ? "PERFECT" : "PERFECTS"
+        return "\(next.perfects) \(noun) TO \(next.name)"
+    }
+
     // MARK: Sound pacing
 
     /// Tiles can be caught ten times a second at top speed. Element sounds and

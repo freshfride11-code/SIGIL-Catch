@@ -1,8 +1,11 @@
+import StoreKit
 import SwiftUI
 
 struct GameSettingsView: View {
     @ObservedObject var game: GameSession
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
+    @Environment(\.requestReview) private var requestReview
 
     var body: some View {
         ZStack {
@@ -93,6 +96,17 @@ struct GameSettingsView: View {
                             }
                             .buttonStyle(.plain)
                             rowDivider
+                            Button(action: rateGame) {
+                                SettingsLinkRow(
+                                    title: "Rate SIGIL Catch",
+                                    subtitle: "Tell us how it plays",
+                                    symbol: "star.fill",
+                                    tint: ArcadePalette.pink,
+                                    trailing: "RATE"
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            rowDivider
                             Button(action: game.restoreDefaultSettings) {
                                 SettingsLinkRow(
                                     title: "Restore defaults",
@@ -116,6 +130,19 @@ struct GameSettingsView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .preferredColorScheme(.dark)
+    }
+
+    /// Opens the App Store's write-review page when the app's id is on file, so
+    /// a player can rate even when iOS has already spent the system prompt.
+    private func rateGame() {
+        game.playSettingsFeedback()
+        if let url = ReviewPrompt.writeReviewURL(
+            appStoreID: ApiKeyManager.shared.get(key: ReviewPrompt.appStoreIDKey)
+        ) {
+            openURL(url)
+        } else {
+            requestReview()
+        }
     }
 
     private var header: some View {

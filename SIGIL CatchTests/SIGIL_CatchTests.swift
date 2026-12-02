@@ -83,7 +83,7 @@ struct SIGIL_CatchTests {
         return (session, now)
     }
 
-    @MainActor @Test func tappingAfterDyingGoesBackToTheStartScreenWithoutStartingARun() {
+    @MainActor @Test func tappingAfterDyingStartsTheNextRunStraightAway() {
         let size = CGSize(width: 390, height: 844)
         let (session, deathTime) = runUntilDeath(size: size)
         #expect(session.phase == .gameOver)
@@ -92,38 +92,29 @@ struct SIGIL_CatchTests {
         let tapTime = deathTime + GameRules.restartDelay + 0.05
         session.beginTouch(x: 300, size: size, now: tapTime, seed: 99)
 
-        #expect(session.phase == .ready)
+        #expect(session.phase == .running)
         #expect(session.endReason == nil)
         #expect(session.score == 0)
-        #expect(session.currentRunSeed == deadRunSeed)
-        #expect(session.lowestTileCenterX(size: size) == nil)
-        #expect(abs(session.ballX - size.width / 2) < 0.001)
-
-        // Holding the same finger, or just waiting, does not start a run.
-        session.moveTouch(x: 300, size: size)
-        var now = tapTime
-        for _ in 0..<120 {
-            now += 1.0 / 60.0
-            session.update(at: now, size: size)
-        }
-        #expect(session.phase == .ready)
-        #expect(session.lowestTileCenterX(size: size) == nil)
+        #expect(session.currentRunSeed != deadRunSeed)
+        #expect(session.tilesCaught == 0)
+        #expect(abs(session.ballX - 300) < 0.001)
     }
 
-    @MainActor @Test func holdingOnTheStartScreenAfterDyingStartsAFreshRun() {
+    @MainActor @Test func theNextRunKeepsTheSavedBestAndStartsFromTheOpeningLook() {
         let size = CGSize(width: 390, height: 844)
         let (session, deathTime) = runUntilDeath(size: size)
         let bestAfterDeath = session.bestScore
         let tapTime = deathTime + GameRules.restartDelay + 0.05
-        session.beginTouch(x: 300, size: size, now: tapTime, seed: 99)
-        session.endTouch(now: tapTime + 0.1)
 
-        session.beginTouch(x: 200, size: size, now: tapTime + 0.5, seed: 42)
+        session.beginTouch(x: 200, size: size, now: tapTime, seed: 42)
 
         #expect(session.phase == .running)
         #expect(session.currentRunSeed == 42)
         #expect(session.score == 0)
         #expect(session.bestScore == bestAfterDeath)
+        #expect(session.themeIndex == 0)
+        #expect(session.multiplier == 1)
+        #expect(!session.shieldArmed)
     }
 
     @MainActor @Test func aTapRightAfterDyingIsIgnored() {
@@ -394,6 +385,133 @@ struct SIGIL_CatchTests {
         #expect(tune.allSatisfy { $0 <= 880 })
     }
 
+    // MARK: Streaks, shield and framing
+
+    @Test func everyFifthPerfectInARowPaysAStreakBonus() {
+        #expect(!GameRules.isStreakMilestone(0))
+        #expect(!GameRules.isStreakMilestone(4))
+        #expect(GameRules.isStreakMilestone(5))
+        #expect(GameRules.isStreakMilestone(10))
+        #expect(GameRules.isStreakMilestone(25))
+        #expect(GameRules.streakBonus(forMultiplier: 1) == 300)
+        #expect(GameRules.streakBonus(forMultiplier: 3) == 900)
+    }
+
+    @MainActor @Test func aLongPerfectStreakPaysMilestonesAndArmsOneShield() {
+        let (session, _) = autopilotRun(offset: 0, tiles: 40)
+        #expect(session.perfectCatches >= GameRules.shieldPerfectStreak)
+        #expect(session.shieldArmed)
+        #expect(session.streakMilestones >= 1)
+        // Tiles are scored as before, plus a milestone bonus for every five.
+        #expect(session.score > session.tilesCaught * 120)
+    }
+
+    @Test func theShieldIsEarnedAtSixPerfectsAndOnlyOnce() {
+        #expect(!GameRules.earnsShield(atPerfectStreak: 5, alreadyEarned: false))
+        #expect(GameRules.earnsShield(atPerfectStreak: 6, alreadyEarned: false))
+        #expect(!GameRules.earnsShield(atPerfectStreak: 20, alreadyEarned: true))
+        // It arrives with the x3 combo, so the best moment is also the safest.
+        #expect(GameRules.shieldPerfectStreak == 6)
+        #expect(GameRules.multiplier(forPerfectStreak: GameRules.shieldPerfectStreak) == 3)
+    }
+
+    @MainActor @Test func theShieldTakesTheFirstMissAndTheRunCarriesOn() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
+        let haptics = RecordingHaptics()
+        let (session, _) = autopilotRun(offset: 0, tiles: 12, defaults: defaults, haptics: haptics)
+        #expect(session.shieldArmed)
+        let playedBeforeTheMiss = haptics.played.count
+
+        let size = CGSize(width: 390, height: 844)
+        var now: TimeInterval = 100
+        // Stop steering: the next tile out of the orb's lane is missed.
+        while session.phase == .running && session.shieldArmed && now < 160 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+
+        #expect(!session.shieldArmed)
+        #expect(session.phase == .running)
+        #expect(haptics.played.dropFirst(playedBeforeTheMiss).contains(.themeChange))
+
+        // Once spent, the next miss ends the run as usual.
+        while session.phase == .running && now < 200 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+        #expect(session.phase == .gameOver)
+    }
+
+    @Test func theNextThemeHintCountsThePerfectsStillNeeded() {
+        #expect(GameThemes.nextUnlock(afterPerfectCatches: 0)?.perfects == 10)
+        #expect(GameThemes.nextUnlock(afterPerfectCatches: 0)?.name == GameThemes.all[1].name)
+        #expect(GameThemes.nextUnlock(afterPerfectCatches: 9)?.perfects == 1)
+        #expect(GameThemes.nextUnlock(afterPerfectCatches: 10)?.name == GameThemes.all[2].name)
+        // Past the last look the rotation keeps going rather than going quiet.
+        let lastUnlock = GameThemes.all[GameThemes.all.count - 1].unlockPerfects
+        let rotated = GameThemes.nextUnlock(afterPerfectCatches: lastUnlock)
+        #expect(rotated?.perfects == GameThemes.perfectsPerThemeChange)
+        #expect(rotated?.name == GameThemes.all[1].name)
+    }
+
+    @Test func theGameOverPanelSaysWhatWasNearlyReached() {
+        #expect(GameRules.nearMissHint(score: 600, bestScore: 900, perfectCatches: 0) == "300 SHORT OF YOUR BEST")
+        #expect(GameRules.nearMissHint(score: 900, bestScore: 900, perfectCatches: 7) == "3 PERFECTS TO \(GameThemes.all[1].name)")
+        #expect(GameRules.nearMissHint(score: 900, bestScore: 900, perfectCatches: 9) == "1 PERFECT TO \(GameThemes.all[1].name)")
+        // A brand-new best with no best to chase still points at the next look.
+        #expect(GameRules.nearMissHint(score: 120, bestScore: 0, perfectCatches: 0) == "10 PERFECTS TO \(GameThemes.all[1].name)")
+    }
+
+    // MARK: Review prompt
+
+    @Test func theRatingPromptWaitsForAThirdRunAndANewBest() {
+        #expect(!ReviewPrompt.shouldAsk(runsPlayed: 2, isNewBest: true, version: "1.0", lastAskedVersion: nil))
+        #expect(!ReviewPrompt.shouldAsk(runsPlayed: 5, isNewBest: false, version: "1.0", lastAskedVersion: nil))
+        #expect(ReviewPrompt.shouldAsk(runsPlayed: 3, isNewBest: true, version: "1.0", lastAskedVersion: nil))
+        #expect(!ReviewPrompt.shouldAsk(runsPlayed: 9, isNewBest: true, version: "1.0", lastAskedVersion: "1.0"))
+        #expect(ReviewPrompt.shouldAsk(runsPlayed: 9, isNewBest: true, version: "1.1", lastAskedVersion: "1.0"))
+    }
+
+    @Test func theWriteReviewLinkNeedsANumericAppStoreID() {
+        #expect(ReviewPrompt.writeReviewURL(appStoreID: nil) == nil)
+        #expect(ReviewPrompt.writeReviewURL(appStoreID: "  ") == nil)
+        // Not an App Store id: better to fall back to the system prompt than
+        // to open a link to a nonexistent app.
+        #expect(ReviewPrompt.writeReviewURL(appStoreID: "SIGIL Catch") == nil)
+        #expect(ReviewPrompt.writeReviewURL(appStoreID: "123456789")?.absoluteString
+            == "itms-apps://itunes.apple.com/app/id123456789?action=write-review")
+    }
+
+    @MainActor @Test func aNewBestOnAThirdRunAsksForAReviewOncePerVersion() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-review-\(UUID().uuidString)")!
+        defaults.set(2, forKey: ReviewPrompt.runsKey)
+        let session = GameSession(defaults: defaults, haptics: RecordingHaptics())
+        #expect(session.runsPlayed == 2)
+
+        let size = CGSize(width: 390, height: 844)
+        session.beginTouch(x: 195, size: size, now: 0, seed: 5)
+        var now: TimeInterval = 0
+        while session.phase == .running && session.tilesCaught < 4 && now < 30 {
+            now += 1.0 / 120.0
+            if let x = session.lowestTileCenterX(size: size) {
+                session.moveTouch(x: x, size: size)
+            }
+            session.update(at: now, size: size)
+        }
+        while session.phase == .running && now < 60 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+
+        #expect(session.runsPlayed == 3)
+        #expect(session.isNewBest)
+        #expect(session.reviewPromptPending)
+
+        session.noteReviewPromptShown()
+        #expect(!session.reviewPromptPending)
+        #expect(defaults.string(forKey: ReviewPrompt.lastAskedVersionKey) == ReviewPrompt.appVersion)
+    }
+
     // MARK: Whole runs
 
     /// Plays a run by steering the orb to the lowest tile, offset from its centre by `offset`.
@@ -589,7 +707,7 @@ struct SIGIL_CatchTests {
         }
     }
 
-    @MainActor @Test func aGoodRunMovesThroughThemesAndTheStartScreenGoesBackToTheFirst() {
+    @MainActor @Test func aGoodRunMovesThroughThemesAndTheNextRunGoesBackToTheFirst() {
         let (session, _) = autopilotRun(offset: 0, tiles: 30)
         #expect(session.perfectCatches >= GameThemes.all[2].unlockPerfects)
         #expect(session.themeIndex == GameThemes.index(forPerfectCatches: session.perfectCatches))
@@ -606,9 +724,10 @@ struct SIGIL_CatchTests {
         // The death screen keeps the look the run reached...
         #expect(session.themeIndex >= 2)
         session.beginTouch(x: 100, size: size, now: now + 1)
-        // ...and the start screen goes back to the opening look.
-        #expect(session.phase == .ready)
+        // ...and the next run opens on the first look.
+        #expect(session.phase == .running)
         #expect(session.themeIndex == 0)
+        #expect(session.perfectCatches == 0)
     }
 
     @MainActor @Test func aDrawnFrameRendersTheTexturedTiles() {

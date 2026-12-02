@@ -1,9 +1,13 @@
-# Builds SIGIL Catch for the iOS Simulator and runs the unit tests on every pull request.
+# Builds SIGIL Catch for the iOS Simulator and runs the unit tests on every pull request
+# and on every push to main, so a bad commit fails the test run beside the TestFlight one.
 # No signing or secrets needed; nothing is uploaded.
 name: Tests
 
 on:
   pull_request:
+  push:
+    branches:
+      - main
   workflow_dispatch:
 
 jobs:

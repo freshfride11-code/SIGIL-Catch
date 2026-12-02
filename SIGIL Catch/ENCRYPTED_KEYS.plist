@@ -2,5 +2,9 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>APP_STORE_APP_ID</key>
+	<string>F/PeTuzaRyc1h4XIUgv6gJgHeGxBiTPizTs5c8vuzTT4Iik8JmY=</string>
+	<key>GAME_CENTER_LEADERBOARD_ID</key>
+	<string>T9mnR+qhjCjNtiBtL1w3UKPTMDsPJHLzf3uDKhlSm68sFqG50g==</string>
 </dict>
 </plist>

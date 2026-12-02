@@ -87,8 +87,13 @@ final class GameSession: ObservableObject {
     @Published private(set) var screenShakeEnabled: Bool
     @Published private(set) var multiplier = 1
     @Published private(set) var perfectStreak = 0
+    /// A save earned by a long Perfect streak: the next missed tile breaks it
+    /// instead of ending the run.
+    @Published private(set) var shieldArmed = false
     /// True once this run beats the best score it started with.
     @Published private(set) var isNewBest = false
+    /// Set when a finished run has earned the App Store rating prompt.
+    @Published private(set) var reviewPromptPending = false
     /// Index into `GameThemes.all`: the tile texture and background on screen.
     /// Advances after each ten cumulative Perfect catches and resets on a new run.
     @Published private(set) var themeIndex = 0
@@ -102,6 +107,12 @@ final class GameSession: ObservableObject {
     private(set) var perfectCatches = 0
     /// "SPEED UP" cues shown this run, one as each faster stage starts ramping in.
     private(set) var speedUpCues = 0
+    /// Streak milestones (every five Perfects) passed this run.
+    private(set) var streakMilestones = 0
+    /// Runs finished, which paces the App Store rating prompt.
+    private(set) var runsPlayed: Int
+    /// Shields earned this run; a second one would make missing free.
+    private var shieldsEarned = 0
 
     /// Best score in 60-per-tile points. The old key held single points.
     private static let bestKey = "sigil-catch-best-v2"
@@ -137,6 +148,7 @@ final class GameSession: ObservableObject {
     private var ballTrail: [BallTrailPoint] = []
     private var deathFlashRemaining: CGFloat = 0
     private var deathShakeRemaining: CGFloat = 0
+    private var shieldFlashRemaining: CGFloat = 0
 
     private let defaults: UserDefaults
 
@@ -152,6 +164,7 @@ final class GameSession: ObservableObject {
         hapticsEnabled = defaults.object(forKey: Self.hapticsKey) as? Bool ?? true
         musicEnabled = defaults.object(forKey: Self.musicKey) as? Bool ?? true
         screenShakeEnabled = defaults.object(forKey: Self.screenShakeKey) as? Bool ?? true
+        runsPlayed = defaults.integer(forKey: ReviewPrompt.runsKey)
     }
 
     /// Sound effects are the master audio switch; turning them off also mutes music.
@@ -227,14 +240,10 @@ final class GameSession: ObservableObject {
     /// A touch on the play field.
     /// - On the start screen it starts a run.
     /// - While running it takes back control of the orb (no restart).
-    /// - On the game-over screen it only returns to the start screen, once the
-    ///   short restart delay has passed; the next hold there starts the run.
+    /// - On the game-over screen it starts the next run straight away, once the
+    ///   short restart delay has passed, so a run is one tap from the last.
     func beginTouch(x: CGFloat, size: CGSize, now: TimeInterval, seed: UInt64? = nil) {
         guard phase != .running, GameRules.canRestart(now: now, deathTime: lastDeathTime) else { return }
-        if phase == .gameOver {
-            returnToStart(now: now)
-            return
-        }
         guard size.width > 0, size.height > 0 else { return }
 
         playSize = size
@@ -242,8 +251,16 @@ final class GameSession: ObservableObject {
         tilesCaught = 0
         perfectCatches = 0
         speedUpCues = 0
+        streakMilestones = 0
+        shieldsEarned = 0
+        shieldArmed = false
+        shieldFlashRemaining = 0
+        deathFlashRemaining = 0
+        deathShakeRemaining = 0
         bestAtRunStart = bestScore
         isNewBest = false
+        // A prompt the player skipped by playing again can be earned again next run.
+        reviewPromptPending = false
         themeIndex = 0
         themeChanges = 0
         themeFlashRemaining = 0
@@ -332,6 +349,7 @@ final class GameSession: ObservableObject {
 
         let catchRadius = radius * 1.08
         var caughtIDs = Set<UInt64>()
+        var shieldBroke = false
         for tile in tiles {
             let tileRect = CGRect(
                 x: CGFloat(tile.lane) * laneWidth + 4,
@@ -350,12 +368,22 @@ final class GameSession: ObservableObject {
                 let quality = GameRules.catchQuality(ballX: ballX, tileMidX: tileRect.midX, tileWidth: tileRect.width)
                 catchTile(tile, quality: quality, at: CGPoint(x: tileRect.midX, y: min(max(ballY, tileRect.minY), tileRect.maxY)), now: now)
             } else if GameRules.hasMissedTile(tileTop: tile.top, ballY: ballY, ballRadius: radius) {
-                finish(with: .missedTile, at: now)
+                if shieldArmed {
+                    // The shield takes the hit and clears everything that got past,
+                    // so a fast pair cannot break it and kill the run at once.
+                    breakShield(at: now, y: ballY)
+                    shieldBroke = true
+                } else {
+                    finish(with: .missedTile, at: now)
+                }
                 break
             }
         }
         if !caughtIDs.isEmpty {
             tiles.removeAll { caughtIDs.contains($0.id) }
+        }
+        if shieldBroke {
+            tiles.removeAll { GameRules.hasMissedTile(tileTop: $0.top, ballY: ballY, ballRadius: radius) }
         }
         if phase == .running {
             audio.setMusicMix(currentMusicMix)
@@ -397,11 +425,21 @@ final class GameSession: ObservableObject {
 
         let radius = ballRadius(in: size)
         let ballY = GameRules.ballY(fieldHeight: size.height)
+        let ballDrawX = phase == .ready ? size.width / 2 : ballX
         drawBallTrail(y: ballY, radius: radius, in: context)
         drawParticles(in: context)
 
-        drawBall(x: phase == .ready ? size.width / 2 : ballX, y: ballY, radius: radius, in: context)
+        if shieldArmed {
+            drawShield(x: ballDrawX, y: ballY, radius: radius, now: now, in: context)
+        }
+        drawBall(x: ballDrawX, y: ballY, radius: radius, in: context)
         drawFloatingLabels(in: context)
+
+        if shieldFlashRemaining > 0 {
+            let alpha = 0.22 * (shieldFlashRemaining / 0.5)
+            context.setFillColor(UIColor(red: 0.27, green: 0.90, blue: 1, alpha: alpha).cgColor)
+            context.fill(CGRect(origin: .zero, size: size))
+        }
 
         if themeFlashRemaining > 0 {
             let alpha = 0.35 * (themeFlashRemaining / 0.35)
@@ -448,6 +486,26 @@ final class GameSession: ObservableObject {
         if quality == .perfect {
             perfectCatches += 1
         }
+
+        // Every fifth Perfect in a row pays a bonus, so a long streak keeps
+        // rewarding instead of flattening out at x3.
+        let streakMilestone = GameRules.isStreakMilestone(perfectStreak)
+        if streakMilestone {
+            streakMilestones += 1
+            score += GameRules.streakBonus(forMultiplier: award.multiplier)
+            scorePulse &+= 1
+        }
+
+        // A long Perfect streak arms the orb's one shield.
+        let earnedShield = GameRules.earnsShield(
+            atPerfectStreak: perfectStreak,
+            alreadyEarned: shieldsEarned > 0
+        )
+        if earnedShield {
+            shieldsEarned += 1
+            shieldArmed = true
+        }
+
         if score > bestScore {
             bestScore = score
             defaults.set(bestScore, forKey: Self.bestKey)
@@ -505,6 +563,39 @@ final class GameSession: ObservableObject {
             }
         }
 
+        if streakMilestone {
+            floatingLabels.append(FloatingLabel(
+                text: "STREAK \(perfectStreak)!",
+                x: playSize.width / 2,
+                y: playSize.height * 0.30,
+                age: 0,
+                lifetime: 1.2,
+                color: UIColor(red: 1, green: 0.89, blue: 0.22, alpha: 1),
+                size: 42,
+                tilt: streakMilestones.isMultiple(of: 2) ? 0.06 : -0.06
+            ))
+            if floatingLabels.count > 6 {
+                floatingLabels.removeFirst(floatingLabels.count - 6)
+            }
+        }
+
+        if earnedShield {
+            shieldFlashRemaining = 0.45
+            floatingLabels.append(FloatingLabel(
+                text: "SHIELD UP!",
+                x: point.x,
+                y: point.y - 74,
+                age: 0,
+                lifetime: 1.1,
+                color: UIColor(red: 0.27, green: 0.90, blue: 1, alpha: 1),
+                size: 30,
+                tilt: -0.05
+            ))
+            if floatingLabels.count > 6 {
+                floatingLabels.removeFirst(floatingLabels.count - 6)
+            }
+        }
+
         let speedingUp = GameRules.speedRampBegins(atTilesCaught: tilesCaught)
         if speedingUp {
             speedUpCues += 1
@@ -534,7 +625,7 @@ final class GameSession: ObservableObject {
                 audio.playTone(frequency: GameRules.catchFrequency(forCatch: perfectCatches, transposedBy: audio.catchToneSemitones), volume: 0.55)
                 lastCatchToneTime = now
             }
-            if award.multiplierIncreased || speedingUp || themeChanged {
+            if award.multiplierIncreased || speedingUp || themeChanged || streakMilestone || earnedShield {
                 audio.play(.comboUp, volume: 0.5)
             } else if quality == .perfect,
                       GameRules.shouldPlay(now: now, lastPlayed: lastPerfectChimeTime, minimumGap: GameRules.minimumPerfectChimeGap) {
@@ -543,9 +634,11 @@ final class GameSession: ObservableObject {
             }
         }
         if hapticsEnabled {
+            // One buzz per catch, the biggest thing that happened picking it:
+            // a streak milestone or a fresh shield outranks the multiplier.
             haptics.play(GameRules.catchHaptic(
                 quality: quality,
-                levelUp: award.multiplierIncreased || speedingUp,
+                levelUp: award.multiplierIncreased || speedingUp || streakMilestone || earnedShield,
                 themeChanged: themeChanged
             ))
         }
@@ -580,31 +673,31 @@ final class GameSession: ObservableObject {
         return true
     }
 
-    /// Leaves the game-over screen for the idle "Hold to start" screen: the old
-    /// run's tiles, effects and score are cleared and the orb goes back to centre.
-    /// The saved best score is kept.
-    private func returnToStart(now: TimeInterval) {
-        score = 0
-        endReason = nil
-        isNewBest = false
-        multiplier = 1
-        perfectStreak = 0
-        combo.reset()
-        tiles.removeAll(keepingCapacity: true)
-        particles.removeAll(keepingCapacity: true)
-        ballTrail.removeAll(keepingCapacity: true)
-        floatingLabels.removeAll(keepingCapacity: true)
-        deathFlashRemaining = 0
-        deathShakeRemaining = 0
-        perfectFlashRemaining = 0
-        themeFlashRemaining = 0
-        themeIndex = 0
-        if playSize.width > 0 {
-            ballX = playSize.width / 2
-            targetBallX = ballX
+    /// The shield takes a missed tile instead of the run: it burns out with a
+    /// flash and a callout, and the tiles it swept past are cleared.
+    private func breakShield(at now: TimeInterval, y: CGFloat) {
+        shieldArmed = false
+        shieldFlashRemaining = 0.5
+        deathShakeRemaining = 0.18
+        floatingLabels.append(FloatingLabel(
+            text: "SAVED!",
+            x: playSize.width / 2,
+            y: y - 24,
+            age: 0,
+            lifetime: 1.1,
+            color: UIColor(red: 0.27, green: 0.90, blue: 1, alpha: 1),
+            size: 40,
+            tilt: 0.05
+        ))
+        if floatingLabels.count > 6 {
+            floatingLabels.removeFirst(floatingLabels.count - 6)
         }
-        lastFrameTime = now
-        phase = .ready
+        if soundEnabled {
+            audio.play(.comboUp, volume: 0.6)
+        }
+        if hapticsEnabled {
+            haptics.play(.themeChange)
+        }
     }
 
     private func finish(with cause: GameEndCause, at now: TimeInterval) {
@@ -617,7 +710,18 @@ final class GameSession: ObservableObject {
         phase = .gameOver
         multiplier = 1
         perfectStreak = 0
+        shieldArmed = false
         combo.reset()
+
+        runsPlayed += 1
+        defaults.set(runsPlayed, forKey: ReviewPrompt.runsKey)
+        if ReviewPrompt.shouldAsk(
+            runsPlayed: runsPlayed,
+            isNewBest: isNewBest,
+            lastAskedVersion: defaults.string(forKey: ReviewPrompt.lastAskedVersionKey)
+        ) {
+            reviewPromptPending = true
+        }
 
         audio.stopMusic(dramatic: true)
         if soundEnabled {
@@ -628,11 +732,19 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// Records that the rating prompt was shown, so the game asks at most once
+    /// per version.
+    func noteReviewPromptShown() {
+        reviewPromptPending = false
+        defaults.set(ReviewPrompt.appVersion, forKey: ReviewPrompt.lastAskedVersionKey)
+    }
+
     private func updateVisualEffects(delta: CGFloat) {
         deathFlashRemaining = max(0, deathFlashRemaining - delta)
         deathShakeRemaining = max(0, deathShakeRemaining - delta)
         perfectFlashRemaining = max(0, perfectFlashRemaining - delta)
         themeFlashRemaining = max(0, themeFlashRemaining - delta)
+        shieldFlashRemaining = max(0, shieldFlashRemaining - delta)
         let glowTarget: CGFloat = phase == .running ? min(1, CGFloat(multiplier - 1) / 2) : 0
         comboGlow += (glowTarget - comboGlow) * min(1, delta * 6)
 
@@ -800,6 +912,24 @@ final class GameSession: ObservableObject {
                 options: []
             )
         }
+        context.restoreGState()
+    }
+
+    /// A cyan ring around the orb while its save is armed, breathing gently so
+    /// it reads as a shield and not as another glow.
+    private func drawShield(x: CGFloat, y: CGFloat, radius: CGFloat, now: TimeInterval, in context: CGContext) {
+        let breathe = 1 + 0.05 * sin(now * 3.4)
+        let ringRadius = radius * 1.55 * breathe
+        let ring = CGRect(x: x - ringRadius, y: y - ringRadius, width: ringRadius * 2, height: ringRadius * 2)
+
+        context.saveGState()
+        context.setShadow(offset: .zero, blur: 16, color: UIColor(red: 0.27, green: 0.90, blue: 1, alpha: 0.9).cgColor)
+        context.setStrokeColor(UIColor(red: 0.62, green: 1, blue: 1, alpha: 0.92).cgColor)
+        context.setLineWidth(3)
+        context.strokeEllipse(in: ring)
+        context.setLineWidth(1)
+        context.setStrokeColor(UIColor(red: 1, green: 1, blue: 1, alpha: 0.55).cgColor)
+        context.strokeEllipse(in: ring.insetBy(dx: 2.4, dy: 2.4))
         context.restoreGState()
     }
 

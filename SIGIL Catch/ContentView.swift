@@ -1,10 +1,14 @@
+import StoreKit
 import SwiftUI
 
 struct ContentView: View {
     @StateObject private var game = GameSession()
+    @StateObject private var gameCenter = GameCenterService()
+    @Environment(\.requestReview) private var requestReview
     @State private var promptBounce = false
     @State private var retryPulse = false
     @State private var isSettingsPresented = false
+    @State private var isGameCenterPresented = false
 
     /// Rough height of the "Hold to start" line, used to keep it clear of the orb.
     private static let startPromptHeight: CGFloat = 50
@@ -30,8 +34,11 @@ struct ContentView: View {
                     }
 
                     VStack(spacing: 0) {
-                        HStack {
+                        HStack(spacing: 10) {
                             Spacer()
+                            if gameCenter.isSignedIn {
+                                gameCenterButton
+                            }
                             settingsButton
                         }
                         .padding(.horizontal, 18)
@@ -55,8 +62,8 @@ struct ContentView: View {
                             glow: ArcadePalette.orange.opacity(0.45),
                             tracking: 2
                         )
-                        // Leave clear space for the settings button; big scores shrink to fit.
-                        .frame(maxWidth: max(140, fieldWidth - 88))
+                        // Leave clear space for the corner buttons; big scores shrink to fit.
+                        .frame(maxWidth: max(140, fieldWidth - (gameCenter.isSignedIn ? 146 : 88)))
                         // Digits roll up as the score climbs in 60s.
                         .contentTransition(.numericText(value: Double(game.score)))
                         .animation(.snappy(duration: 0.22), value: game.score)
@@ -104,6 +111,23 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
+        .task {
+            gameCenter.authenticate()
+        }
+        .onChange(of: game.phase) { _, phase in
+            guard phase == .gameOver else { return }
+            gameCenter.submit(score: game.score)
+        }
+        .onChange(of: game.reviewPromptPending) { _, pending in
+            guard pending else { return }
+            // Let the game-over panel land first, then ask.
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.4))
+                guard game.phase == .gameOver else { return }
+                game.noteReviewPromptShown()
+                requestReview()
+            }
+        }
         .sheet(isPresented: $isSettingsPresented, onDismiss: game.playSettingsFeedback) {
             NavigationStack {
                 GameSettingsView(game: game)
@@ -111,6 +135,10 @@ struct ContentView: View {
             .presentationDetents([.large])
             .presentationDragIndicator(.hidden)
             .presentationCornerRadius(30)
+        }
+        .sheet(isPresented: $isGameCenterPresented) {
+            GameCenterDashboardView(leaderboardID: gameCenter.leaderboardID)
+                .ignoresSafeArea()
         }
     }
 
@@ -233,8 +261,16 @@ struct ContentView: View {
 
             scoreCard
 
+            if let hint = GameRules.nearMissHint(
+                score: game.score,
+                bestScore: game.bestScore,
+                perfectCatches: game.perfectCatches
+            ) {
+                nearMissBadge(hint)
+            }
+
             ArcadeLabel(
-                "Tap to continue",
+                "Tap to play again",
                 size: 22,
                 fill: AnyShapeStyle(ArcadePalette.lime),
                 outline: 3,
@@ -253,7 +289,22 @@ struct ContentView: View {
         }
         .multilineTextAlignment(.center)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(reason.rawValue). Score \(game.score), best \(game.bestScore). Tap to continue")
+        .accessibilityLabel("\(reason.rawValue). Score \(game.score), best \(game.bestScore). Tap to play again")
+    }
+
+    private func nearMissBadge(_ hint: String) -> some View {
+        Text(verbatim: hint)
+            .font(GameFonts.display(15))
+            .tracking(1)
+            .foregroundStyle(ArcadePalette.ink)
+            .padding(.horizontal, 13)
+            .padding(.vertical, 5)
+            .background(ArcadePalette.cyan, in: Capsule())
+            .overlay(Capsule().stroke(ArcadePalette.ink, lineWidth: 2.5))
+            .compositingGroup()
+            .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+            .rotationEffect(.degrees(-2))
+            .accessibilityLabel(hint)
     }
 
     private var scoreCard: some View {
@@ -352,6 +403,36 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Settings")
         .accessibilityHint("Opens sound, music, haptics, and gameplay settings")
+    }
+
+    // MARK: Game Center
+
+    private var gameCenterButton: some View {
+        Button {
+            game.playSettingsFeedback()
+            isGameCenterPresented = true
+        } label: {
+            Image(systemName: "trophy.fill")
+                .font(.system(size: 17, weight: .black))
+                .foregroundStyle(ArcadePalette.ink)
+                .frame(width: 44, height: 44)
+                .background(
+                    LinearGradient(
+                        colors: [ArcadePalette.cyan, ArcadePalette.violet],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    in: Circle()
+                )
+                .overlay(Circle().stroke(ArcadePalette.ink, lineWidth: 2.5))
+                .compositingGroup()
+                .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 4)
+                .shadow(color: ArcadePalette.cyan.opacity(0.35), radius: 10)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Leaderboard")
+        .accessibilityHint("Opens the Game Center best score leaderboard")
+        .transition(.scale.combined(with: .opacity))
     }
 }
 

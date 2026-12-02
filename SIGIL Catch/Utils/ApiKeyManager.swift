@@ -141,7 +141,7 @@ class ApiKeyManager {
             print("ApiKeyManager: Encrypted string length: \(encryptedString.count)")
             print("ApiKeyManager: Decrypting key '\(key)'...")
             
-            guard let decryptedValue = decryptValue(encryptedString, projectName: projectName) else {
+            guard let decryptedValue = decryptValue(encryptedString, projectNames: projectNameCandidates) else {
                 print("ApiKeyManager: Failed to decrypt key '\(key)'")
                 continue
             }
@@ -205,36 +205,47 @@ class ApiKeyManager {
     /// Decrypts an encrypted API key value
     /// - Parameters:
     ///   - encryptedValue: Base64-encoded encrypted string
-    ///   - projectName: Project name used to derive decryption key
+    ///   - projectNames: Candidate names the key may have been derived from, tried in order
     /// - Returns: Decrypted API key value, or nil if decryption fails
-    private func decryptValue(_ encryptedValue: String, projectName: String) -> String? {
+    private func decryptValue(_ encryptedValue: String, projectNames: [String]) -> String? {
         // Decode from base64
         guard let encryptedData = Data(base64Encoded: encryptedValue) else {
             print("ApiKeyManager: Failed to decode base64 for value")
             return nil
         }
-        
+
         print("ApiKeyManager: Decoded base64, data size: \(encryptedData.count) bytes")
-        
-        // Derive decryption key from project name
-        let decryptionKey = deriveKey(from: projectName)
-        
+
         // Create sealed box from combined data (nonce + ciphertext + tag)
         guard let sealedBox = try? AES.GCM.SealedBox(combined: encryptedData) else {
             print("ApiKeyManager: Failed to create sealed box from encrypted data")
             return nil
         }
-        
-        // Decrypt
-        do {
-            let decryptedData = try AES.GCM.open(sealedBox, using: decryptionKey)
+
+        for projectName in projectNames {
+            guard let decryptedData = try? AES.GCM.open(sealedBox, using: deriveKey(from: projectName)) else {
+                continue
+            }
             let decryptedString = String(data: decryptedData, encoding: .utf8)
-            print("ApiKeyManager: Decryption successful, decrypted length: \(decryptedString?.count ?? 0)")
+            print("ApiKeyManager: Decryption successful with project name '\(projectName)', length: \(decryptedString?.count ?? 0)")
             return decryptedString
-        } catch {
-            print("ApiKeyManager: Decryption error: \(error.localizedDescription)")
-            return nil
         }
+
+        print("ApiKeyManager: Decryption failed for every candidate project name")
+        return nil
+    }
+
+    /// Names the encrypted file may have been sealed with: the bundle-derived
+    /// name this project uses today first, then the names it may have had when
+    /// the file was made, so a key added before the bundle id was settled still
+    /// opens instead of silently going missing.
+    private var projectNameCandidates: [String] {
+        var names = [projectName, "SIGIL Catch", "SIGIL-Catch", "SIGIL_Catch"]
+        if let bundleId = Bundle.main.bundleIdentifier {
+            names.append(bundleId)
+        }
+        var seen = Set<String>()
+        return names.filter { seen.insert($0).inserted }
     }
     
     /// Derives a symmetric key from project name using SHA256

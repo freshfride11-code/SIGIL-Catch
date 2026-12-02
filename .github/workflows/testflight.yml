@@ -7,7 +7,14 @@
 #   ASC_KEY_ID     - App Store Connect API key id (10 characters)
 #   ASC_ISSUER_ID  - App Store Connect issuer id (UUID)
 #   ASC_KEY_P8     - full text of the AuthKey_<id>.p8 file
-# The key needs the Admin role so Xcode can create cloud-managed signing certificates.
+# The key needs the Admin role so Xcode can create provisioning profiles.
+#
+# Optional, and the fix for "your account has reached the maximum number of
+# certificates": a runner is a fresh machine, so without a certificate of its own
+# Xcode creates one on every run and Apple's three-certificate limit runs out.
+#   SIGN_CERT_P12      - base64 of the .p12 (certificate + key) exported from
+#                        Keychain Access, e.g. base64 -i Certificates.p12 | pbcopy
+#   SIGN_CERT_PASSWORD - the password given to that .p12 on export
 name: TestFlight
 
 on:
@@ -66,6 +73,27 @@ jobs:
           printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
           chmod 600 "$KEY_PATH"
           echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Import a stored signing certificate
+        env:
+          SIGN_CERT_P12: ${{ secrets.SIGN_CERT_P12 }}
+          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
+        run: |
+          if [ -z "$SIGN_CERT_P12" ] || [ -z "$SIGN_CERT_PASSWORD" ]; then
+            echo "No stored certificate: Xcode will create a cloud-managed one."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/signing.keychain-db"
+          PASSWORD="$(openssl rand -hex 16)"
+          security create-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
+          security default-keychain -s "$KEYCHAIN"
+          printf '%s' "$SIGN_CERT_P12" | base64 -D > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$KEYCHAIN" -P "$SIGN_CERT_PASSWORD" -T /usr/bin/codesign -A
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/certificate.p12"
+          security find-identity -v -p codesigning "$KEYCHAIN"
 
       - name: Pick build number
         run: |

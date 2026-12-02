@@ -58,6 +58,74 @@ struct SIGIL_CatchTests {
         #expect(session.endReason == .missed)
     }
 
+    /// Plays a run with the finger lifted at once, so the first tile out of the
+    /// orb's lane is missed. Returns the session on the game-over screen and the death time.
+    @MainActor private func runUntilDeath(size: CGSize) -> (session: GameSession, deathTime: TimeInterval) {
+        let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
+        let session = GameSession(defaults: defaults)
+        session.beginTouch(x: 100, size: size, now: 0, seed: 7)
+        session.endTouch(now: 0)
+        var now: TimeInterval = 0
+        while session.phase == .running && now < 30 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+        return (session, now)
+    }
+
+    @MainActor @Test func tappingAfterDyingGoesBackToTheStartScreenWithoutStartingARun() {
+        let size = CGSize(width: 390, height: 844)
+        let (session, deathTime) = runUntilDeath(size: size)
+        #expect(session.phase == .gameOver)
+        let deadRunSeed = session.currentRunSeed
+
+        let tapTime = deathTime + GameRules.restartDelay + 0.05
+        session.beginTouch(x: 300, size: size, now: tapTime, seed: 99)
+
+        #expect(session.phase == .ready)
+        #expect(session.endReason == nil)
+        #expect(session.score == 0)
+        #expect(session.currentRunSeed == deadRunSeed)
+        #expect(session.lowestTileCenterX(size: size) == nil)
+        #expect(abs(session.ballX - size.width / 2) < 0.001)
+
+        // Holding the same finger, or just waiting, does not start a run.
+        session.moveTouch(x: 300, size: size)
+        var now = tapTime
+        for _ in 0..<120 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+        #expect(session.phase == .ready)
+        #expect(session.lowestTileCenterX(size: size) == nil)
+    }
+
+    @MainActor @Test func holdingOnTheStartScreenAfterDyingStartsAFreshRun() {
+        let size = CGSize(width: 390, height: 844)
+        let (session, deathTime) = runUntilDeath(size: size)
+        let bestAfterDeath = session.bestScore
+        let tapTime = deathTime + GameRules.restartDelay + 0.05
+        session.beginTouch(x: 300, size: size, now: tapTime, seed: 99)
+        session.endTouch(now: tapTime + 0.1)
+
+        session.beginTouch(x: 200, size: size, now: tapTime + 0.5, seed: 42)
+
+        #expect(session.phase == .running)
+        #expect(session.currentRunSeed == 42)
+        #expect(session.score == 0)
+        #expect(session.bestScore == bestAfterDeath)
+    }
+
+    @MainActor @Test func aTapRightAfterDyingIsIgnored() {
+        let size = CGSize(width: 390, height: 844)
+        let (session, deathTime) = runUntilDeath(size: size)
+
+        session.beginTouch(x: 300, size: size, now: deathTime + GameRules.restartDelay / 2, seed: 99)
+
+        #expect(session.phase == .gameOver)
+        #expect(session.endReason == .missed)
+    }
+
     @MainActor @Test func touchingAgainAfterLiftingTakesBackTheBallWithoutRestarting() {
         let session = GameSession()
         let size = CGSize(width: 390, height: 844)
@@ -299,8 +367,8 @@ struct SIGIL_CatchTests {
     // MARK: Whole runs
 
     /// Plays a run by steering the orb to the lowest tile, offset from its centre by `offset`.
-    @MainActor private func autopilotRun(offset: CGFloat, tiles: Int) -> (session: GameSession, maxMultiplier: Int) {
-        let session = GameSession()
+    @MainActor private func autopilotRun(offset: CGFloat, tiles: Int, defaults: UserDefaults = .standard) -> (session: GameSession, maxMultiplier: Int) {
+        let session = GameSession(defaults: defaults)
         let size = CGSize(width: 390, height: 844)
         session.beginTouch(x: 390 / 8, size: size, now: 0, seed: 11)
         var now: TimeInterval = 0
@@ -356,5 +424,44 @@ struct SIGIL_CatchTests {
         #expect(GameSession().musicEnabled == !before)
         session.toggleMusic()
         #expect(session.musicEnabled == before)
+    }
+
+    // MARK: Look and layout
+
+    @Test func holdToStartSitsClearlyBelowTheOrbOnEveryPhone() {
+        let promptHeight: CGFloat = 50
+        for size in [CGSize(width: 375, height: 647), CGSize(width: 390, height: 763), CGSize(width: 402, height: 806), CGSize(width: 440, height: 878)] {
+            let orbBottom = GameRules.ballY(fieldHeight: size.height) + GameRules.ballRadius(fieldWidth: size.width)
+            let promptCenter = GameRules.startPromptCenterY(fieldSize: size, promptHeight: promptHeight)
+            let promptTop = promptCenter - promptHeight / 2
+            #expect(promptTop - orbBottom >= 24, "prompt overlaps the orb on \(size)")
+            #expect(promptCenter + promptHeight / 2 <= size.height, "prompt runs off the bottom on \(size)")
+        }
+    }
+
+    @Test func aNewBestNeedsMoreThanTheOldBest() {
+        #expect(GameRules.isNewBest(score: 120, previousBest: 60))
+        #expect(!GameRules.isNewBest(score: 60, previousBest: 60))
+        #expect(!GameRules.isNewBest(score: 0, previousBest: 0))
+        #expect(GameRules.isNewBest(score: 60, previousBest: 0))
+    }
+
+    @MainActor @Test func beatingTheSavedBestMarksTheRunAsANewBest() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
+        defaults.set(120, forKey: "sigil-catch-best-v2")
+        let (session, _) = autopilotRun(offset: 0, tiles: 6, defaults: defaults)
+        #expect(session.score > 120)
+        #expect(session.isNewBest)
+        #expect(session.bestScore == session.score)
+
+        defaults.set(1_000_000, forKey: "sigil-catch-best-v2")
+        let (second, _) = autopilotRun(offset: 0, tiles: 6, defaults: defaults)
+        #expect(second.score > 0)
+        #expect(!second.isNewBest)
+    }
+
+    @Test func theCartoonGameFontIsBundledAndLoads() {
+        #expect(GameFonts.register())
+        #expect(GameFonts.uiFont(size: 20).fontName == GameFonts.displayName)
     }
 }

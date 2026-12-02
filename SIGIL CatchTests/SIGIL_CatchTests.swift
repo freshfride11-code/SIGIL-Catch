@@ -482,31 +482,34 @@ struct SIGIL_CatchTests {
 
     // MARK: Themes
 
-    @Test func themesUnlockInOrderAtTheListedScores() {
-        let unlocks = GameThemes.all.map(\.unlockScore)
-        #expect(unlocks.first == 0)
-        #expect(unlocks == unlocks.sorted())
-        #expect(Set(unlocks).count == unlocks.count)
+    @Test func looksUnlockWithLifetimePerfectsEachNeedingMoreThanTheLast() {
+        let unlocks = GameThemes.all.map(\.unlockPerfects)
         #expect(GameThemes.all.count == 8)
-        #expect(GameThemes.index(forScore: 0) == 0)
-        #expect(GameThemes.index(forScore: 599) == 0)
-        #expect(GameThemes.index(forScore: 600) == 1)
-        #expect(GameThemes.index(forScore: 1_499) == 1)
-        #expect(GameThemes.index(forScore: 1_500) == 2)
-        #expect(GameThemes.index(forScore: 10_499) == 6)
-        #expect(GameThemes.index(forScore: 10_500) == 7)
+        #expect(unlocks == [0, 25, 75, 150, 250, 400, 600, 900])
+        let gaps = zip(unlocks.dropFirst(), unlocks).map { $0 - $1 }
+        #expect(gaps == gaps.sorted())
+        #expect(Set(gaps).count == gaps.count, "each next look needs a bigger step")
+        #expect(GameThemes.unlockedIndex(forPerfects: 0) == 0)
+        #expect(GameThemes.unlockedIndex(forPerfects: 24) == 0)
+        #expect(GameThemes.unlockedIndex(forPerfects: 25) == 1)
+        #expect(GameThemes.unlockedIndex(forPerfects: 74) == 1)
+        #expect(GameThemes.unlockedIndex(forPerfects: 75) == 2)
+        #expect(GameThemes.unlockedIndex(forPerfects: 899) == 6)
+        #expect(GameThemes.unlockedIndex(forPerfects: 900) == 7)
+        #expect(GameThemes.unlockedIndex(forPerfects: 50_000) == 7)
     }
 
-    @Test func pastTheLastThemeTheLooksKeepRotatingWithoutTheOpeningOne() {
-        let last = GameThemes.all.count - 1
-        let lastUnlock = GameThemes.all[last].unlockScore
-        #expect(GameThemes.index(forScore: lastUnlock + GameThemes.rotateEvery - 1) == last)
-        #expect(GameThemes.index(forScore: lastUnlock + GameThemes.rotateEvery) == 1)
-        #expect(GameThemes.index(forScore: lastUnlock + 2 * GameThemes.rotateEvery) == 2)
-        for step in 0..<40 {
-            let index = GameThemes.index(forScore: lastUnlock + step * GameThemes.rotateEvery)
-            #expect((1...last).contains(index))
-        }
+    @Test func theNextLookPillCountsDownToTheNextUnlock() {
+        #expect(GameThemes.nextUnlock(afterPerfects: 0)?.index == 1)
+        #expect(GameThemes.nextUnlock(afterPerfects: 0)?.remaining == 25)
+        #expect(GameThemes.nextUnlock(afterPerfects: 24)?.remaining == 1)
+        #expect(GameThemes.nextUnlock(afterPerfects: 25)?.index == 2)
+        #expect(GameThemes.nextUnlock(afterPerfects: 25)?.remaining == 50)
+        #expect(GameThemes.nextUnlock(afterPerfects: 900) == nil)
+        #expect(GameThemes.progressToNextUnlock(perfects: 25) == 0)
+        #expect(GameThemes.progressToNextUnlock(perfects: 50) == 0.5)
+        #expect(GameThemes.progressToNextUnlock(perfects: 900) == 1)
+        #expect(GameThemes.all[1].plainName == "BISCUIT BAKERY")
     }
 
     @Test func everyThemeHasItsBackgroundAndFourTileTexturesBundled() {
@@ -528,13 +531,8 @@ struct SIGIL_CatchTests {
         }
     }
 
-    @MainActor @Test func aGoodRunMovesThroughThemesAndTheStartScreenGoesBackToTheFirst() {
-        let (session, _) = autopilotRun(offset: 0, tiles: 30)
-        #expect(session.score >= GameThemes.all[2].unlockScore)
-        #expect(session.themeIndex == GameThemes.index(forScore: session.score))
-        #expect(session.themeIndex >= 2)
-        #expect(session.themeChanges == session.themeIndex)
-
+    /// Plays until a tile is missed, then taps once to go back to the start screen.
+    @MainActor private func finishAndReturnToStart(_ session: GameSession) {
         let size = CGSize(width: 390, height: 844)
         var now: TimeInterval = 100
         while session.phase == .running && now < 160 {
@@ -542,12 +540,68 @@ struct SIGIL_CatchTests {
             session.update(at: now, size: size)
         }
         #expect(session.phase == .gameOver)
-        // The death screen keeps the look the run reached...
-        #expect(session.themeIndex >= 2)
         session.beginTouch(x: 100, size: size, now: now + 1)
-        // ...and the start screen goes back to the opening look.
         #expect(session.phase == .ready)
+    }
+
+    @MainActor @Test func aBigScoreAloneNoLongerFlipsTheLook() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
+        // Off-centre catches: lots of points, almost no Perfects.
+        let (session, _) = autopilotRun(offset: 30, tiles: 30, defaults: defaults)
+        #expect(session.tilesCaught >= 30)
+        #expect(session.score >= 1_800)
+        #expect(session.lifetimePerfects < 25)
         #expect(session.themeIndex == 0)
+        #expect(session.looksUnlockedThisRun == 0)
+    }
+
+    @MainActor @Test func perfectsAddUpAcrossRunsAndAreSaved() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
+        let (first, _) = autopilotRun(offset: 0, tiles: 10, defaults: defaults)
+        let firstPerfects = first.perfectCatches
+        #expect(firstPerfects >= 5)
+        #expect(first.lifetimePerfects == firstPerfects)
+        let (second, _) = autopilotRun(offset: 0, tiles: 10, defaults: defaults)
+        #expect(second.lifetimePerfects == firstPerfects + second.perfectCatches)
+        #expect(GameSession(defaults: defaults, haptics: RecordingHaptics()).lifetimePerfects == second.lifetimePerfects)
+    }
+
+    @MainActor @Test func reachingTheNextThresholdUnlocksTheLookMidRunAndItStays() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
+        defaults.set(22, forKey: "sigil-catch-lifetime-perfects")
+        let haptics = RecordingHaptics()
+        let fresh = GameSession(defaults: defaults, haptics: RecordingHaptics())
+        #expect(fresh.themeIndex == 0)
+        #expect(fresh.nextUnlock?.theme.key == "biscuit")
+        #expect(fresh.nextUnlock?.remaining == 3)
+
+        let (session, _) = autopilotRun(offset: 0, tiles: 30, defaults: defaults, haptics: haptics)
+        #expect(session.lifetimePerfects >= 25)
+        #expect(session.lifetimePerfects < 75)
+        // One unlock, to Biscuit, not a run through every look.
+        #expect(session.themeIndex == 1)
+        #expect(session.looksUnlockedThisRun == 1)
+        #expect(haptics.played.filter { $0 == .themeChange }.count == 1)
+        #expect(session.nextUnlock?.theme.key == "toy_box")
+
+        // The earned look carries over to the game-over and start screens...
+        finishAndReturnToStart(session)
+        #expect(session.themeIndex == 1)
+        // ...and to the next launch.
+        #expect(GameSession(defaults: defaults, haptics: RecordingHaptics()).themeIndex == 1)
+    }
+
+    @MainActor @Test func theStartScreenOpensInTheNewestUnlockedLook() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
+        defaults.set(420, forKey: "sigil-catch-lifetime-perfects")
+        let session = GameSession(defaults: defaults, haptics: RecordingHaptics())
+        #expect(session.phase == .ready)
+        #expect(session.theme.key == "cozy_knit")
+        #expect(session.nextUnlock?.remaining == 180)
+        defaults.set(5_000, forKey: "sigil-catch-lifetime-perfects")
+        let maxed = GameSession(defaults: defaults, haptics: RecordingHaptics())
+        #expect(maxed.theme.key == "gem_vault")
+        #expect(maxed.nextUnlock == nil)
     }
 
     @MainActor @Test func aDrawnFrameRendersTheTexturedTiles() {
@@ -579,7 +633,7 @@ struct SIGIL_CatchTests {
         #expect(haptics.played.count == session.tilesCaught)
         #expect(haptics.played.contains(.perfect))
         #expect(haptics.played.contains(.levelUp))
-        #expect(haptics.played.filter { $0 == .themeChange }.count == session.themeChanges)
+        #expect(haptics.played.filter { $0 == .themeChange }.count == session.looksUnlockedThisRun)
 
         let size = CGSize(width: 390, height: 844)
         var now: TimeInterval = 100

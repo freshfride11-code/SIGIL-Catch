@@ -67,6 +67,12 @@ struct ContentView: View {
 
                         bestPill
 
+                        if game.phase == .ready {
+                            nextLookPill
+                                .padding(.top, 8)
+                                .transition(.scale(scale: 0.7).combined(with: .opacity))
+                        }
+
                         if game.phase == .running && game.bestScore > 0 {
                             bestScoreMarker
                         }
@@ -95,7 +101,7 @@ struct ContentView: View {
                     if game.phase == .gameOver, let reason = game.endReason {
                         gameOverPanel(reason: reason)
                             .allowsHitTesting(false)
-                            .position(x: fieldWidth / 2, y: geometry.size.height * 0.46)
+                            .position(x: fieldWidth / 2, y: geometry.size.height * 0.5)
                             .transition(.scale(scale: 0.4).combined(with: .opacity))
                     }
                 }
@@ -159,6 +165,66 @@ struct ContentView: View {
         .rotationEffect(.degrees(-3))
     }
 
+    /// Where the player stands on the road to the next look: earned with
+    /// Perfect catches over every run, so the looks unlock one by one.
+    private var nextLookPill: some View {
+        Group {
+            if let next = game.nextUnlock {
+                VStack(spacing: 5) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "lock.fill")
+                            .font(.system(size: 11, weight: .black))
+                            .foregroundStyle(Color(uiColor: next.theme.accent))
+                        Text(verbatim: "NEXT LOOK: \(next.theme.plainName)")
+                            .font(GameFonts.display(14))
+                            .tracking(1)
+                            .foregroundStyle(.white)
+                    }
+                    GeometryReader { geometry in
+                        ZStack(alignment: .leading) {
+                            Capsule().fill(.white.opacity(0.16))
+                            Capsule()
+                                .fill(LinearGradient(
+                                    colors: [ArcadePalette.lime, Color(uiColor: next.theme.accent)],
+                                    startPoint: .leading,
+                                    endPoint: .trailing
+                                ))
+                                .frame(width: max(6, geometry.size.width * GameThemes.progressToNextUnlock(perfects: game.lifetimePerfects)))
+                        }
+                    }
+                    .frame(width: 150, height: 6)
+                    Text(verbatim: next.remaining == 1 ? "1 MORE PERFECT!" : "\(next.remaining) PERFECTS TO GO")
+                        .font(GameFonts.display(12))
+                        .tracking(1)
+                        .foregroundStyle(ArcadePalette.yellow)
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Next look \(next.theme.plainName): \(next.remaining) more perfect catches")
+            } else {
+                HStack(spacing: 6) {
+                    Image(systemName: "star.fill")
+                        .font(.system(size: 11, weight: .black))
+                        .foregroundStyle(ArcadePalette.yellow)
+                    Text(verbatim: "ALL LOOKS UNLOCKED!")
+                        .font(GameFonts.display(14))
+                        .tracking(1)
+                        .foregroundStyle(.white)
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(ArcadePalette.ink.opacity(0.62), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .stroke(Color(uiColor: game.theme.accent).opacity(0.9), lineWidth: 2)
+        )
+        .compositingGroup()
+        .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+        .rotationEffect(.degrees(2))
+        .animation(.easeOut(duration: 0.25), value: game.lifetimePerfects)
+    }
+
     private var bestScoreMarker: some View {
         HStack(spacing: 4) {
             GeometryReader { geometry in
@@ -208,7 +274,7 @@ struct ContentView: View {
     // MARK: Game over
 
     private func gameOverPanel(reason: GameEndReason) -> some View {
-        VStack(spacing: 22) {
+        VStack(spacing: 16) {
             ArcadeLabel(
                 "\(reason.rawValue)!",
                 size: 66,
@@ -225,6 +291,20 @@ struct ContentView: View {
             .rotationEffect(.degrees(-6))
 
             scoreCard
+
+            if game.looksUnlockedThisRun > 0 {
+                ArcadeLabel(
+                    "New look: \(game.theme.plainName)!",
+                    size: 22,
+                    fill: AnyShapeStyle(Color(uiColor: game.theme.accent)),
+                    outline: 3,
+                    depth: 3,
+                    glow: Color(uiColor: game.theme.accent).opacity(0.5)
+                )
+                .rotationEffect(.degrees(-3))
+            }
+
+            nextLookPill
 
             ArcadeLabel(
                 "Tap to continue",

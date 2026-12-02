@@ -67,6 +67,8 @@ private struct FloatingLabel {
     let size: CGFloat
     /// Tilt in radians, for a hand-stuck sticker look.
     var tilt: CGFloat = 0
+    /// Points per second it floats up.
+    var rise: CGFloat = 52
 }
 
 private struct BallTrailPoint {
@@ -89,11 +91,13 @@ final class GameSession: ObservableObject {
     /// True once this run beats the best score it started with.
     @Published private(set) var isNewBest = false
     /// Index into `GameThemes.all`: the tile texture and background on screen.
-    /// Climbs with the score during a run and goes back to the first look on
-    /// the start screen.
+    /// Always the newest look the player has unlocked with lifetime Perfects;
+    /// it stays put between runs and only moves when a new look is earned.
     @Published private(set) var themeIndex = 0
-    /// Theme changes seen this run.
-    private(set) var themeChanges = 0
+    /// Perfect catches over every run, saved. Unlocks the looks.
+    @Published private(set) var lifetimePerfects: Int
+    /// Looks unlocked during this run (usually 0, sometimes 1).
+    @Published private(set) var looksUnlockedThisRun = 0
     /// The best score when this run started.
     private var bestAtRunStart = 0
     /// Tiles caught this run. Difficulty and the catch tune follow this, not the
@@ -109,6 +113,7 @@ final class GameSession: ObservableObject {
     private static let soundKey = "sigil-catch-sound-enabled"
     private static let hapticsKey = "sigil-catch-haptics-enabled"
     private static let musicKey = "sigil-catch-music-enabled"
+    private static let lifetimePerfectsKey = "sigil-catch-lifetime-perfects"
 
     private let audio = GameAudio()
     private var combo = ComboTracker()
@@ -150,6 +155,13 @@ final class GameSession: ObservableObject {
         soundEnabled = defaults.object(forKey: Self.soundKey) as? Bool ?? true
         hapticsEnabled = defaults.object(forKey: Self.hapticsKey) as? Bool ?? true
         musicEnabled = defaults.object(forKey: Self.musicKey) as? Bool ?? true
+        lifetimePerfects = max(0, defaults.integer(forKey: Self.lifetimePerfectsKey))
+        themeIndex = GameThemes.unlockedIndex(forPerfects: lifetimePerfects)
+    }
+
+    /// The next look still to earn and the Perfects it needs, for the HUD.
+    var nextUnlock: (theme: GameTheme, remaining: Int)? {
+        GameThemes.nextUnlock(afterPerfects: lifetimePerfects).map { (GameThemes.all[$0.index], $0.remaining) }
     }
 
     /// The speaker button mutes everything, music included.
@@ -213,11 +225,9 @@ final class GameSession: ObservableObject {
         speedUpCues = 0
         bestAtRunStart = bestScore
         isNewBest = false
-        themeIndex = 0
-        themeChanges = 0
+        looksUnlockedThisRun = 0
         themeFlashRemaining = 0
-        themeArt.preload(theme: 0)
-        themeArt.preload(theme: 1)
+        preloadThemeArt()
         lastElementSoundTime = nil
         lastPerfectChimeTime = nil
         lastCatchToneTime = nil
@@ -415,6 +425,8 @@ final class GameSession: ObservableObject {
         perfectStreak = combo.perfectStreak
         if quality == .perfect {
             perfectCatches += 1
+            lifetimePerfects += 1
+            defaults.set(lifetimePerfects, forKey: Self.lifetimePerfectsKey)
         }
         if score > bestScore {
             bestScore = score
@@ -437,7 +449,7 @@ final class GameSession: ObservableObject {
             }
         }
 
-        let themeChanged = advanceThemeIfNeeded()
+        let themeChanged = unlockNextLookIfEarned()
         let tileColors = GameThemes.all[tile.theme].tileColors
         let sparkColor = tileColors.indices.contains(tile.element.rawValue) ? tileColors[tile.element.rawValue] : tile.element.color
         let burst = quality == .perfect ? 30 : 18
@@ -519,33 +531,66 @@ final class GameSession: ObservableObject {
         }
     }
 
-    /// Moves to the next look once the score passes its threshold, with a
-    /// callout and a flash. Returns true when the theme changed.
-    private func advanceThemeIfNeeded() -> Bool {
-        let next = GameThemes.index(forScore: score)
-        guard next != themeIndex else { return false }
+    /// Switches to a newly earned look the moment the lifetime Perfects reach its
+    /// threshold: a big "NEW LOOK UNLOCKED!" callout with the look's name, a
+    /// flash and confetti in the new tile colours. Returns true when it unlocked.
+    private func unlockNextLookIfEarned() -> Bool {
+        let next = GameThemes.unlockedIndex(forPerfects: lifetimePerfects)
+        guard next > themeIndex else { return false }
         themeIndex = next
-        themeChanges += 1
-        themeFlashRemaining = 0.35
-        themeArt.preload(theme: next)
-        themeArt.preload(theme: GameThemes.index(forScore: score + GameThemes.rotateEvery))
-        if next + 1 < GameThemes.all.count {
-            themeArt.preload(theme: next + 1)
-        }
+        looksUnlockedThisRun += 1
+        themeFlashRemaining = 0.5
+        preloadThemeArt()
+
+        let theme = GameThemes.all[next]
         floatingLabels.append(FloatingLabel(
-            text: GameThemes.all[next].name,
+            text: "NEW LOOK UNLOCKED!",
             x: playSize.width / 2,
-            y: playSize.height * 0.36,
+            y: playSize.height * 0.30,
             age: 0,
-            lifetime: 1.5,
-            color: GameThemes.all[next].accent,
-            size: 36,
-            tilt: themeChanges.isMultiple(of: 2) ? 0.06 : -0.06
+            lifetime: 2.6,
+            color: UIColor(red: 1, green: 0.89, blue: 0.22, alpha: 1),
+            size: 30,
+            tilt: -0.06,
+            rise: 14
+        ))
+        floatingLabels.append(FloatingLabel(
+            text: theme.name,
+            x: playSize.width / 2,
+            y: playSize.height * 0.30 + 50,
+            age: 0,
+            lifetime: 2.6,
+            color: theme.accent,
+            size: 42,
+            tilt: 0.05,
+            rise: 14
         ))
         if floatingLabels.count > 6 {
             floatingLabels.removeFirst(floatingLabels.count - 6)
         }
+        // Confetti in the new look's tile colours, raining from the callout.
+        for index in 0..<70 {
+            let angle = CGFloat.random(in: (-.pi * 0.95)...(-.pi * 0.05), using: &random)
+            let velocity = CGFloat.random(in: 120...340, using: &random)
+            particles.append(CatchParticle(
+                x: playSize.width / 2 + CGFloat.random(in: -90...90, using: &random),
+                y: playSize.height * 0.30 + 25,
+                velocityX: cos(angle) * velocity,
+                velocityY: sin(angle) * velocity,
+                age: 0,
+                lifetime: CGFloat.random(in: 0.9...1.6, using: &random),
+                color: theme.tileColors[index % theme.tileColors.count]
+            ))
+        }
         return true
+    }
+
+    /// Decode the current look's tiles and the next one to unlock.
+    private func preloadThemeArt() {
+        themeArt.preload(theme: themeIndex)
+        if let next = GameThemes.nextUnlock(afterPerfects: lifetimePerfects) {
+            themeArt.preload(theme: next.index)
+        }
     }
 
     /// Leaves the game-over screen for the idle "Hold to start" screen: the old
@@ -566,7 +611,6 @@ final class GameSession: ObservableObject {
         deathShakeRemaining = 0
         perfectFlashRemaining = 0
         themeFlashRemaining = 0
-        themeIndex = 0
         if playSize.width > 0 {
             ballX = playSize.width / 2
             targetBallX = ballX
@@ -606,7 +650,7 @@ final class GameSession: ObservableObject {
 
         for index in floatingLabels.indices {
             floatingLabels[index].age += delta
-            floatingLabels[index].y -= 52 * delta
+            floatingLabels[index].y -= floatingLabels[index].rise * delta
         }
         floatingLabels.removeAll { $0.age >= $0.lifetime }
 
@@ -682,7 +726,10 @@ final class GameSession: ObservableObject {
             let progress = label.age / label.lifetime
             let pop = progress < 0.18 ? 0.7 + 0.3 * (progress / 0.18) * 1.15 : 1.0
             let alpha = progress < 0.6 ? 1 : max(0, 1 - (progress - 0.6) / 0.4)
-            let font = GameFonts.uiFont(size: label.size * pop)
+            // Long callouts shrink to fit the field.
+            let fullWidth = (label.text as NSString).size(withAttributes: [.font: GameFonts.uiFont(size: label.size), .kern: 1.5]).width
+            let fit = playSize.width > 0 ? min(1, (playSize.width - 36) / max(1, fullWidth)) : 1
+            let font = GameFonts.uiFont(size: label.size * pop * fit)
             let ink = UIColor(red: 0.09, green: 0.02, blue: 0.19, alpha: alpha)
             let outline: [NSAttributedString.Key: Any] = [
                 .font: font,

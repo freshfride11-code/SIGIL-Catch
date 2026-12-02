@@ -14,7 +14,7 @@ struct ContentView: View {
             let fieldSize = CGSize(width: fieldWidth, height: geometry.size.height)
 
             ZStack {
-                Color(red: 0.106, green: 0.078, blue: 0.188)
+                ThemeBackground(themeIndex: game.themeIndex)
                     .ignoresSafeArea()
 
                 ZStack(alignment: .top) {
@@ -324,9 +324,9 @@ struct ContentView: View {
         Button(action: game.toggleSound) {
             Image(systemName: game.soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white.opacity(game.soundEnabled ? 0.60 : 0.30))
+                .foregroundStyle(.white.opacity(game.soundEnabled ? 0.92 : 0.45))
                 .frame(width: 38, height: 38)
-                .background(.white.opacity(0.035), in: Circle())
+                .background(ArcadePalette.ink.opacity(0.38), in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(game.soundEnabled ? "Turn sound off" : "Turn sound on")
@@ -337,7 +337,7 @@ struct ContentView: View {
         return Button(action: game.toggleMusic) {
             Image(systemName: "music.note")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white.opacity(active ? 0.60 : 0.30))
+                .foregroundStyle(.white.opacity(active ? 0.92 : 0.45))
                 .overlay {
                     if !game.musicEnabled {
                         Capsule()
@@ -347,7 +347,7 @@ struct ContentView: View {
                     }
                 }
                 .frame(width: 38, height: 38)
-                .background(.white.opacity(0.035), in: Circle())
+                .background(ArcadePalette.ink.opacity(0.38), in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(game.musicEnabled ? "Turn music off" : "Turn music on")
@@ -357,12 +357,34 @@ struct ContentView: View {
         Button(action: game.toggleHaptics) {
             Image(systemName: game.hapticsEnabled ? "hand.tap" : "hand.raised.slash")
                 .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white.opacity(game.hapticsEnabled ? 0.60 : 0.30))
+                .foregroundStyle(.white.opacity(game.hapticsEnabled ? 0.92 : 0.45))
                 .frame(width: 38, height: 38)
-                .background(.white.opacity(0.035), in: Circle())
+                .background(ArcadePalette.ink.opacity(0.38), in: Circle())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(game.hapticsEnabled ? "Turn haptics off" : "Turn haptics on")
+    }
+}
+
+/// The current theme's backdrop, cross-fading when the look changes.
+private struct ThemeBackground: View {
+    let themeIndex: Int
+
+    var body: some View {
+        ZStack {
+            Color(red: 0.106, green: 0.078, blue: 0.188)
+            Color.clear
+                .overlay(
+                    Image(GameThemes.backgroundImageName(theme: themeIndex))
+                        .resizable()
+                        .scaledToFill()
+                )
+                .clipped()
+                .id(themeIndex)
+                .transition(.opacity)
+        }
+        .animation(.easeInOut(duration: 0.6), value: themeIndex)
+        .accessibilityHidden(true)
     }
 }
 

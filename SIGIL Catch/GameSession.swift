@@ -40,6 +40,9 @@ private struct FallingTile {
     let id: UInt64
     let lane: Int
     let element: SigilElement
+    /// The look this tile was dropped in; a theme change rolls down the screen
+    /// as new tiles arrive instead of repainting tiles mid-fall.
+    let theme: Int
     var top: CGFloat
 }
 
@@ -50,7 +53,7 @@ private struct CatchParticle {
     var velocityY: CGFloat
     var age: CGFloat
     let lifetime: CGFloat
-    let element: SigilElement
+    let color: UIColor
 }
 
 /// "PERFECT" / "x2" text that pops up where a tile was caught.
@@ -85,6 +88,12 @@ final class GameSession: ObservableObject {
     @Published private(set) var perfectStreak = 0
     /// True once this run beats the best score it started with.
     @Published private(set) var isNewBest = false
+    /// Index into `GameThemes.all`: the tile texture and background on screen.
+    /// Climbs with the score during a run and goes back to the first look on
+    /// the start screen.
+    @Published private(set) var themeIndex = 0
+    /// Theme changes seen this run.
+    private(set) var themeChanges = 0
     /// The best score when this run started.
     private var bestAtRunStart = 0
     /// Tiles caught this run. Difficulty and the catch tune follow this, not the
@@ -109,7 +118,9 @@ final class GameSession: ObservableObject {
     private var lastElementSoundTime: TimeInterval?
     private var lastPerfectChimeTime: TimeInterval?
     private var lastCatchToneTime: TimeInterval?
-    private let hapticFeedback = HapticFeedback()
+    private let haptics: HapticPlaying
+    private let themeArt = ThemeArt()
+    private var themeFlashRemaining: CGFloat = 0
     private var tiles: [FallingTile] = []
     private var particles: [CatchParticle] = []
     private var random = SeedableRandomNumberGenerator(seed: 1)
@@ -128,8 +139,9 @@ final class GameSession: ObservableObject {
 
     private let defaults: UserDefaults
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, haptics: HapticPlaying? = nil) {
         self.defaults = defaults
+        self.haptics = haptics ?? GameHaptics()
         if defaults.object(forKey: Self.bestKey) == nil {
             let migrated = GameRules.migratedBestScore(legacyBest: defaults.integer(forKey: Self.legacyBestKey))
             defaults.set(migrated, forKey: Self.bestKey)
@@ -174,9 +186,12 @@ final class GameSession: ObservableObject {
         hapticsEnabled.toggle()
         defaults.set(hapticsEnabled, forKey: Self.hapticsKey)
         if hapticsEnabled {
-            hapticFeedback.prepare()
+            haptics.prepare()
+            haptics.play(.switchedOn)
         }
     }
+
+    var theme: GameTheme { GameThemes.all[themeIndex] }
 
     /// A touch on the play field.
     /// - On the start screen it starts a run.
@@ -198,6 +213,11 @@ final class GameSession: ObservableObject {
         speedUpCues = 0
         bestAtRunStart = bestScore
         isNewBest = false
+        themeIndex = 0
+        themeChanges = 0
+        themeFlashRemaining = 0
+        themeArt.preload(theme: 0)
+        themeArt.preload(theme: 1)
         lastElementSoundTime = nil
         lastPerfectChimeTime = nil
         lastCatchToneTime = nil
@@ -223,7 +243,9 @@ final class GameSession: ObservableObject {
         spawnTile(top: -height, in: size)
         distanceToNextSpawn = height * GameRules.spawnGapMultiplier(forTilesCaught: 0)
         lastFrameTime = now
-        hapticFeedback.prepare()
+        if hapticsEnabled {
+            haptics.prepare()
+        }
         phase = .running
         if musicAllowed {
             audio.startMusic(mix: currentMusicMix)
@@ -333,7 +355,7 @@ final class GameSession: ObservableObject {
             context.beginPath()
             context.move(to: CGPoint(x: x, y: 0))
             context.addLine(to: CGPoint(x: x, y: size.height))
-            context.setStrokeColor(UIColor(red: 0.35, green: 0.19, blue: 0.52, alpha: 0.25).cgColor)
+            context.setStrokeColor(theme.laneLine.cgColor)
             context.strokePath()
         }
 
@@ -349,6 +371,12 @@ final class GameSession: ObservableObject {
         drawBall(x: phase == .ready ? size.width / 2 : ballX, y: ballY, radius: radius, in: context)
         drawFloatingLabels(in: context)
 
+        if themeFlashRemaining > 0 {
+            let alpha = 0.35 * (themeFlashRemaining / 0.35)
+            context.setFillColor(UIColor.white.withAlphaComponent(alpha).cgColor)
+            context.fill(CGRect(origin: .zero, size: size))
+        }
+
         if deathFlashRemaining > 0 {
             let alpha = 0.20 * (deathFlashRemaining / 0.30)
             context.setFillColor(UIColor(red: 0.92, green: 0.06, blue: 0.15, alpha: alpha).cgColor)
@@ -362,7 +390,7 @@ final class GameSession: ObservableObject {
     private func spawnTile(top: CGFloat, in size: CGSize) -> CGFloat {
         let firstLane = GameRules.nextLane(previousLane: previousLane, using: &random)
         let firstElement = SigilElement.allCases.randomElement(using: &random) ?? .fire
-        tiles.append(FallingTile(id: nextTileID, lane: firstLane, element: firstElement, top: top))
+        tiles.append(FallingTile(id: nextTileID, lane: firstLane, element: firstElement, theme: themeIndex, top: top))
         nextTileID &+= 1
         previousLane = firstLane
 
@@ -372,7 +400,7 @@ final class GameSession: ObservableObject {
         let pairOffset = tileHeight * 0.85
         let secondLane = GameRules.differentLane(from: firstLane, using: &random)
         let secondElement = SigilElement.allCases.randomElement(using: &random) ?? .fire
-        tiles.append(FallingTile(id: nextTileID, lane: secondLane, element: secondElement, top: top - pairOffset))
+        tiles.append(FallingTile(id: nextTileID, lane: secondLane, element: secondElement, theme: themeIndex, top: top - pairOffset))
         nextTileID &+= 1
         previousLane = secondLane
         return pairOffset
@@ -409,6 +437,9 @@ final class GameSession: ObservableObject {
             }
         }
 
+        let themeChanged = advanceThemeIfNeeded()
+        let tileColors = GameThemes.all[tile.theme].tileColors
+        let sparkColor = tileColors.indices.contains(tile.element.rawValue) ? tileColors[tile.element.rawValue] : tile.element.color
         let burst = quality == .perfect ? 30 : 18
         for _ in 0..<burst {
             let angle = CGFloat.random(in: 0...(2 * .pi), using: &random)
@@ -420,7 +451,7 @@ final class GameSession: ObservableObject {
                 velocityY: sin(angle) * velocity,
                 age: 0,
                 lifetime: CGFloat.random(in: 0.28...0.60, using: &random),
-                element: tile.element
+                color: sparkColor
             ))
         }
 
@@ -471,7 +502,7 @@ final class GameSession: ObservableObject {
                 audio.playTone(frequency: GameRules.catchFrequency(forCatch: perfectCatches, transposedBy: audio.catchToneSemitones), volume: 0.55)
                 lastCatchToneTime = now
             }
-            if award.multiplierIncreased || speedingUp {
+            if award.multiplierIncreased || speedingUp || themeChanged {
                 audio.play(.comboUp, volume: 0.5)
             } else if quality == .perfect,
                       GameRules.shouldPlay(now: now, lastPlayed: lastPerfectChimeTime, minimumGap: GameRules.minimumPerfectChimeGap) {
@@ -480,12 +511,41 @@ final class GameSession: ObservableObject {
             }
         }
         if hapticsEnabled {
-            if quality == .perfect {
-                hapticFeedback.impactPerfect()
-            } else {
-                hapticFeedback.impactCatch()
-            }
+            haptics.play(GameRules.catchHaptic(
+                quality: quality,
+                levelUp: award.multiplierIncreased || speedingUp,
+                themeChanged: themeChanged
+            ))
         }
+    }
+
+    /// Moves to the next look once the score passes its threshold, with a
+    /// callout and a flash. Returns true when the theme changed.
+    private func advanceThemeIfNeeded() -> Bool {
+        let next = GameThemes.index(forScore: score)
+        guard next != themeIndex else { return false }
+        themeIndex = next
+        themeChanges += 1
+        themeFlashRemaining = 0.35
+        themeArt.preload(theme: next)
+        themeArt.preload(theme: GameThemes.index(forScore: score + GameThemes.rotateEvery))
+        if next + 1 < GameThemes.all.count {
+            themeArt.preload(theme: next + 1)
+        }
+        floatingLabels.append(FloatingLabel(
+            text: GameThemes.all[next].name,
+            x: playSize.width / 2,
+            y: playSize.height * 0.36,
+            age: 0,
+            lifetime: 1.5,
+            color: GameThemes.all[next].accent,
+            size: 36,
+            tilt: themeChanges.isMultiple(of: 2) ? 0.06 : -0.06
+        ))
+        if floatingLabels.count > 6 {
+            floatingLabels.removeFirst(floatingLabels.count - 6)
+        }
+        return true
     }
 
     /// Leaves the game-over screen for the idle "Hold to start" screen: the old
@@ -505,6 +565,8 @@ final class GameSession: ObservableObject {
         deathFlashRemaining = 0
         deathShakeRemaining = 0
         perfectFlashRemaining = 0
+        themeFlashRemaining = 0
+        themeIndex = 0
         if playSize.width > 0 {
             ballX = playSize.width / 2
             targetBallX = ballX
@@ -530,7 +592,7 @@ final class GameSession: ObservableObject {
             audio.play(.gameOver, volume: 0.9)
         }
         if hapticsEnabled {
-            hapticFeedback.impactGameOver()
+            haptics.play(.gameOver)
         }
     }
 
@@ -538,6 +600,7 @@ final class GameSession: ObservableObject {
         deathFlashRemaining = max(0, deathFlashRemaining - delta)
         deathShakeRemaining = max(0, deathShakeRemaining - delta)
         perfectFlashRemaining = max(0, perfectFlashRemaining - delta)
+        themeFlashRemaining = max(0, themeFlashRemaining - delta)
         let glowTarget: CGFloat = phase == .running ? min(1, CGFloat(multiplier - 1) / 2) : 0
         comboGlow += (glowTarget - comboGlow) * min(1, delta * 6)
 
@@ -670,6 +733,15 @@ final class GameSession: ObservableObject {
             width: max(1, laneWidth - 8),
             height: tileHeight
         )
+        if let image = themeArt.tile(theme: tile.theme, element: tile.element.rawValue) {
+            let padding = GameThemes.tileArtPadding
+            let artRect = rect.insetBy(dx: -rect.width * padding.width, dy: -rect.height * padding.height)
+            UIGraphicsPushContext(context)
+            image.draw(in: artRect)
+            UIGraphicsPopContext()
+            return
+        }
+
         let radius = min(16, rect.width * 0.20)
         let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
         let element = tile.element
@@ -740,8 +812,8 @@ final class GameSession: ObservableObject {
             let radius = max(0.8, 3.1 * (1 - progress))
             let rect = CGRect(x: particle.x - radius, y: particle.y - radius, width: radius * 2, height: radius * 2)
             let alpha = max(0, 1 - progress)
-            context.setShadow(offset: .zero, blur: 8, color: particle.element.color.withAlphaComponent(alpha).cgColor)
-            context.setFillColor(particle.element.color.withAlphaComponent(alpha).cgColor)
+            context.setShadow(offset: .zero, blur: 8, color: particle.color.withAlphaComponent(alpha).cgColor)
+            context.setFillColor(particle.color.withAlphaComponent(alpha).cgColor)
             context.fillEllipse(in: rect)
         }
         context.setShadow(offset: .zero, blur: 0, color: nil)
@@ -752,36 +824,4 @@ enum GamePhase: Equatable {
     case ready
     case running
     case gameOver
-}
-
-@MainActor
-private final class HapticFeedback {
-    private let catchImpact = UIImpactFeedbackGenerator(style: .light)
-    private let perfectImpact = UIImpactFeedbackGenerator(style: .rigid)
-    private let endImpact = UIImpactFeedbackGenerator(style: .heavy)
-
-    init() {
-        prepare()
-    }
-
-    func prepare() {
-        catchImpact.prepare()
-        perfectImpact.prepare()
-        endImpact.prepare()
-    }
-
-    func impactCatch() {
-        catchImpact.impactOccurred(intensity: 0.75)
-        catchImpact.prepare()
-    }
-
-    func impactPerfect() {
-        perfectImpact.impactOccurred(intensity: 0.9)
-        perfectImpact.prepare()
-    }
-
-    func impactGameOver() {
-        endImpact.impactOccurred(intensity: 1)
-        endImpact.prepare()
-    }
 }

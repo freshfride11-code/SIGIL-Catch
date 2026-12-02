@@ -1,7 +1,17 @@
 import CoreGraphics
 import Foundation
 import Testing
+import UIKit
 @testable import SIGIL_Catch
+
+/// Stands in for the haptic engine and records every buzz the game asks for.
+@MainActor
+final class RecordingHaptics: HapticPlaying {
+    private(set) var played: [HapticEvent] = []
+    private(set) var prepareCount = 0
+    func prepare() { prepareCount += 1 }
+    func play(_ event: HapticEvent) { played.append(event) }
+}
 
 struct SIGIL_CatchTests {
     @Test func catchesTileInTheSameLane() {
@@ -367,8 +377,13 @@ struct SIGIL_CatchTests {
     // MARK: Whole runs
 
     /// Plays a run by steering the orb to the lowest tile, offset from its centre by `offset`.
-    @MainActor private func autopilotRun(offset: CGFloat, tiles: Int, defaults: UserDefaults = .standard) -> (session: GameSession, maxMultiplier: Int) {
-        let session = GameSession(defaults: defaults)
+    @MainActor private func autopilotRun(
+        offset: CGFloat,
+        tiles: Int,
+        defaults: UserDefaults = .standard,
+        haptics: HapticPlaying? = nil
+    ) -> (session: GameSession, maxMultiplier: Int) {
+        let session = GameSession(defaults: defaults, haptics: haptics)
         let size = CGSize(width: 390, height: 844)
         session.beginTouch(x: 390 / 8, size: size, now: 0, seed: 11)
         var now: TimeInterval = 0
@@ -463,5 +478,144 @@ struct SIGIL_CatchTests {
     @Test func theCartoonGameFontIsBundledAndLoads() {
         #expect(GameFonts.register())
         #expect(GameFonts.uiFont(size: 20).fontName == GameFonts.displayName)
+    }
+
+    // MARK: Themes
+
+    @Test func themesUnlockInOrderAtTheListedScores() {
+        let unlocks = GameThemes.all.map(\.unlockScore)
+        #expect(unlocks.first == 0)
+        #expect(unlocks == unlocks.sorted())
+        #expect(Set(unlocks).count == unlocks.count)
+        #expect(GameThemes.all.count == 8)
+        #expect(GameThemes.index(forScore: 0) == 0)
+        #expect(GameThemes.index(forScore: 599) == 0)
+        #expect(GameThemes.index(forScore: 600) == 1)
+        #expect(GameThemes.index(forScore: 1_499) == 1)
+        #expect(GameThemes.index(forScore: 1_500) == 2)
+        #expect(GameThemes.index(forScore: 10_499) == 6)
+        #expect(GameThemes.index(forScore: 10_500) == 7)
+    }
+
+    @Test func pastTheLastThemeTheLooksKeepRotatingWithoutTheOpeningOne() {
+        let last = GameThemes.all.count - 1
+        let lastUnlock = GameThemes.all[last].unlockScore
+        #expect(GameThemes.index(forScore: lastUnlock + GameThemes.rotateEvery - 1) == last)
+        #expect(GameThemes.index(forScore: lastUnlock + GameThemes.rotateEvery) == 1)
+        #expect(GameThemes.index(forScore: lastUnlock + 2 * GameThemes.rotateEvery) == 2)
+        for step in 0..<40 {
+            let index = GameThemes.index(forScore: lastUnlock + step * GameThemes.rotateEvery)
+            #expect((1...last).contains(index))
+        }
+    }
+
+    @Test func everyThemeHasItsBackgroundAndFourTileTexturesBundled() {
+        #expect(Set(GameThemes.all.map(\.key)).count == GameThemes.all.count)
+        for index in GameThemes.all.indices {
+            #expect(GameThemes.all[index].tileColors.count == 4)
+            let background = UIImage(named: GameThemes.backgroundImageName(theme: index))
+            #expect(background != nil, "missing \(GameThemes.backgroundImageName(theme: index))")
+            for element in 0..<4 {
+                let name = GameThemes.tileImageName(theme: index, element: element)
+                let tile = UIImage(named: name)
+                #expect(tile != nil, "missing \(name)")
+                if let tile {
+                    // 270 x 360 art plus 36 px of shadow padding on each side.
+                    #expect(tile.size.width * tile.scale == 342)
+                    #expect(tile.size.height * tile.scale == 432)
+                }
+            }
+        }
+    }
+
+    @MainActor @Test func aGoodRunMovesThroughThemesAndTheStartScreenGoesBackToTheFirst() {
+        let (session, _) = autopilotRun(offset: 0, tiles: 30)
+        #expect(session.score >= GameThemes.all[2].unlockScore)
+        #expect(session.themeIndex == GameThemes.index(forScore: session.score))
+        #expect(session.themeIndex >= 2)
+        #expect(session.themeChanges == session.themeIndex)
+
+        let size = CGSize(width: 390, height: 844)
+        var now: TimeInterval = 100
+        while session.phase == .running && now < 160 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+        #expect(session.phase == .gameOver)
+        // The death screen keeps the look the run reached...
+        #expect(session.themeIndex >= 2)
+        session.beginTouch(x: 100, size: size, now: now + 1)
+        // ...and the start screen goes back to the opening look.
+        #expect(session.phase == .ready)
+        #expect(session.themeIndex == 0)
+    }
+
+    @MainActor @Test func aDrawnFrameRendersTheTexturedTiles() {
+        let session = GameSession(haptics: RecordingHaptics())
+        let size = CGSize(width: 390, height: 844)
+        session.beginTouch(x: 195, size: size, now: 0, seed: 3)
+        session.update(at: 0.5, size: size)
+        let image = UIGraphicsImageRenderer(size: size).image { context in
+            session.draw(in: context.cgContext, size: size, now: 0.5)
+        }
+        #expect(image.size == size)
+    }
+
+    // MARK: Haptics
+
+    @Test func eachCatchBuzzesOnceWithTheBiggestMomentWinning() {
+        #expect(GameRules.catchHaptic(quality: .good, levelUp: false, themeChanged: false) == .tileCatch)
+        #expect(GameRules.catchHaptic(quality: .perfect, levelUp: false, themeChanged: false) == .perfect)
+        #expect(GameRules.catchHaptic(quality: .perfect, levelUp: true, themeChanged: false) == .levelUp)
+        #expect(GameRules.catchHaptic(quality: .good, levelUp: true, themeChanged: true) == .themeChange)
+    }
+
+    @MainActor @Test func everyTileTheOrbHitsFiresAHapticAndAMissFiresTheGameOverBuzz() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
+        let haptics = RecordingHaptics()
+        let (session, _) = autopilotRun(offset: 0, tiles: 30, defaults: defaults, haptics: haptics)
+        #expect(session.hapticsEnabled)
+        #expect(haptics.prepareCount >= 1)
+        #expect(haptics.played.count == session.tilesCaught)
+        #expect(haptics.played.contains(.perfect))
+        #expect(haptics.played.contains(.levelUp))
+        #expect(haptics.played.filter { $0 == .themeChange }.count == session.themeChanges)
+
+        let size = CGSize(width: 390, height: 844)
+        var now: TimeInterval = 100
+        while session.phase == .running && now < 160 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+        #expect(haptics.played.last == .gameOver)
+
+        let before = haptics.played.count
+        let (offCentre, _) = autopilotRun(offset: 30, tiles: 10, defaults: defaults, haptics: haptics)
+        #expect(offCentre.tilesCaught >= 10)
+        #expect(haptics.played.count - before == offCentre.tilesCaught)
+        #expect(haptics.played.suffix(offCentre.tilesCaught).filter { $0 == .tileCatch }.count >= 7)
+    }
+
+    @MainActor @Test func theHapticsButtonSilencesBuzzesAndTurningItBackOnGivesASampleBuzz() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
+        let haptics = RecordingHaptics()
+        let session = GameSession(defaults: defaults, haptics: haptics)
+        session.toggleHaptics()
+        #expect(!session.hapticsEnabled)
+        #expect(!GameSession(defaults: defaults, haptics: RecordingHaptics()).hapticsEnabled)
+
+        let (run, _) = autopilotRun(offset: 0, tiles: 8, defaults: defaults, haptics: haptics)
+        #expect(run.tilesCaught >= 8)
+        #expect(haptics.played.isEmpty)
+
+        session.toggleHaptics()
+        #expect(session.hapticsEnabled)
+        #expect(haptics.played == [.switchedOn])
+    }
+
+    @Test func everyHapticEventHasAValidCoreHapticsPattern() throws {
+        for event in HapticEvent.allCases {
+            _ = try GameHaptics.pattern(for: event)
+        }
     }
 }

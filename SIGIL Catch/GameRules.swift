@@ -384,6 +384,18 @@ struct ComboTracker: Equatable {
     }
 }
 
+// MARK: Haptics
+
+extension GameRules {
+    /// One buzz per catch, the most exciting thing that happened winning:
+    /// a new look beats a level-up, which beats a Perfect, which beats a plain hit.
+    static func catchHaptic(quality: CatchQuality, levelUp: Bool, themeChanged: Bool) -> HapticEvent {
+        if themeChanged { return .themeChange }
+        if levelUp { return .levelUp }
+        return quality == .perfect ? .perfect : .tileCatch
+    }
+}
+
 // MARK: Layout
 
 extension GameRules {

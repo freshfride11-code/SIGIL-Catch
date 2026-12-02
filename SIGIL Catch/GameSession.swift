@@ -84,6 +84,7 @@ final class GameSession: ObservableObject {
     @Published private(set) var soundEnabled: Bool
     @Published private(set) var hapticsEnabled: Bool
     @Published private(set) var musicEnabled: Bool
+    @Published private(set) var screenShakeEnabled: Bool
     @Published private(set) var multiplier = 1
     @Published private(set) var perfectStreak = 0
     /// True once this run beats the best score it started with.
@@ -108,6 +109,7 @@ final class GameSession: ObservableObject {
     private static let soundKey = "sigil-catch-sound-enabled"
     private static let hapticsKey = "sigil-catch-haptics-enabled"
     private static let musicKey = "sigil-catch-music-enabled"
+    private static let screenShakeKey = "sigil-catch-screen-shake-enabled"
 
     private let audio = GameAudio()
     private var combo = ComboTracker()
@@ -149,9 +151,10 @@ final class GameSession: ObservableObject {
         soundEnabled = defaults.object(forKey: Self.soundKey) as? Bool ?? true
         hapticsEnabled = defaults.object(forKey: Self.hapticsKey) as? Bool ?? true
         musicEnabled = defaults.object(forKey: Self.musicKey) as? Bool ?? true
+        screenShakeEnabled = defaults.object(forKey: Self.screenShakeKey) as? Bool ?? true
     }
 
-    /// The speaker button mutes everything, music included.
+    /// Sound effects are the master audio switch; turning them off also mutes music.
     func toggleSound() {
         soundEnabled.toggle()
         defaults.set(soundEnabled, forKey: Self.soundKey)
@@ -188,6 +191,24 @@ final class GameSession: ObservableObject {
             haptics.prepare()
             haptics.play(.switchedOn)
         }
+    }
+
+    func toggleScreenShake() {
+        screenShakeEnabled.toggle()
+        defaults.set(screenShakeEnabled, forKey: Self.screenShakeKey)
+    }
+
+    /// Restores player-facing options without changing the saved best score.
+    func restoreDefaultSettings() {
+        soundEnabled = true
+        musicEnabled = true
+        hapticsEnabled = true
+        screenShakeEnabled = true
+        defaults.set(soundEnabled, forKey: Self.soundKey)
+        defaults.set(musicEnabled, forKey: Self.musicKey)
+        defaults.set(hapticsEnabled, forKey: Self.hapticsKey)
+        defaults.set(screenShakeEnabled, forKey: Self.screenShakeKey)
+        syncMusicPlayback()
     }
 
     var theme: GameTheme { GameThemes.all[themeIndex] }
@@ -344,7 +365,7 @@ final class GameSession: ObservableObject {
 
         context.saveGState()
         drawComboGlow(size: size, now: now, in: context)
-        if deathShakeRemaining > 0 {
+        if screenShakeEnabled && deathShakeRemaining > 0 {
             let strength = deathShakeRemaining / 0.34
             context.translateBy(x: sin(now * 95) * 7 * strength, y: 0)
         }

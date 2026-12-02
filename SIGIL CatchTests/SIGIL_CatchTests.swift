@@ -461,6 +461,31 @@ struct SIGIL_CatchTests {
         #expect(session.musicEnabled == before)
     }
 
+    @MainActor @Test func screenShakePreferenceIsRememberedAndSettingsCanBeRestored() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-settings-\(UUID().uuidString)")!
+        let session = GameSession(defaults: defaults, haptics: RecordingHaptics())
+        #expect(session.screenShakeEnabled)
+
+        session.toggleScreenShake()
+        #expect(!session.screenShakeEnabled)
+        #expect(!GameSession(defaults: defaults, haptics: RecordingHaptics()).screenShakeEnabled)
+
+        session.toggleSound()
+        session.toggleMusic()
+        session.toggleHaptics()
+        session.restoreDefaultSettings()
+
+        #expect(session.soundEnabled)
+        #expect(session.musicEnabled)
+        #expect(session.hapticsEnabled)
+        #expect(session.screenShakeEnabled)
+        let restored = GameSession(defaults: defaults, haptics: RecordingHaptics())
+        #expect(restored.soundEnabled)
+        #expect(restored.musicEnabled)
+        #expect(restored.hapticsEnabled)
+        #expect(restored.screenShakeEnabled)
+    }
+
     // MARK: Look and layout
 
     @Test func holdToStartSitsClearlyBelowTheOrbOnEveryPhone() {

@@ -4,6 +4,7 @@ struct ContentView: View {
     @StateObject private var game = GameSession()
     @State private var promptBounce = false
     @State private var retryPulse = false
+    @State private var isSettingsPresented = false
 
     /// Rough height of the "Hold to start" line, used to keep it clear of the orb.
     private static let startPromptHeight: CGFloat = 50
@@ -30,10 +31,8 @@ struct ContentView: View {
 
                     VStack(spacing: 0) {
                         HStack {
-                            soundButton
-                            musicButton
                             Spacer()
-                            hapticsButton
+                            settingsButton
                         }
                         .padding(.horizontal, 18)
                         .padding(.top, 8)
@@ -56,8 +55,8 @@ struct ContentView: View {
                             glow: ArcadePalette.orange.opacity(0.45),
                             tracking: 2
                         )
-                        // Stay clear of the sound, music and haptics buttons; big scores shrink to fit.
-                        .frame(maxWidth: max(140, fieldWidth - 224))
+                        // Leave clear space for the settings button; big scores shrink to fit.
+                        .frame(maxWidth: max(140, fieldWidth - 88))
                         // Digits roll up as the score climbs in 60s.
                         .contentTransition(.numericText(value: Double(game.score)))
                         .animation(.snappy(duration: 0.22), value: game.score)
@@ -105,6 +104,14 @@ struct ContentView: View {
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(false)
+        .sheet(isPresented: $isSettingsPresented) {
+            NavigationStack {
+                GameSettingsView(game: game)
+            }
+            .presentationDetents([.large])
+            .presentationDragIndicator(.hidden)
+            .presentationCornerRadius(30)
+        }
     }
 
     // MARK: Start
@@ -318,51 +325,32 @@ struct ContentView: View {
         .rotationEffect(.degrees(14))
     }
 
-    // MARK: Toggles
+    // MARK: Settings
 
-    private var soundButton: some View {
-        Button(action: game.toggleSound) {
-            Image(systemName: game.soundEnabled ? "speaker.wave.2.fill" : "speaker.slash.fill")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white.opacity(game.soundEnabled ? 0.92 : 0.45))
-                .frame(width: 38, height: 38)
-                .background(ArcadePalette.ink.opacity(0.38), in: Circle())
+    private var settingsButton: some View {
+        Button {
+            isSettingsPresented = true
+        } label: {
+            Image(systemName: "gearshape.fill")
+                .font(.system(size: 18, weight: .black))
+                .foregroundStyle(ArcadePalette.ink)
+                .frame(width: 44, height: 44)
+                .background(
+                    LinearGradient(
+                        colors: [ArcadePalette.yellow, ArcadePalette.orange],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    in: Circle()
+                )
+                .overlay(Circle().stroke(ArcadePalette.ink, lineWidth: 2.5))
+                .compositingGroup()
+                .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 4)
+                .shadow(color: ArcadePalette.orange.opacity(0.35), radius: 10)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(game.soundEnabled ? "Turn sound off" : "Turn sound on")
-    }
-
-    private var musicButton: some View {
-        let active = game.musicEnabled && game.soundEnabled
-        return Button(action: game.toggleMusic) {
-            Image(systemName: "music.note")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white.opacity(active ? 0.92 : 0.45))
-                .overlay {
-                    if !game.musicEnabled {
-                        Capsule()
-                            .fill(.white.opacity(0.45))
-                            .frame(width: 1.8, height: 22)
-                            .rotationEffect(.degrees(-45))
-                    }
-                }
-                .frame(width: 38, height: 38)
-                .background(ArcadePalette.ink.opacity(0.38), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(game.musicEnabled ? "Turn music off" : "Turn music on")
-    }
-
-    private var hapticsButton: some View {
-        Button(action: game.toggleHaptics) {
-            Image(systemName: game.hapticsEnabled ? "hand.tap" : "hand.raised.slash")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white.opacity(game.hapticsEnabled ? 0.92 : 0.45))
-                .frame(width: 38, height: 38)
-                .background(ArcadePalette.ink.opacity(0.38), in: Circle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(game.hapticsEnabled ? "Turn haptics off" : "Turn haptics on")
+        .accessibilityLabel("Settings")
+        .accessibilityHint("Opens sound, music, haptics, and gameplay settings")
     }
 }
 

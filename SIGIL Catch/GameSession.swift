@@ -178,8 +178,17 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// A touch on the play field.
+    /// - On the start screen it starts a run.
+    /// - While running it takes back control of the orb (no restart).
+    /// - On the game-over screen it only returns to the start screen, once the
+    ///   short restart delay has passed; the next hold there starts the run.
     func beginTouch(x: CGFloat, size: CGSize, now: TimeInterval, seed: UInt64? = nil) {
         guard phase != .running, GameRules.canRestart(now: now, deathTime: lastDeathTime) else { return }
+        if phase == .gameOver {
+            returnToStart(now: now)
+            return
+        }
         guard size.width > 0, size.height > 0 else { return }
 
         playSize = size
@@ -477,6 +486,31 @@ final class GameSession: ObservableObject {
                 hapticFeedback.impactCatch()
             }
         }
+    }
+
+    /// Leaves the game-over screen for the idle "Hold to start" screen: the old
+    /// run's tiles, effects and score are cleared and the orb goes back to centre.
+    /// The saved best score is kept.
+    private func returnToStart(now: TimeInterval) {
+        score = 0
+        endReason = nil
+        isNewBest = false
+        multiplier = 1
+        perfectStreak = 0
+        combo.reset()
+        tiles.removeAll(keepingCapacity: true)
+        particles.removeAll(keepingCapacity: true)
+        ballTrail.removeAll(keepingCapacity: true)
+        floatingLabels.removeAll(keepingCapacity: true)
+        deathFlashRemaining = 0
+        deathShakeRemaining = 0
+        perfectFlashRemaining = 0
+        if playSize.width > 0 {
+            ballX = playSize.width / 2
+            targetBallX = ballX
+        }
+        lastFrameTime = now
+        phase = .ready
     }
 
     private func finish(with cause: GameEndCause, at now: TimeInterval) {

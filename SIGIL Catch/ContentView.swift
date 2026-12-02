@@ -122,10 +122,13 @@ struct ContentView: View {
         .rotationEffect(.degrees(promptBounce ? 3 : -3))
         .scaleEffect(promptBounce ? 1.06 : 0.96)
         .onAppear {
+            promptBounce = false
             withAnimation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true)) {
                 promptBounce = true
             }
         }
+        // Coming back from the game-over screen re-runs onAppear; reset so it bobs again.
+        .onDisappear { promptBounce = false }
         .accessibilityLabel("Hold to start")
     }
 
@@ -224,7 +227,7 @@ struct ContentView: View {
             scoreCard
 
             ArcadeLabel(
-                "Hold to try again",
+                "Tap to continue",
                 size: 22,
                 fill: AnyShapeStyle(ArcadePalette.lime),
                 outline: 3,
@@ -238,11 +241,12 @@ struct ContentView: View {
                     retryPulse = true
                 }
             }
+            .onDisappear { retryPulse = false }
             .padding(.top, 4)
         }
         .multilineTextAlignment(.center)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(reason.rawValue). Score \(game.score), best \(game.bestScore). Hold to try again")
+        .accessibilityLabel("\(reason.rawValue). Score \(game.score), best \(game.bestScore). Tap to continue")
     }
 
     private var scoreCard: some View {

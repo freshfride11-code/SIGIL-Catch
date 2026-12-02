@@ -58,6 +58,74 @@ struct SIGIL_CatchTests {
         #expect(session.endReason == .missed)
     }
 
+    /// Plays a run with the finger lifted at once, so the first tile out of the
+    /// orb's lane is missed. Returns the session on the game-over screen and the death time.
+    @MainActor private func runUntilDeath(size: CGSize) -> (session: GameSession, deathTime: TimeInterval) {
+        let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
+        let session = GameSession(defaults: defaults)
+        session.beginTouch(x: 100, size: size, now: 0, seed: 7)
+        session.endTouch(now: 0)
+        var now: TimeInterval = 0
+        while session.phase == .running && now < 30 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+        return (session, now)
+    }
+
+    @MainActor @Test func tappingAfterDyingGoesBackToTheStartScreenWithoutStartingARun() {
+        let size = CGSize(width: 390, height: 844)
+        let (session, deathTime) = runUntilDeath(size: size)
+        #expect(session.phase == .gameOver)
+        let deadRunSeed = session.currentRunSeed
+
+        let tapTime = deathTime + GameRules.restartDelay + 0.05
+        session.beginTouch(x: 300, size: size, now: tapTime, seed: 99)
+
+        #expect(session.phase == .ready)
+        #expect(session.endReason == nil)
+        #expect(session.score == 0)
+        #expect(session.currentRunSeed == deadRunSeed)
+        #expect(session.lowestTileCenterX(size: size) == nil)
+        #expect(abs(session.ballX - size.width / 2) < 0.001)
+
+        // Holding the same finger, or just waiting, does not start a run.
+        session.moveTouch(x: 300, size: size)
+        var now = tapTime
+        for _ in 0..<120 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+        #expect(session.phase == .ready)
+        #expect(session.lowestTileCenterX(size: size) == nil)
+    }
+
+    @MainActor @Test func holdingOnTheStartScreenAfterDyingStartsAFreshRun() {
+        let size = CGSize(width: 390, height: 844)
+        let (session, deathTime) = runUntilDeath(size: size)
+        let bestAfterDeath = session.bestScore
+        let tapTime = deathTime + GameRules.restartDelay + 0.05
+        session.beginTouch(x: 300, size: size, now: tapTime, seed: 99)
+        session.endTouch(now: tapTime + 0.1)
+
+        session.beginTouch(x: 200, size: size, now: tapTime + 0.5, seed: 42)
+
+        #expect(session.phase == .running)
+        #expect(session.currentRunSeed == 42)
+        #expect(session.score == 0)
+        #expect(session.bestScore == bestAfterDeath)
+    }
+
+    @MainActor @Test func aTapRightAfterDyingIsIgnored() {
+        let size = CGSize(width: 390, height: 844)
+        let (session, deathTime) = runUntilDeath(size: size)
+
+        session.beginTouch(x: 300, size: size, now: deathTime + GameRules.restartDelay / 2, seed: 99)
+
+        #expect(session.phase == .gameOver)
+        #expect(session.endReason == .missed)
+    }
+
     @MainActor @Test func touchingAgainAfterLiftingTakesBackTheBallWithoutRestarting() {
         let session = GameSession()
         let size = CGSize(width: 390, height: 844)

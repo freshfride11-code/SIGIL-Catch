@@ -353,9 +353,10 @@ struct SIGIL_CatchTests {
         #expect(GameRules.catchFrequency(forCatch: 3, transposedBy: 0) == GameRules.catchFrequency(forCatch: 3))
     }
 
-    @Test func afrobeatLoopUsesItsDetectedTempoAndFCenteredCatchTune() {
+    @Test func afrobeatTrackUsesItsDetectedTempoAndFCenteredCatchTune() {
         #expect(MusicArrangement.afrobeat.beatsPerMinute == 112.5)
         #expect(MusicArrangement.afrobeat.catchToneSemitones == 5)
+        #expect(GameAudio.maximumAfrobeatSeconds >= 147)
         #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 5) - 349.23) < 0.05)
     }
 

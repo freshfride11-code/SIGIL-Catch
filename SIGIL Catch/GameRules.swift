@@ -305,8 +305,8 @@ struct MusicMix: Equatable {
 ///   the vocals join at `vocalsEntryCatches`.
 /// - `song`: one full-mix file, `music_song`. It plays from the start, muffled at
 ///   first and opening up as the run builds.
-/// - `afrobeat`: a five-phrase, 8-bar Afrobeat medley in `music_afrobeat`; its
-///   excerpts stay on the 112.5-BPM grid with two-beat crossfades at jumps.
+/// - `afrobeat`: one continuous excerpt of the supplied song in `music_afrobeat`,
+///   beginning at 0:34 and running to the recording's end.
 /// - `layeredLoop`: the original 30 s loop split into melody, drums and bass.
 /// Each file may be .m4a, .mp3 or .wav. Add future songs here with their asset,
 /// tempo and key so the run-start shuffle can include them automatically.

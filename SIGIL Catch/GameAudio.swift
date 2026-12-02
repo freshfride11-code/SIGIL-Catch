@@ -46,6 +46,8 @@ final class GameAudio {
     nonisolated static let loopSeconds: Double = 30
     nonisolated static let audioExtensions = ["m4a", "mp3", "wav"]
     nonisolated static let maximumSongSeconds: Double = 120
+    /// The continuous Afrobeat excerpt starts at 0:34 and runs to the source end.
+    nonisolated static let maximumAfrobeatSeconds: Double = 180
     /// A finished song stretches less than the instrumental loop: vocals warble
     /// when sped up much.
     private static let songTempoShare: Float = 0.5
@@ -340,10 +342,13 @@ final class GameAudio {
         })
         for arrangement in MusicArrangement.playable(available: availableNames) {
             let stems = arrangement.resourceNames.compactMap(Stem.init(resourceName:))
-            // A song is capped at `maximumSongSeconds` to keep memory in check
-            // (decoded audio is about 21 MB a minute per file).
+            // Cap songs to keep decoded audio memory in check (about 21 MB per
+            // minute per file). The longer Afrobeat source cut gets its own cap.
+            let maximumDuration = arrangement == .layeredLoop
+                ? loopSeconds
+                : (arrangement == .afrobeat ? maximumAfrobeatSeconds : maximumSongSeconds)
             let exactFrames = AVAudioFrameCount(
-                stereo.sampleRate * (arrangement == .layeredLoop ? loopSeconds : maximumSongSeconds)
+                stereo.sampleRate * maximumDuration
             )
             var buffers: [Stem: AVAudioPCMBuffer] = [:]
             for stem in stems {

@@ -125,7 +125,7 @@ final class GameHaptics: HapticPlaying {
 
     // MARK: Patterns
 
-    private static func tap(_ intensity: Float, _ sharpness: Float, at time: TimeInterval = 0) -> CHHapticEvent {
+    nonisolated private static func tap(_ intensity: Float, _ sharpness: Float, at time: TimeInterval = 0) -> CHHapticEvent {
         CHHapticEvent(
             eventType: .hapticTransient,
             parameters: [
@@ -136,7 +136,7 @@ final class GameHaptics: HapticPlaying {
         )
     }
 
-    private static func rumble(_ intensity: Float, _ sharpness: Float, at time: TimeInterval, for duration: TimeInterval) -> CHHapticEvent {
+    nonisolated private static func rumble(_ intensity: Float, _ sharpness: Float, at time: TimeInterval, for duration: TimeInterval) -> CHHapticEvent {
         CHHapticEvent(
             eventType: .hapticContinuous,
             parameters: [
@@ -148,7 +148,7 @@ final class GameHaptics: HapticPlaying {
         )
     }
 
-    private static func fadeOut(from start: TimeInterval, over duration: TimeInterval) -> CHHapticParameterCurve {
+    nonisolated private static func fadeOut(from start: TimeInterval, over duration: TimeInterval) -> CHHapticParameterCurve {
         CHHapticParameterCurve(
             parameterID: .hapticIntensityControl,
             controlPoints: [
@@ -159,7 +159,7 @@ final class GameHaptics: HapticPlaying {
         )
     }
 
-    static func pattern(for event: HapticEvent) throws -> CHHapticPattern {
+    nonisolated static func pattern(for event: HapticEvent) throws -> CHHapticPattern {
         switch event {
         case .tileCatch:
             // A solid "tock" on every hit.

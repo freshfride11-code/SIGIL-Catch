@@ -1,7 +1,6 @@
 # Audio credits and licence
 
-All audio in `SIGIL Catch/Resources/Audio/` except the theme song is original, generated for SIGIL Catch on 1 Dec 2026.
-None of it copies or samples an existing song.
+Game effects and the original layered loop were generated for SIGIL Catch on 1 Dec 2026. The theme song and Afrobeat medley are edited from audio supplied by the game's owner.
 
 | File | What it is | Source | Licence |
 | --- | --- | --- | --- |
@@ -10,15 +9,17 @@ None of it copies or samples an existing song.
 | `sfx_perfect.m4a`, `sfx_combo_up.m4a`, `sfx_game_over.m4a` | Perfect chime, combo level-up, game over | Generated with ElevenLabs (text-to-sound) | Same as above |
 | Catch tone | Bell-like pluck climbing C major pentatonic | Synthesised in code (`GameAudio.makePluck`) | Original code |
 | `music_song_instrumental.m4a`, `music_song_vocals.m4a` | "Light It Up", the SIGIL Catch theme song (132.5 BPM, A-flat major): the first 108.5 s (intro to the end of the second chorus), split into an instrumental and a vocal stem that loop together. The vocals play clear from the first tile; the instrumental starts muffled and opens up as the run builds | Supplied by Allen (the game's owner) on 1 Dec 2026; split with Demucs htdemucs (MIT licence); 128 kbps AAC | Owner-supplied. If it was made with an AI music service (e.g. Suno), commercial use in the App Store needs that service's paid plan |
+| `music_afrobeat.m4a` | Five 8-bar excerpts from the supplied Afrobeat song (112.5 BPM, F-centered): source starts at 00:42.667, 01:16.800, 02:08.000, 02:25.067 (the original loop), and 02:42.133; two-beat equal-power crossfades bridge skipped sections and the loop seam; about 82 seconds total | Supplied by the game's owner; beat-aligned and crossfaded with FFmpeg | Owner-supplied; the owner should verify rights for distribution in the app |
 
-The files may be used in the app; they must not be resold or redistributed on their own as sound packs.
+Generated game audio may be used under the applicable service terms. Owner-supplied songs should only be distributed in the app if the owner holds the necessary rights; do not resell audio on its own as a sound pack.
 
 ## Dropping in a song
 
-The bundled song stems take priority, so the game plays the song. The game picks its music from whichever files are in `SIGIL Catch/Resources/Audio/` (`MusicArrangement` in `GameRules.swift`), in this order:
+At each new run, the game shuffles all complete bundled songs without repeating the previous one when possible. It uses the layered loop only when no complete song is available (`MusicArrangement` in `GameRules.swift`):
 
 1. `music_song_instrumental` + `music_song_vocals`: a song split into two stems (e.g. Suno's stem export). The instrumental plays from the first tile, muffled at first and opening up as the run builds; the vocals are clear from the first tile (`GameRules.vocalsEntryCatches`).
 2. `music_song`: one full-mix song file. It plays from the first tile, muffled at first and opening up as the run builds.
-3. `music_melody` + `music_drums` + `music_bass`: the current 30 s layered loop.
+3. `music_afrobeat`: one full-mix, multi-section medley.
+4. `music_melody` + `music_drums` + `music_bass`: the 30 s layered fallback loop.
 
 Files can be .m4a, .mp3 or .wav, up to 120 s (longer files are cut); the song loops as a whole, so cut it to a section that loops cleanly. Add a row above with its source and licence (for Suno: made on a paid Pro/Premier plan, which grants commercial use).

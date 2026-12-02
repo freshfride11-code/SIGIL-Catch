@@ -57,7 +57,7 @@ struct GameSettingsView: View {
                         }
                     }
 
-                    settingsGroup(title: "GAME FEEL", icon: "sparkles", tint: ArcadePalette.cyan) {
+                    settingsGroup(title: "GAME FEEL", icon: "square.grid.2x2.fill", tint: ArcadePalette.cyan) {
                         VStack(spacing: 0) {
                             SettingsToggleRow(
                                 title: "Haptics",

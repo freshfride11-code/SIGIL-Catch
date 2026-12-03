@@ -123,6 +123,24 @@ jobs:
           python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(33); t=struct.unpack(">IIBB", d[16:26]); print("icon:", t[0], "x", t[1], "color type", t[3], "(2 = no alpha)")' "$ICON"
           test "$(python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(33); print(struct.unpack(">IIBB", d[16:26])[3])' "$ICON")" = "2"
 
+      - name: Pick simulator
+        run: |
+          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for r,l in sorted(d.items(), reverse=True) if "iOS" in r for x in l if x["name"].startswith("iPhone")))')
+          echo "Simulator: $UDID"
+          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -destination "id=$SIM_UDID" \
+            -only-testing:"SIGIL CatchTests" \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E "error:|Test run|passed|failed|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" "$RUNNER_TEMP/test.log" || { tail -150 "$RUNNER_TEMP/test.log"; exit 1; }
+
       - name: Archive
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -168,6 +186,7 @@ jobs:
         with:
           name: xcodebuild-logs
           path: |
+            ${{ runner.temp }}/test.log
             ${{ runner.temp }}/archive.log
             ${{ runner.temp }}/export.log
           if-no-files-found: ignore

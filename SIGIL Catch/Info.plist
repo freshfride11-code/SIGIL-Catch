@@ -17,9 +17,7 @@
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>GADApplicationIdentifier</key>
-	<!-- AdMob's sample app id: replace it with the app's own id from
-	     https://apps.admob.com before publishing. -->
-	<string>ca-app-pub-3940256099942544~1458002511</string>
+	<string>ca-app-pub-3630763098345943~5890333808</string>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict>

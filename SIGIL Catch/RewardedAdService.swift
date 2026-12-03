@@ -8,10 +8,11 @@ import UIKit
 /// availability, on what an ad is worth, or on anything an ad network returns.
 @MainActor
 final class RewardedAdService: NSObject, ObservableObject {
-    /// Where the rewarded ad unit id lives. The AdMob test unit is used until a
-    /// real one is entered, so development never serves live ads.
+    /// Where the rewarded ad unit id lives, so the unit can be changed in the
+    /// app without a build. The app's own unit is the default.
     static let adUnitIDKey = "ADMOB_REWARDED_AD_UNIT_ID"
-    static let testAdUnitID = "ca-app-pub-3940256099942544/1712485313"
+    /// The app's rewarded ad unit, from AdMob > Apps > SIGIL Catch > Ad units.
+    static let defaultAdUnitID = "ca-app-pub-3630763098345943/8133353765"
 
     /// True when an ad has finished loading, so the offer can be shown.
     @Published private(set) var isReady = false
@@ -22,7 +23,7 @@ final class RewardedAdService: NSObject, ObservableObject {
     var adUnitID: String {
         guard let stored = ApiKeyManager.shared.get(key: Self.adUnitIDKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines), !stored.isEmpty else {
-            return Self.testAdUnitID
+            return Self.defaultAdUnitID
         }
         return stored
     }

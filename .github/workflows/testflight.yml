@@ -121,6 +121,8 @@ jobs:
         # request, one certificate, one profile for the app, all installed here.
         # With them the archive is a TestFlight build, signed for distribution.
         env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           STORED_CERT: ${{ secrets.SIGN_CERT_P12 }}
           STORED_PROFILE: ${{ secrets.SIGN_PROFILE_NAME }}
         run: |

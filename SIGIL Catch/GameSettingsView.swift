@@ -61,7 +61,7 @@ struct GameSettingsView: View {
                             SettingsToggleRow(
                                 title: "Personalized music",
                                 subtitle: "Regional and play feedback may shape the mix",
-                                symbol: "sparkles",
+                                symbol: "music.note.list",
                                 tint: ArcadePalette.lime,
                                 isOn: game.personalizedMusic,
                                 action: game.togglePersonalizedMusic

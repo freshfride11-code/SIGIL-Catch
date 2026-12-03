@@ -53,11 +53,16 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          SIGN_CERT_P12: ${{ secrets.SIGN_CERT_P12 }}
+          SIGN_CERT_PASSWORD: ${{ secrets.SIGN_CERT_PASSWORD }}
         run: |
           missing=0
           for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
             if [ -z "${!v}" ]; then echo "::error::Repository secret $v is not set"; missing=1; fi
           done
+          if [ -z "$SIGN_CERT_P12" ] || [ -z "$SIGN_CERT_PASSWORD" ]; then
+            echo "::warning::SIGN_CERT_P12 / SIGN_CERT_PASSWORD are not set, so each run makes a cloud-managed certificate of its own. Apple allows three certificates per account, and once they are used up signing fails with \"its private key is not installed in your keychain\" and no Apple Development profiles. Export the Apple Distribution certificate with its private key from Keychain Access as a .p12 and store both secrets, or revoke the stale certificates at developer.apple.com."
+          fi
           exit $missing
 
       - name: Select newest Xcode

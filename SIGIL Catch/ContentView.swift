@@ -74,10 +74,6 @@ struct ContentView: View {
 
                         bestPill
 
-                        if game.phase == .running && game.bestScore > 0 {
-                            bestScoreMarker
-                        }
-
                         if game.phase == .running && game.multiplier > 1 {
                             multiplierBadge
                                 .padding(.top, 6)
@@ -198,34 +194,6 @@ struct ContentView: View {
         .compositingGroup()
         .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
         .rotationEffect(.degrees(-3))
-    }
-
-    private var bestScoreMarker: some View {
-        HStack(spacing: 4) {
-            GeometryReader { geometry in
-                ZStack(alignment: .leading) {
-                    Capsule()
-                        .fill(.white.opacity(0.14))
-                    Capsule()
-                        .fill(LinearGradient(
-                            colors: [ArcadePalette.pink, ArcadePalette.yellow],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        ))
-                        .frame(width: geometry.size.width * GameRules.bestScoreProgress(score: game.score, bestScore: game.bestScore))
-                }
-            }
-            .frame(width: 56, height: 4)
-
-            Image(systemName: "flag.fill")
-                .font(.system(size: 9, weight: .black))
-                .foregroundStyle(game.score >= game.bestScore ? ArcadePalette.yellow : .white.opacity(0.5))
-        }
-        .frame(height: 10)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(game.score) of \(game.bestScore) to match your best score")
-        .animation(.easeOut(duration: 0.18), value: game.score)
-        .animation(.easeOut(duration: 0.18), value: game.bestScore)
     }
 
     private var multiplierBadge: some View {

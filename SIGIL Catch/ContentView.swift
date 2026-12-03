@@ -10,9 +10,14 @@ struct ContentView: View {
     @State private var retryPulse = false
     @State private var isSettingsPresented = false
     @State private var isGameCenterPresented = false
+    @AppStorage("sigil-catch-first-launch-tutorial-completed") private var hasCompletedFirstLaunchTutorial = false
 
     /// Rough height of the "Hold to start" line, used to keep it clear of the orb.
     private static let startPromptHeight: CGFloat = 50
+
+    private var shouldShowFirstLaunchTutorial: Bool {
+        !hasCompletedFirstLaunchTutorial && game.runsPlayed == 0 && game.phase == .ready
+    }
 
     var body: some View {
         GeometryReader { geometry in
@@ -35,15 +40,17 @@ struct ContentView: View {
                     }
 
                     VStack(spacing: 0) {
-                        HStack(spacing: 10) {
-                            if gameCenter.isSignedIn {
-                                gameCenterButton
+                        if !shouldShowFirstLaunchTutorial {
+                            HStack(spacing: 10) {
+                                if gameCenter.isSignedIn {
+                                    gameCenterButton
+                                }
+                                Spacer(minLength: 0)
+                                settingsButton
                             }
-                            Spacer(minLength: 0)
-                            settingsButton
+                            .padding(.horizontal, 18)
+                            .padding(.top, 8)
                         }
-                        .padding(.horizontal, 18)
-                        .padding(.top, 8)
 
                         Spacer(minLength: 0)
                     }
@@ -85,7 +92,7 @@ struct ContentView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Score \(game.score), best \(game.bestScore)")
 
-                    if game.phase == .ready {
+                    if game.phase == .ready && !shouldShowFirstLaunchTutorial {
                         startPrompt
                             .padding(.horizontal, 20)
                             .allowsHitTesting(false)
@@ -99,6 +106,21 @@ struct ContentView: View {
                         gameOverPanel(reason: reason)
                             .position(x: fieldWidth / 2, y: geometry.size.height * 0.46)
                             .transition(.scale(scale: 0.4).combined(with: .opacity))
+                    }
+
+                    if shouldShowFirstLaunchTutorial {
+                        Color.black.opacity(0.74)
+                            .ignoresSafeArea()
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+
+                        FirstLaunchTutorialPopup(
+                            availableSize: CGSize(width: fieldWidth, height: geometry.size.height)
+                        )
+                        .frame(width: fieldWidth, height: geometry.size.height)
+                        .allowsHitTesting(false)
+                        .transition(.opacity)
+                        .zIndex(10)
                     }
                 }
                 .animation(.spring(response: 0.38, dampingFraction: 0.58), value: game.phase)
@@ -116,7 +138,10 @@ struct ContentView: View {
             ThemeArt.shared.prefetch(theme: 0)
             ThemeArt.shared.prefetch(theme: 1)
         }
-        .onChange(of: game.phase) { _, phase in
+        .onChange(of: game.phase) { oldPhase, phase in
+            if oldPhase == .ready, phase == .running, !hasCompletedFirstLaunchTutorial {
+                hasCompletedFirstLaunchTutorial = true
+            }
             guard phase == .gameOver else { return }
             gameCenter.submit(score: game.score)
         }

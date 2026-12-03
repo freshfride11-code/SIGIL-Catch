@@ -115,6 +115,12 @@ jobs:
           rm -f "$RUNNER_TEMP/certificate.p12"
           security find-identity -v -p codesigning "$KEYCHAIN"
 
+      - name: Check signing identity
+        run: |
+          # What this machine can actually sign with, so a signing failure shows
+          # the identity it had (or did not have) in the same log.
+          security find-identity -v -p codesigning | tail -5 || true
+
       - name: Pick build number
         run: |
           BUILD="${{ github.event.inputs.build_number }}"

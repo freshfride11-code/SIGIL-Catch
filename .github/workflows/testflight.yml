@@ -219,6 +219,17 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             2>&1 | tee "$RUNNER_TEMP/export.log"
           echo "Uploaded build $BUILD_NUMBER. It appears in App Store Connect > TestFlight after processing (about 5-30 minutes)."
+          # What the uploaded app is signed with, which is what TestFlight sees.
+          for app in "$RUNNER_TEMP/export/Payload/"*.app; do
+            [ -d "$app" ] || continue
+            echo "Exported: $(basename "$app")"
+            if codesign -d --entitlements :- "$app" 2>/dev/null | grep -q "<key>get-task-allow</key>"; then
+              echo "::warning::The uploaded app is signed for development, so TestFlight will list it and refuse to install it."
+            else
+              echo "Uploaded app is signed for distribution."
+            fi
+            codesign -dvvv "$app" 2>&1 | grep -E "Authority|TeamIdentifier" || true
+          done
 
       - name: Upload logs
         if: always()

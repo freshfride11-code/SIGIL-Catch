@@ -24,6 +24,11 @@ on:
         description: "Build number (CFBundleVersion). Leave empty to use a timestamp."
         required: false
         default: ""
+      skip_tests:
+        description: "Skip the unit tests and go straight to the archive (faster)."
+        type: boolean
+        required: false
+        default: false
   push:
     tags:
       - "v*"
@@ -128,6 +133,7 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
 
       - name: Unit tests
+        if: ${{ !inputs.skip_tests }}
         run: |
           set -o pipefail
           xcodebuild test \
@@ -135,6 +141,8 @@ jobs:
             -scheme "$SCHEME" \
             -destination "id=$SIM_UDID" \
             -only-testing:"SIGIL CatchTests" \
+            -test-timeouts-enabled YES \
+            -maximum-test-execution-time-allowance 120 \
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E "error:|Test run|passed|failed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" "$RUNNER_TEMP/test.log" || { tail -150 "$RUNNER_TEMP/test.log"; exit 1; }

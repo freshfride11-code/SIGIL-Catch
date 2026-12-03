@@ -14,8 +14,11 @@ final class RewardedAdService: NSObject, ObservableObject {
     /// The app's rewarded ad unit, from AdMob > Apps > SIGIL Catch > Ad units.
     static let defaultAdUnitID = "ca-app-pub-3630763098345943/8133353765"
 
-    /// True when an ad has finished loading, so the offer can be shown.
+    /// True when an ad has finished loading, so the offer can be watched.
     @Published private(set) var isReady = false
+    /// True once a load came back with no ad. AdMob sends none for a new unit
+    /// until it starts filling, so the panel says so rather than hiding.
+    @Published private(set) var isUnavailable = false
 
     private var ad: RewardedAd?
     private var isLoading = false
@@ -50,11 +53,13 @@ final class RewardedAdService: NSObject, ObservableObject {
                 loaded.fullScreenContentDelegate = self
                 self?.ad = loaded
                 self?.isReady = true
+                self?.isUnavailable = false
             } catch {
                 // No fill is a normal outcome: the run is simply over, and the
                 // next attempt happens on its own.
                 self?.ad = nil
                 self?.isReady = false
+                self?.isUnavailable = true
                 self?.scheduleRetry()
             }
             self?.isLoading = false

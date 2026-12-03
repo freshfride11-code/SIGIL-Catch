@@ -10,7 +10,6 @@ struct GameCanvasRepresentable: UIViewRepresentable {
 
     func updateUIView(_ uiView: GameCanvasView, context: Context) {
         uiView.session = session
-        uiView.setNeedsDisplay()
     }
 }
 
@@ -19,6 +18,13 @@ final class GameCanvasView: UIView {
     var session: GameSession
     private var displayLink: CADisplayLink?
     private var activeTouch: UITouch?
+    private var frameTime: TimeInterval?
+
+    /// A run is drawn as fast as the screen will show it; the still start and
+    /// game-over screens drop to 30 fps, which keeps the device cool so the play
+    /// frames stay steady.
+    private static let playRate = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+    private static let idleRate = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
 
     init(session: GameSession) {
         self.session = session
@@ -40,6 +46,7 @@ final class GameCanvasView: UIView {
             displayLink = nil
         } else if displayLink == nil {
             let link = CADisplayLink(target: self, selector: #selector(renderFrame(_:)))
+            link.preferredFrameRateRange = session.phase == .running ? Self.playRate : Self.idleRate
             link.add(to: .main, forMode: .common)
             displayLink = link
         }
@@ -47,14 +54,23 @@ final class GameCanvasView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
-        session.draw(in: context, size: bounds.size, now: ProcessInfo.processInfo.systemUptime)
+        session.draw(in: context, size: bounds.size, now: frameTime ?? ProcessInfo.processInfo.systemUptime)
     }
 
     @objc private func renderFrame(_ link: CADisplayLink) {
         if let activeTouch {
             session.moveTouch(x: activeTouch.location(in: self).x, size: bounds.size)
         }
-        session.update(at: link.timestamp, size: bounds.size)
+        // Stepping the run to the moment this frame will be on screen keeps the
+        // orb a frame closer to the finger than the moment the frame was made.
+        let now = link.targetTimestamp > 0 ? link.targetTimestamp : link.timestamp
+        frameTime = now
+
+        let rate = session.phase == .running ? Self.playRate : Self.idleRate
+        if link.preferredFrameRateRange.maximum != rate.maximum {
+            link.preferredFrameRateRange = rate
+        }
+        session.update(at: now, size: bounds.size)
         setNeedsDisplay()
     }
 

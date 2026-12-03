@@ -695,7 +695,7 @@ struct SIGIL_CatchTests {
         #expect(unlocks.first == 0)
         #expect(unlocks == unlocks.sorted())
         #expect(Set(unlocks).count == unlocks.count)
-        #expect(GameThemes.all.count == 8)
+        #expect(GameThemes.all.count == 14)
         #expect(GameThemes.perfectsPerThemeChange == 10)
         #expect(GameThemes.index(forPerfectCatches: 0) == 0)
         #expect(GameThemes.index(forPerfectCatches: 9) == 0)
@@ -718,31 +718,50 @@ struct SIGIL_CatchTests {
         }
     }
 
-    @Test func everyThemeHasItsBackgroundAndFourTileTexturesBundled() {
+    @Test func everyThemeHasItsBackgroundAndFourTileTextures() {
         #expect(Set(GameThemes.all.map(\.key)).count == GameThemes.all.count)
         for index in GameThemes.all.indices {
-            #expect(GameThemes.all[index].tileColors.count == 4)
-            let background = UIImage(named: GameThemes.backgroundImageName(theme: index))
-            #expect(background != nil, "missing \(GameThemes.backgroundImageName(theme: index))")
-            for element in 0..<4 {
-                let name = GameThemes.tileImageName(theme: index, element: element)
-                let tile = UIImage(named: name)
-                #expect(tile != nil, "missing \(name)")
-                if let tile {
-                    // 270 x 360 art plus 36 px of shadow padding on each side.
-                    #expect(tile.size.width * tile.scale == 342)
-                    #expect(tile.size.height * tile.scale == 432)
+            let theme = GameThemes.all[index]
+            #expect(theme.tileColors.count == 4)
+            switch theme.art {
+            case .textured:
+                let background = UIImage(named: GameThemes.backgroundImageName(theme: index))
+                #expect(background != nil, "missing \(GameThemes.backgroundImageName(theme: index))")
+                for element in 0..<4 {
+                    let name = GameThemes.tileImageName(theme: index, element: element)
+                    let tile = UIImage(named: name)
+                    #expect(tile != nil, "missing \(name)")
+                    if let tile {
+                        // 270 x 360 art plus 36 px of shadow padding on each side.
+                        #expect(tile.size.width * tile.scale == 342)
+                        #expect(tile.size.height * tile.scale == 432)
+                    }
+                }
+            case .drawn(let drawn):
+                // Drawn looks land in the same frame the generated textures use.
+                for element in 0..<4 {
+                    let tile = drawn.tileImage(color: theme.tileColors[element], element: element)
+                    #expect(tile.size == DrawnTheme.tileSize)
                 }
             }
         }
     }
 
+    @Test func everyDrawnLookRendersItsBackdrop() {
+        for theme in GameThemes.all {
+            guard case .drawn(let drawn) = theme.art else { continue }
+            let backdrop = drawn.backgroundImage()
+            #expect(backdrop.size == DrawnTheme.backgroundSize)
+            #expect(backdrop.cgImage != nil)
+        }
+    }
+
     @MainActor @Test func aGoodRunMovesThroughThemesAndTheNextRunGoesBackToTheFirst() {
         let (session, _) = autopilotRun(offset: 0, tiles: 30)
+        let slot = GameThemes.index(forPerfectCatches: session.perfectCatches)
         #expect(session.perfectCatches >= GameThemes.all[2].unlockPerfects)
-        #expect(session.themeIndex == GameThemes.index(forPerfectCatches: session.perfectCatches))
-        #expect(session.themeIndex >= 2)
-        #expect(session.themeChanges == session.themeIndex)
+        #expect(session.themeIndex == session.lookOrder[slot])
+        #expect(session.themeChanges == slot)
 
         let size = CGSize(width: 390, height: 844)
         var now: TimeInterval = 100
@@ -752,7 +771,7 @@ struct SIGIL_CatchTests {
         }
         #expect(session.phase == .gameOver)
         // The death screen keeps the look the run reached...
-        #expect(session.themeIndex >= 2)
+        #expect(session.themeChanges > 0)
         session.beginTouch(x: 100, size: size, now: now + 1)
         // ...and the next run opens on the first look.
         #expect(session.phase == .running)

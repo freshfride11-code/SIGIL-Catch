@@ -113,6 +113,9 @@ struct ContentView: View {
         .statusBarHidden(false)
         .task {
             gameCenter.authenticate()
+            // Decode the opening looks before the first run needs them.
+            ThemeArt.shared.prefetch(theme: 0)
+            ThemeArt.shared.prefetch(theme: 1)
         }
         .onChange(of: game.phase) { _, phase in
             guard phase == .gameOver else { return }
@@ -264,7 +267,8 @@ struct ContentView: View {
             if let hint = GameRules.nearMissHint(
                 score: game.score,
                 bestScore: game.bestScore,
-                perfectCatches: game.perfectCatches
+                perfectCatches: game.perfectCatches,
+                order: game.lookOrder
             ) {
                 nearMissBadge(hint)
             }
@@ -435,24 +439,30 @@ struct ContentView: View {
     }
 }
 
-/// The current theme's backdrop, cross-fading when the look changes.
+/// The current look's backdrop, cross-fading when the look changes. Textured and
+/// drawn looks both arrive as one image from `ThemeArt`, so they cross-fade the
+/// same way and neither one has to be decoded on screen.
 private struct ThemeBackground: View {
     let themeIndex: Int
+    @State private var backdrop: UIImage?
 
     var body: some View {
         ZStack {
             Color(red: 0.106, green: 0.078, blue: 0.188)
-            Color.clear
-                .overlay(
-                    Image(GameThemes.backgroundImageName(theme: themeIndex))
-                        .resizable()
-                        .scaledToFill()
-                )
-                .clipped()
-                .id(themeIndex)
-                .transition(.opacity)
+            if let backdrop {
+                Image(uiImage: backdrop)
+                    .resizable()
+                    .scaledToFill()
+                    .id(themeIndex)
+                    .transition(.opacity)
+            }
         }
+        .clipped()
         .animation(.easeInOut(duration: 0.6), value: themeIndex)
+        .task(id: themeIndex) {
+            // Normally a cache hit: the next look is prepared while the run goes on.
+            backdrop = ThemeArt.shared.background(theme: themeIndex)
+        }
         .accessibilityHidden(true)
     }
 }

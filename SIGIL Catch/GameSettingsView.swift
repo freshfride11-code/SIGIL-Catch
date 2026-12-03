@@ -57,6 +57,26 @@ struct GameSettingsView: View {
                                 isOn: game.musicEnabled,
                                 action: game.toggleMusic
                             )
+                            rowDivider
+                            SettingsToggleRow(
+                                title: "Personalized music",
+                                subtitle: "Regional and play feedback may shape the mix",
+                                symbol: "sparkles",
+                                tint: ArcadePalette.lime,
+                                isOn: game.personalizedMusic,
+                                action: game.togglePersonalizedMusic
+                            )
+                            rowDivider
+                            Button(action: game.resetMusicRecommendationData) {
+                                SettingsLinkRow(
+                                    title: "Reset music data",
+                                    subtitle: "Forget what this device has learned",
+                                    symbol: "trash.fill",
+                                    tint: ArcadePalette.red,
+                                    trailing: "RESET"
+                                )
+                            }
+                            .buttonStyle(.plain)
                         }
                     }
 

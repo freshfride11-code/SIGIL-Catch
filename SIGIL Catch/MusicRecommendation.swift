@@ -1,0 +1,224 @@
+import Foundation
+
+// MARK: - Contract
+
+/// What the recommender may choose from, and what it knows about the player.
+/// Nothing here is a gameplay input: it only decides which eligible arrangement
+/// plays next. Tile generation, pace, collisions, score, game-over timing, revive
+/// eligibility and ads never read it.
+struct RecommendationContext: Equatable {
+    /// Coarse region code for a regional cohort, when one is available. Unused
+    /// on-device in this version: regional aggregates come from a backend.
+    var regionCode: String?
+    /// Stable arrangement identifiers the app can play right now.
+    var candidateIDs: [String]
+    /// Most recent first. The arrangement played last is never repeated when
+    /// another candidate exists.
+    var recentArrangementIDs: [String]
+    /// The player's switch. Off means no recommendation and no stored events.
+    var personalizationEnabled: Bool
+}
+
+enum RecommendationSource: String, Codable, Equatable {
+    case cached
+    case global
+    case regionalBlend
+    case fallback
+}
+
+/// A recommendation the client has validated against its own catalogue.
+struct MusicRecommendation: Codable, Equatable {
+    let arrangementID: String
+    let source: RecommendationSource
+    let recommendationID: String
+}
+
+enum RecommendationEvent: Equatable {
+    /// The arrangement was chosen for a run. This is exposure only, not a
+    /// preference: nothing about a missed tile, a low score or a death counts.
+    case arrangementSelected(String)
+    case playbackStarted(String)
+}
+
+/// Gives the game a track suggestion. Every call is asynchronous and off the
+/// frame path, and the game never waits on it: a run always starts from the
+/// cached answer or the local random choice.
+@MainActor
+protocol MusicRecommendationProviding {
+    /// The last validated answer kept on this device. Never waits on the network.
+    func cachedRecommendation() -> MusicRecommendation?
+    func recommendation(for context: RecommendationContext) async -> MusicRecommendation?
+    func record(_ event: RecommendationEvent) async
+}
+
+// MARK: - Scoring
+
+/// Feedback counts for one arrangement. Only explicit positive or negative
+/// signals move the mean; exposures are counted so the system knows what it has
+/// tried, but they are not treated as approval.
+struct RecommendationTally: Codable, Equatable {
+    var positive: Double = 0
+    var negative: Double = 0
+    var exposures: Double = 0
+}
+
+/// The smoothed, regional-blend scoring behind a recommendation.
+///
+/// - The global prior is a Beta(1, 1) posterior per arrangement: with no
+///   evidence every arrangement is equally likely, so nothing is invented.
+/// - A regional cohort only counts once `regionalThreshold` distinct installs
+///   have contributed (the fifth one). Its weight is `n / (n + smoothing)`,
+///   so at five installs it has influence (0.2 with the default smoothing)
+///   but cannot overwhelm the global mix.
+/// - A small exploration share keeps newly added tracks in rotation, and the
+///   arrangement just played is never repeated when another one is available.
+enum RecommendationScoring {
+    /// Pseudo-count weight of the global prior in the regional blend.
+    static let regionalSmoothing: Double = 20
+    /// Distinct eligible installations needed before a regional cohort applies.
+    static let regionalThreshold = 5
+    /// Share of choices made uniformly at random, to keep discovering tracks.
+    static let explorationShare: Double = 0.15
+
+    /// Weight of the regional aggregate for `installations` distinct installs:
+    /// zero below the threshold, then n / (n + smoothing), capped at 1.
+    static func regionalWeight(
+        installations: Int,
+        smoothing: Double = regionalSmoothing,
+        threshold: Int = regionalThreshold
+    ) -> Double {
+        guard installations >= threshold, smoothing > 0 else { return 0 }
+        let n = Double(installations)
+        return min(1, n / (n + smoothing))
+    }
+
+    /// Posterior mean of a Beta(1 + positive, 1 + negative) belief.
+    static func posteriorMean(_ tally: RecommendationTally?) -> Double {
+        let positive = tally?.positive ?? 0
+        let negative = tally?.negative ?? 0
+        return (1 + positive) / (2 + positive + negative)
+    }
+
+    static func blendedScore(
+        id: String,
+        global: [String: RecommendationTally],
+        regional: [String: RecommendationTally],
+        weight: Double
+    ) -> Double {
+        let clamped = min(max(weight, 0), 1)
+        return (1 - clamped) * posteriorMean(global[id]) + clamped * posteriorMean(regional[id])
+    }
+
+    /// Picks one candidate. Unique, non-empty IDs only; `nil` when there are none.
+    static func choose<R: RandomNumberGenerator>(
+        candidates: [String],
+        avoiding recent: String?,
+        global: [String: RecommendationTally],
+        regional: [String: RecommendationTally],
+        weight: Double,
+        using generator: inout R
+    ) -> String? {
+        var pool: [String] = []
+        for id in candidates where !id.isEmpty && !pool.contains(id) {
+            pool.append(id)
+        }
+        guard !pool.isEmpty else { return nil }
+        if pool.count > 1, let recent, let index = pool.firstIndex(of: recent) {
+            pool.remove(at: index)
+        }
+
+        if Double.random(in: 0..<1, using: &generator) < explorationShare {
+            return pool.randomElement(using: &generator)
+        }
+
+        let scored: [(String, Double)] = pool.map { id in
+            (id, blendedScore(id: id, global: global, regional: regional, weight: weight))
+        }
+        let best = scored.map { $0.1 }.max() ?? 0
+        let leaders = scored.filter { abs($0.1 - best) < 1e-9 }.map { $0.0 }
+        return leaders.randomElement(using: &generator)
+    }
+}
+
+// MARK: - On-device provider
+
+/// The recommender that runs on the phone. It keeps exposure counts and the
+/// last answer in UserDefaults, and works with no network at all. Regional
+/// aggregates are not on the device: they arrive from a backend, which is not
+/// configured yet, so until then the global prior decides.
+@MainActor
+final class LocalMusicRecommender: MusicRecommendationProviding {
+    private static let tallyKey = "sigil-catch-music-tallies-v1"
+    private static let cacheKey = "sigil-catch-music-recommendation-v1"
+
+    private let defaults: UserDefaults
+    private var generator = SystemRandomNumberGenerator()
+
+    init(defaults: UserDefaults) {
+        self.defaults = defaults
+    }
+
+    func cachedRecommendation() -> MusicRecommendation? {
+        guard let cached = load(MusicRecommendation.self, key: Self.cacheKey),
+              MusicArrangement.withIdentifier(cached.arrangementID) != nil else { return nil }
+        return cached
+    }
+
+    /// The cached pick as a playable arrangement, for the next run to prefer.
+    func cachedArrangement() -> MusicArrangement? {
+        cachedRecommendation().flatMap { MusicArrangement.withIdentifier($0.arrangementID) }
+    }
+
+    func recommendation(for context: RecommendationContext) async -> MusicRecommendation? {
+        guard context.personalizationEnabled else { return nil }
+        // Only identifiers the app can play; anything else from elsewhere is dropped.
+        let allowed = context.candidateIDs.filter { MusicArrangement.withIdentifier($0) != nil }
+        // No regional aggregate on the device yet, so the regional weight is zero.
+        let weight = RecommendationScoring.regionalWeight(installations: 0)
+        guard let chosen = RecommendationScoring.choose(
+            candidates: allowed,
+            avoiding: context.recentArrangementIDs.first,
+            global: storedTallies(),
+            regional: [:],
+            weight: weight,
+            using: &generator
+        ) else { return nil }
+        let answer = MusicRecommendation(
+            arrangementID: chosen,
+            source: .global,
+            recommendationID: UUID().uuidString
+        )
+        save(answer, key: Self.cacheKey)
+        return answer
+    }
+
+    func record(_ event: RecommendationEvent) async {
+        guard case .arrangementSelected(let id) = event,
+              MusicArrangement.withIdentifier(id) != nil else { return }
+        var tallies = storedTallies()
+        tallies[id, default: RecommendationTally()].exposures += 1
+        save(tallies, key: Self.tallyKey)
+    }
+
+    /// Forgets everything this device has learned about music choices.
+    func resetStoredData() {
+        defaults.removeObject(forKey: Self.tallyKey)
+        defaults.removeObject(forKey: Self.cacheKey)
+    }
+
+    // MARK: Storage
+
+    private func storedTallies() -> [String: RecommendationTally] {
+        load([String: RecommendationTally].self, key: Self.tallyKey) ?? [:]
+    }
+
+    private func load<T: Decodable>(_ type: T.Type, key: String) -> T? {
+        guard let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(type, from: data)
+    }
+
+    private func save<T: Encodable>(_ value: T, key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        defaults.set(data, forKey: key)
+    }
+}

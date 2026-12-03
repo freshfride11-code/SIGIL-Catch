@@ -282,11 +282,11 @@ enum GameRules {
 
     /// What the player was close to, so the next run has a target: the points
     /// between them and their best, or the Perfects left before the next look.
-    static func nearMissHint(score: Int, bestScore: Int, perfectCatches: Int) -> String? {
+    static func nearMissHint(score: Int, bestScore: Int, perfectCatches: Int, order: [Int]? = nil) -> String? {
         if bestScore > 0, score < bestScore {
             return "\((bestScore - score).formatted()) SHORT OF YOUR BEST"
         }
-        guard let next = GameThemes.nextUnlock(afterPerfectCatches: perfectCatches) else { return nil }
+        guard let next = GameThemes.nextUnlock(afterPerfectCatches: perfectCatches, order: order) else { return nil }
         let noun = next.perfects == 1 ? "PERFECT" : "PERFECTS"
         return "\(next.perfects) \(noun) TO \(next.name)"
     }
@@ -390,6 +390,20 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     }
 
     var isStandaloneSong: Bool { self != .layeredLoop }
+
+    /// Stable name for this arrangement, used by music recommendations.
+    var identifier: String {
+        switch self {
+        case .songStems: return "song_stems"
+        case .song: return "song"
+        case .afrobeat: return "afrobeat"
+        case .layeredLoop: return "layered_loop"
+        }
+    }
+
+    static func withIdentifier(_ identifier: String) -> MusicArrangement? {
+        allCases.first { $0.identifier == identifier }
+    }
 
     /// Tempo of the music, for effects that pulse on the beat.
     var beatsPerMinute: Double {

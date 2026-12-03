@@ -66,8 +66,11 @@ struct ArcadeLabel: View {
 
     var body: some View {
         ZStack {
-            ForEach(0..<12, id: \.self) { step in
-                let angle = CGFloat(step) / 12 * 2 * .pi
+            // Eight copies of the text under the fill reads as a solid outline
+            // without the twelve some of these labels used to carry: the HUD
+            // rebuilds this on every catch, so the copies are not free.
+            ForEach(0..<8, id: \.self) { step in
+                let angle = CGFloat(step) / 8 * 2 * .pi
                 plain
                     .foregroundStyle(ArcadePalette.ink)
                     .offset(x: cos(angle) * outlineWidth, y: sin(angle) * outlineWidth)

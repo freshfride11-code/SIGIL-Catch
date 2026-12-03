@@ -99,6 +99,13 @@ final class GameSession: ObservableObject {
     @Published private(set) var themeIndex = 0
     /// Theme changes seen this run.
     private(set) var themeChanges = 0
+    /// The look each milestone slot shows in this run; slot 0 is always the opening look.
+    private(set) var lookOrder = GameThemes.lookOrder(seed: 0)
+    /// The milestone slot the run is in (an index into `lookOrder`).
+    private var themeSlot = 0
+    /// Personalized music: on by default. Off means random tracks and nothing stored.
+    @Published private(set) var personalizedMusic: Bool
+    private let recommender: LocalMusicRecommender
     /// The best score when this run started.
     private var bestAtRunStart = 0
     /// Tiles caught this run. Difficulty and the catch tune follow this, not the
@@ -124,6 +131,7 @@ final class GameSession: ObservableObject {
     private static let hapticsKey = "sigil-catch-haptics-enabled"
     private static let musicKey = "sigil-catch-music-enabled"
     private static let screenShakeKey = "sigil-catch-screen-shake-enabled"
+    private static let personalizedMusicKey = "sigil-catch-personalized-music"
 
     private let audio = GameAudio()
     private var combo = ComboTracker()
@@ -134,7 +142,8 @@ final class GameSession: ObservableObject {
     private var lastPerfectChimeTime: TimeInterval?
     private var lastCatchToneTime: TimeInterval?
     private let haptics: HapticPlaying
-    private let themeArt = ThemeArt()
+    private let themeArt = ThemeArt.shared
+    private var beam = EdgeBeam()
     private var themeFlashRemaining: CGFloat = 0
     private var tiles: [FallingTile] = []
     private var particles: [CatchParticle] = []
@@ -152,6 +161,17 @@ final class GameSession: ObservableObject {
     private var deathFlashRemaining: CGFloat = 0
     private var deathShakeRemaining: CGFloat = 0
     private var shieldFlashRemaining: CGFloat = 0
+    /// The orb is drawn once into an image and reused, instead of rebuilding its
+    /// gradient and glow on every frame.
+    private var orbSprite: UIImage?
+    private var orbSpriteRadius: CGFloat = -1
+    /// Callout text sizes already measured, so the label is not measured again
+    /// on every frame of its pop.
+    private var labelSizes: [String: CGSize] = [:]
+    /// The catch count the music mix was last set for.
+    private var musicMixCatches = -1
+    /// Whether this run's track has been handed to the recommender yet.
+    private var notedArrangementForRun = false
 
     private let defaults: UserDefaults
 
@@ -168,6 +188,8 @@ final class GameSession: ObservableObject {
         musicEnabled = defaults.object(forKey: Self.musicKey) as? Bool ?? true
         screenShakeEnabled = defaults.object(forKey: Self.screenShakeKey) as? Bool ?? true
         runsPlayed = defaults.integer(forKey: ReviewPrompt.runsKey)
+        personalizedMusic = defaults.object(forKey: Self.personalizedMusicKey) as? Bool ?? true
+        recommender = LocalMusicRecommender(defaults: defaults)
     }
 
     /// Sound effects are the master audio switch; turning them off also mutes music.
@@ -225,12 +247,29 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// Turns personalized music on or off. Off uses the random track choice and
+    /// stores nothing about the music on this device.
+    func togglePersonalizedMusic() {
+        personalizedMusic.toggle()
+        defaults.set(personalizedMusic, forKey: Self.personalizedMusicKey)
+        if !personalizedMusic {
+            audio.preferredArrangement = nil
+        }
+    }
+
+    /// Forgets what this device has learned about music choices.
+    func resetMusicRecommendationData() {
+        recommender.resetStoredData()
+    }
+
     /// Restores player-facing options without changing the saved best score.
     func restoreDefaultSettings() {
         soundEnabled = true
         musicEnabled = true
         hapticsEnabled = true
         screenShakeEnabled = true
+        personalizedMusic = true
+        defaults.set(personalizedMusic, forKey: Self.personalizedMusicKey)
         defaults.set(soundEnabled, forKey: Self.soundKey)
         defaults.set(musicEnabled, forKey: Self.musicKey)
         defaults.set(hapticsEnabled, forKey: Self.hapticsKey)
@@ -267,11 +306,11 @@ final class GameSession: ObservableObject {
         themeIndex = 0
         themeChanges = 0
         themeFlashRemaining = 0
-        themeArt.preload(theme: 0)
-        themeArt.preload(theme: 1)
+        themeSlot = 0
         lastElementSoundTime = nil
         lastPerfectChimeTime = nil
         lastCatchToneTime = nil
+        musicMixCatches = -1
         combo.reset()
         multiplier = 1
         perfectStreak = 0
@@ -302,7 +341,15 @@ final class GameSession: ObservableObject {
         if hapticsEnabled {
             haptics.prepare()
         }
+        lookOrder = GameThemes.lookOrder(seed: runSeed)
+        themeArt.preload(theme: 0)
+        themeArt.preload(theme: lookOrder[1])
+
+        // The track for this run: the cached recommendation when personalization
+        // is on and it is loaded, otherwise the local random choice. Never waits.
+        audio.preferredArrangement = personalizedMusic ? recommender.cachedArrangement() : nil
         audio.selectTrackForNewRun()
+        notedArrangementForRun = false
         phase = .running
         if musicAllowed {
             audio.startMusic(mix: currentMusicMix)
@@ -393,9 +440,37 @@ final class GameSession: ObservableObject {
         if shieldBroke {
             tiles.removeAll { GameRules.hasMissedTile(tileTop: $0.top, ballY: ballY, ballRadius: radius) }
         }
-        if phase == .running {
+        // The mix only changes when another tile is caught; pushing the same
+        // levels at the audio engine every frame is work for nothing.
+        if phase == .running, tilesCaught != musicMixCatches {
+            musicMixCatches = tilesCaught
             audio.setMusicMix(currentMusicMix)
         }
+        noteArrangementForRun()
+    }
+
+    /// Records the run's track once it is known — the bundled audio loads in the
+    /// background, so the choice can land after the run has started — and asks
+    /// for the next run's suggestion while this one plays. Both hop off the
+    /// frame path and never block it.
+    private func noteArrangementForRun() {
+        guard !notedArrangementForRun else { return }
+        guard personalizedMusic else {
+            notedArrangementForRun = true
+            return
+        }
+        guard let chosen = audio.selectedArrangement else { return }
+        notedArrangementForRun = true
+
+        let recommender = self.recommender
+        Task { await recommender.record(.arrangementSelected(chosen.identifier)) }
+        let context = RecommendationContext(
+            regionCode: nil,
+            candidateIDs: MusicArrangement.allCases.map(\.identifier),
+            recentArrangementIDs: [chosen.identifier],
+            personalizationEnabled: true
+        )
+        Task { _ = await recommender.recommendation(for: context) }
     }
 
     /// Centre x of the lowest tile still falling (nil when there is none).
@@ -409,21 +484,24 @@ final class GameSession: ObservableObject {
         guard size.width > 0, size.height > 0 else { return }
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
+        let style = beamStyle(at: now)
+
+        // The frame's glow goes under the pieces, so falling tiles stay crisp.
+        beam.drawBloom(in: context, size: size, now: now, style: style)
 
         context.saveGState()
-        drawComboGlow(size: size, now: now, in: context)
         if screenShakeEnabled && deathShakeRemaining > 0 {
             let strength = deathShakeRemaining / 0.34
             context.translateBy(x: sin(now * 95) * 7 * strength, y: 0)
         }
 
         context.setLineWidth(0.7)
+        context.setStrokeColor(theme.laneLine.cgColor)
         for lane in 1..<GameRules.laneCount {
             let x = CGFloat(lane) * laneWidth
             context.beginPath()
             context.move(to: CGPoint(x: x, y: 0))
             context.addLine(to: CGPoint(x: x, y: size.height))
-            context.setStrokeColor(theme.laneLine.cgColor)
             context.strokePath()
         }
 
@@ -442,7 +520,9 @@ final class GameSession: ObservableObject {
         }
         drawBall(x: ballDrawX, y: ballY, radius: radius, in: context)
         drawFloatingLabels(in: context)
+        context.restoreGState()
 
+        // Whole-field washes sit outside the shake, so no edge is left unpainted.
         if shieldFlashRemaining > 0 {
             let alpha = 0.22 * (shieldFlashRemaining / 0.5)
             context.setFillColor(UIColor(red: 0.27, green: 0.90, blue: 1, alpha: alpha).cgColor)
@@ -450,7 +530,7 @@ final class GameSession: ObservableObject {
         }
 
         if themeFlashRemaining > 0 {
-            let alpha = 0.35 * (themeFlashRemaining / 0.35)
+            let alpha = 0.30 * (themeFlashRemaining / 0.35)
             context.setFillColor(UIColor.white.withAlphaComponent(alpha).cgColor)
             context.fill(CGRect(origin: .zero, size: size))
         }
@@ -461,7 +541,8 @@ final class GameSession: ObservableObject {
             context.fill(CGRect(origin: .zero, size: size))
         }
 
-        context.restoreGState()
+        // The rim goes on last: it is the frame the field sits in.
+        beam.drawFrame(in: context, size: size, now: now, style: style)
     }
 
     @discardableResult
@@ -537,7 +618,7 @@ final class GameSession: ObservableObject {
         }
 
         let themeChanged = advanceThemeIfNeeded()
-        let tileColors = GameThemes.all[tile.theme].tileColors
+        let tileColors = GameThemes.theme(at: tile.theme)?.tileColors ?? []
         let sparkColor = tileColors.indices.contains(tile.element.rawValue) ? tileColors[tile.element.rawValue] : tile.element.color
         let burst = quality == .perfect ? 30 : 18
         for _ in 0..<burst {
@@ -656,16 +737,16 @@ final class GameSession: ObservableObject {
     /// Moves to the next look at a Perfect-catch milestone, with a callout and a
     /// flash. Returns true when the theme changed.
     private func advanceThemeIfNeeded() -> Bool {
-        let next = GameThemes.index(forPerfectCatches: perfectCatches)
-        guard next != themeIndex else { return false }
+        let slot = GameThemes.index(forPerfectCatches: perfectCatches)
+        guard slot != themeSlot else { return false }
+        themeSlot = slot
+        let next = lookOrder[slot % lookOrder.count]
         themeIndex = next
         themeChanges += 1
         themeFlashRemaining = 0.35
         themeArt.preload(theme: next)
-        themeArt.preload(theme: GameThemes.index(forPerfectCatches: perfectCatches + GameThemes.perfectsPerThemeChange))
-        if next + 1 < GameThemes.all.count {
-            themeArt.preload(theme: next + 1)
-        }
+        let upcoming = GameThemes.index(forPerfectCatches: perfectCatches + GameThemes.perfectsPerThemeChange)
+        themeArt.preload(theme: lookOrder[upcoming % lookOrder.count])
         floatingLabels.append(FloatingLabel(
             text: GameThemes.all[next].name,
             x: playSize.width / 2,
@@ -791,39 +872,58 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// The trail glows by drawing a wide ring under a bright dot. Setting a
+    /// blurred shadow per point costs a layer per point per frame, which is the
+    /// kind of thing that drops frames at 120 Hz.
     private func drawBallTrail(y: CGFloat, radius: CGFloat, in context: CGContext) {
         for point in ballTrail {
             let progress = min(1, point.age / 0.20)
-            let dotRadius = radius * (0.30 - 0.10 * progress)
-            let rect = CGRect(x: point.x - dotRadius, y: y - dotRadius, width: dotRadius * 2, height: dotRadius * 2)
+            let dotRadius = radius * (0.34 - 0.12 * progress)
+            let halo = dotRadius * 2.2
             let alpha = 0.16 * (1 - progress)
-            context.setShadow(offset: .zero, blur: 7, color: UIColor.systemPurple.withAlphaComponent(alpha).cgColor)
-            context.setFillColor(UIColor(red: 0.72, green: 0.35, blue: 1, alpha: alpha).cgColor)
-            context.fillEllipse(in: rect)
+            context.setFillColor(UIColor(red: 0.72, green: 0.35, blue: 1, alpha: alpha * 0.45).cgColor)
+            context.fillEllipse(in: CGRect(x: point.x - halo, y: y - halo, width: halo * 2, height: halo * 2))
+            context.setFillColor(UIColor(red: 0.86, green: 0.62, blue: 1, alpha: alpha * 1.6).cgColor)
+            context.fillEllipse(in: CGRect(
+                x: point.x - dotRadius,
+                y: y - dotRadius,
+                width: dotRadius * 2,
+                height: dotRadius * 2
+            ))
         }
-        context.setShadow(offset: .zero, blur: 0, color: nil)
     }
 
-    /// A neon glow around the screen edge: steady while a multiplier is active,
-    /// pulsing with the beat, and a quick flash on every Perfect catch.
-    private func drawComboGlow(size: CGSize, now: TimeInterval, in context: CGContext) {
-        let flash = perfectFlashRemaining / 0.22
-        let beat = 0.5 + 0.5 * cos(now * 2 * .pi * audio.beatsPerMinute / 60)
-        let strength = comboGlow * (0.55 + 0.45 * CGFloat(beat)) + flash * 0.6
-        guard strength > 0.01 else { return }
-
-        let color = multiplier >= 3
-            ? UIColor(red: 1, green: 0.78, blue: 0.32, alpha: 1)
-            : UIColor(red: 0.74, green: 0.38, blue: 1, alpha: 1)
-        context.saveGState()
-        let thickness: CGFloat = 26
-        for (index, alpha) in [0.30, 0.16, 0.07].enumerated() {
-            let inset = CGFloat(index) * thickness / 3
-            context.setStrokeColor(color.withAlphaComponent(CGFloat(alpha) * min(1, strength)).cgColor)
-            context.setLineWidth(thickness / 3)
-            context.stroke(CGRect(origin: .zero, size: size).insetBy(dx: inset + thickness / 6, dy: inset + thickness / 6))
+    /// How the edge frame should look right now: the look's own accent at rest,
+    /// the combo's heat when it climbs, red as a run dies, and a flare on every
+    /// Perfect and every new look.
+    private func beamStyle(at now: TimeInterval) -> EdgeBeam.Style {
+        let flash = min(1, perfectFlashRemaining / 0.22)
+        let pop = min(1, themeFlashRemaining / 0.35)
+        let dying = min(1, deathFlashRemaining / 0.30)
+        let combo = min(1, max(0, comboGlow))
+        switch phase {
+        case .ready:
+            return EdgeBeam.Style(
+                accent: theme.accent,
+                multiplier: 1,
+                intensity: 0.18,
+                beatsPerMinute: audio.beatsPerMinute
+            )
+        case .running:
+            return EdgeBeam.Style(
+                accent: theme.accent,
+                multiplier: multiplier,
+                intensity: min(1, 0.20 + 0.46 * combo + 0.55 * flash + 0.45 * pop),
+                beatsPerMinute: audio.beatsPerMinute
+            )
+        case .gameOver:
+            return EdgeBeam.Style(
+                accent: dying > 0 ? UIColor(hex: 0xFF3355) : theme.accent,
+                multiplier: 1,
+                intensity: min(1, 0.16 + 0.90 * dying),
+                beatsPerMinute: audio.beatsPerMinute
+            )
         }
-        context.restoreGState()
     }
 
     /// Callouts are cartoon stickers: the game face, filled in colour over a thick
@@ -855,7 +955,17 @@ final class GameSession: ObservableObject {
                 .shadow: glow
             ]
             let text = label.text as NSString
-            let textSize = text.size(withAttributes: fill)
+            // Measuring the string is the expensive half of drawing a callout;
+            // its pop only needs a handful of distinct sizes.
+            let measureKey = "\(label.text)|\(Int((label.size * pop).rounded()))"
+            let textSize: CGSize
+            if let measured = labelSizes[measureKey] {
+                textSize = measured
+            } else {
+                textSize = text.size(withAttributes: fill)
+                if labelSizes.count > 200 { labelSizes.removeAll(keepingCapacity: true) }
+                labelSizes[measureKey] = textSize
+            }
             let origin = CGPoint(x: -textSize.width / 2, y: -textSize.height / 2)
             let depth = max(3, label.size * 0.13)
 
@@ -942,52 +1052,84 @@ final class GameSession: ObservableObject {
         context.restoreGState()
     }
 
-    private func drawBall(x: CGFloat, y: CGFloat, radius: CGFloat, in context: CGContext) {
-        let center = CGPoint(x: x, y: y)
-        let bounds = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
-        context.saveGState()
-        context.setShadow(offset: .zero, blur: 24, color: UIColor.systemPurple.withAlphaComponent(0.95).cgColor)
-        context.setFillColor(UIColor(red: 0.57, green: 0.16, blue: 0.91, alpha: 1).cgColor)
-        context.fillEllipse(in: bounds)
-        context.setShadow(offset: .zero, blur: 0, color: nil)
-
-        let colors = [
-            UIColor(red: 1, green: 0.88, blue: 1, alpha: 1).cgColor,
-            UIColor(red: 0.79, green: 0.42, blue: 1, alpha: 1).cgColor,
-            UIColor(red: 0.29, green: 0.035, blue: 0.54, alpha: 1).cgColor
-        ] as CFArray
-        if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.44, 1]) {
+    /// The orb, drawn once at the current size and then only ever blitted: its
+    /// two gradients and its glow would otherwise be rebuilt every frame.
+    private func orbImage(radius: CGFloat) -> UIImage {
+        if let orbSprite, abs(orbSpriteRadius - radius) < 0.5 { return orbSprite }
+        let halo = radius * 0.9
+        let side = (radius + halo) * 2
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = UIScreen.main.scale
+        format.opaque = false
+        let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { rendererContext in
+            let context = rendererContext.cgContext
+            let center = CGPoint(x: side / 2, y: side / 2)
+            let bounds = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
             context.saveGState()
-            context.addEllipse(in: bounds)
-            context.clip()
-            context.drawRadialGradient(
-                gradient,
-                startCenter: CGPoint(x: center.x - radius * 0.24, y: center.y - radius * 0.28),
-                startRadius: 0,
-                endCenter: center,
-                endRadius: radius * 1.2,
-                options: [.drawsAfterEndLocation]
-            )
+            context.setShadow(offset: .zero, blur: 24, color: UIColor.systemPurple.withAlphaComponent(0.95).cgColor)
+            context.setFillColor(UIColor(red: 0.57, green: 0.16, blue: 0.91, alpha: 1).cgColor)
+            context.fillEllipse(in: bounds)
+            context.setShadow(offset: .zero, blur: 0, color: nil)
+
+            let colors = [
+                UIColor(red: 1, green: 0.88, blue: 1, alpha: 1).cgColor,
+                UIColor(red: 0.79, green: 0.42, blue: 1, alpha: 1).cgColor,
+                UIColor(red: 0.29, green: 0.035, blue: 0.54, alpha: 1).cgColor
+            ] as CFArray
+            if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.44, 1]) {
+                context.saveGState()
+                context.addEllipse(in: bounds)
+                context.clip()
+                context.drawRadialGradient(
+                    gradient,
+                    startCenter: CGPoint(x: center.x - radius * 0.24, y: center.y - radius * 0.28),
+                    startRadius: 0,
+                    endCenter: center,
+                    endRadius: radius * 1.2,
+                    options: [.drawsAfterEndLocation]
+                )
+                context.restoreGState()
+            }
+
+            context.setStrokeColor(UIColor(red: 1, green: 0.82, blue: 1, alpha: 0.95).cgColor)
+            context.setLineWidth(1.7)
+            context.strokeEllipse(in: bounds.insetBy(dx: 0.8, dy: 0.8))
             context.restoreGState()
         }
+        orbSprite = image
+        orbSpriteRadius = radius
+        return image
+    }
 
-        context.setStrokeColor(UIColor(red: 1, green: 0.82, blue: 1, alpha: 0.95).cgColor)
-        context.setLineWidth(1.7)
-        context.strokeEllipse(in: bounds.insetBy(dx: 0.8, dy: 0.8))
-        context.restoreGState()
+    private func drawBall(x: CGFloat, y: CGFloat, radius: CGFloat, in context: CGContext) {
+        let image = orbImage(radius: radius)
+        let side = image.size.width
+        UIGraphicsPushContext(context)
+        image.draw(in: CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side))
+        UIGraphicsPopContext()
     }
 
     private func drawParticles(in context: CGContext) {
         for particle in particles {
             let progress = particle.age / particle.lifetime
-            let radius = max(0.8, 3.1 * (1 - progress))
-            let rect = CGRect(x: particle.x - radius, y: particle.y - radius, width: radius * 2, height: radius * 2)
-            let alpha = max(0, 1 - progress)
-            context.setShadow(offset: .zero, blur: 8, color: particle.color.withAlphaComponent(alpha).cgColor)
-            context.setFillColor(particle.color.withAlphaComponent(alpha).cgColor)
-            context.fillEllipse(in: rect)
+            let fade = max(0, 1 - progress)
+            let core = max(0.8, 2.6 * fade)
+            let halo = core * 2.6
+            context.setFillColor(particle.color.withAlphaComponent(fade * 0.20).cgColor)
+            context.fillEllipse(in: CGRect(
+                x: particle.x - halo,
+                y: particle.y - halo,
+                width: halo * 2,
+                height: halo * 2
+            ))
+            context.setFillColor(particle.color.withAlphaComponent(fade).cgColor)
+            context.fillEllipse(in: CGRect(
+                x: particle.x - core,
+                y: particle.y - core,
+                width: core * 2,
+                height: core * 2
+            ))
         }
-        context.setShadow(offset: .zero, blur: 0, color: nil)
     }
 }
 

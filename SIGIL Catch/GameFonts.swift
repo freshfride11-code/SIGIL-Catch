@@ -22,14 +22,26 @@ enum GameFonts {
         return UIFont(name: displayName, size: 12) != nil
     }()
 
-    /// For text drawn on the game canvas (PERFECT, SPEED UP).
+    /// For text drawn on the game canvas (PERFECT, SPEED UP). Fonts are cached at
+    /// quarter-point steps: the canvas asks for a size every frame of a callout's
+    /// pop, and building a font each time is wasted work.
     static func uiFont(size: CGFloat) -> UIFont {
-        if register(), let font = UIFont(name: displayName, size: size) {
-            return font
+        let step = Int((max(1, size) * 4).rounded())
+        if let cached = fontCache[step] { return cached }
+        let exact = CGFloat(step) / 4
+        let font: UIFont
+        if register(), let custom = UIFont(name: displayName, size: exact) {
+            font = custom
+        } else {
+            let fallback = UIFont.systemFont(ofSize: exact, weight: .black)
+            font = fallback.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: exact) } ?? fallback
         }
-        let fallback = UIFont.systemFont(ofSize: size, weight: .black)
-        return fallback.fontDescriptor.withDesign(.rounded).map { UIFont(descriptor: $0, size: size) } ?? fallback
+        fontCache[step] = font
+        return font
     }
+
+    /// Only touched from the main thread, while drawing.
+    private static var fontCache: [Int: UIFont] = [:]
 
     /// For SwiftUI text (HUD, start and game-over screens).
     static func display(_ size: CGFloat) -> Font {

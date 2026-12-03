@@ -65,6 +65,11 @@ final class GameAudio {
 
     /// Tempo of the selected music, or the fallback loop before the first run starts.
     var beatsPerMinute: Double { (arrangement ?? .layeredLoop).beatsPerMinute }
+    /// The arrangement chosen for the current run, once the bundled audio is loaded.
+    var selectedArrangement: MusicArrangement? { arrangement }
+    /// The arrangement the recommender would like next, set before a run starts.
+    /// Only used when it is loaded and was not the one just played.
+    var preferredArrangement: MusicArrangement?
     /// Semitones that move the Perfect catch tune into the loaded music's key.
     var catchToneSemitones: Int { (arrangement ?? .layeredLoop).catchToneSemitones }
     private var stemPlayers: [Stem: AVAudioPlayerNode] = [:]
@@ -170,7 +175,11 @@ final class GameAudio {
     private func selectPendingArrangement() {
         guard needsNewArrangement, !arrangements.isEmpty else { return }
         let available = MusicArrangement.allCases.filter { arrangements[$0] != nil }
-        arrangement = MusicArrangement.next(after: lastPlayedArrangement, among: available)
+        if let preferredArrangement, available.contains(preferredArrangement), preferredArrangement != lastPlayedArrangement {
+            arrangement = preferredArrangement
+        } else {
+            arrangement = MusicArrangement.next(after: lastPlayedArrangement, among: available)
+        }
         lastPlayedArrangement = arrangement
         needsNewArrangement = false
     }

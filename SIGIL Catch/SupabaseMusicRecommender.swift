@@ -20,8 +20,8 @@ final class SupabaseMusicRecommender: MusicRecommendationProviding {
     static let installationTokenKey = "sigil-catch-installation-token"
 
     /// A run's suggestion is never worth waiting for; after this the local
-    /// choice plays instead.
-    private static let timeout: TimeInterval = 1.5
+    /// choice plays instead. Nonisolated so it can be a default argument.
+    nonisolated private static let timeout: TimeInterval = 1.5
     /// How long events wait to be batched into one request.
     private static let flushDelay: Duration = .seconds(1.5)
 

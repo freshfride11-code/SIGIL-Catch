@@ -124,8 +124,9 @@ final class SupabaseMusicRecommender: MusicRecommendationProviding {
             recentArrangementIDs: context.recentArrangementIDs,
             personalizationEnabled: true
         )
+        // The edge function reads these fields at the top level of the body.
         guard let response: RemoteResponse = await post(
-            RemoteRequestEnvelope(request: request),
+            request,
             to: baseURL.appending(path: "functions/v1/music-recommendation"),
             anonKey: anonKey
         ), response.schemaVersion == 1 else {
@@ -201,8 +202,12 @@ final class SupabaseMusicRecommender: MusicRecommendationProviding {
     ) async -> T? {
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
+        // The publishable and anon keys both go in `apikey`; only a JWT-shaped
+        // key also goes in `Authorization`, which is what the gateway verifies.
         request.setValue(anonKey, forHTTPHeaderField: "apikey")
-        request.setValue("Bearer \(anonKey)", forHTTPHeaderField: "Authorization")
+        if anonKey.hasPrefix("ey") {
+            request.setValue("Bearer \(anonKey)", forHTTPHeaderField: "Authorization")
+        }
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.httpBody = try? JSONEncoder().encode(body)
         guard let (data, response) = try? await session.data(for: request),
@@ -212,10 +217,6 @@ final class SupabaseMusicRecommender: MusicRecommendationProviding {
     }
 
     // MARK: Wire format (see supabase/README.md)
-
-    private struct RemoteRequestEnvelope: Encodable {
-        let request: RemoteRequest
-    }
 
     private struct RemoteRequest: Encodable {
         let schemaVersion = 1

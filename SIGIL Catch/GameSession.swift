@@ -1058,7 +1058,7 @@ final class GameSession: ObservableObject {
             width: max(1, laneWidth - 8),
             height: tileHeight
         )
-        if let image = themeArt.tile(theme: tile.theme, element: tile.element.rawValue) {
+        if let image = themeArt.cachedTile(theme: tile.theme, element: tile.element.rawValue) {
             let padding = GameThemes.tileArtPadding
             let artRect = rect.insetBy(dx: -rect.width * padding.width, dy: -rect.height * padding.height)
             UIGraphicsPushContext(context)

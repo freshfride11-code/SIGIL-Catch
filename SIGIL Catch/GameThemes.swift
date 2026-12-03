@@ -248,6 +248,19 @@ final class ThemeArt {
         return image
     }
 
+    /// The tile only when it is already decoded. A frame never renders art: a
+    /// drawn tile is 147k shaded pixels, and waiting for them mid-run is what a
+    /// freeze feels like.
+    func cachedTile(theme: Int, element: Int) -> UIImage? {
+        let element = ((element % 4) + 4) % 4
+        return tiles[theme]?[element]
+    }
+
+    /// The backdrop only when it is already decoded, for the same reason.
+    func cachedBackground(theme: Int) -> UIImage? {
+        backgrounds[theme]
+    }
+
     /// Decodes a look's art ahead of time, so reaching it does not hitch.
     func preload(theme: Int) {
         prefetch(theme: theme)

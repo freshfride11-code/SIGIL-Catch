@@ -503,8 +503,24 @@ private struct ThemeBackground: View {
         .clipped()
         .animation(.easeInOut(duration: 0.6), value: themeIndex)
         .task(id: themeIndex) {
-            // Normally a cache hit: the next look is prepared while the run goes on.
-            backdrop = ThemeArt.shared.background(theme: themeIndex)
+            // A look's backdrop is 780 x 1688 painted pixels, and painting them
+            // on the main thread is a freeze the player feels. It is prepared on
+            // a background queue instead, and the field keeps its plain colour
+            // for the moment until the pixels land.
+            ThemeArt.shared.prefetch(theme: themeIndex)
+            if let ready = ThemeArt.shared.cachedBackground(theme: themeIndex) {
+                backdrop = ready
+                return
+            }
+            backdrop = nil
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(120))
+                guard !Task.isCancelled else { return }
+                if let ready = ThemeArt.shared.cachedBackground(theme: themeIndex) {
+                    backdrop = ready
+                    return
+                }
+            }
         }
         .accessibilityHidden(true)
     }

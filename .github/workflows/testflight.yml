@@ -194,6 +194,15 @@ jobs:
             echo "::error::The archive is signed with an Apple Development profile (get-task-allow), so TestFlight will list it and refuse to install it. The App Store Connect API key needs the Admin role to create an App Store distribution certificate and profile, or SIGN_CERT_P12 / SIGN_CERT_PASSWORD must hold an Apple Distribution certificate with its private key."
             exit 1
           fi
+          PROFILE="$APP/embedded.mobileprovision"
+          if [ -f "$PROFILE" ]; then
+            security cms -D -i "$PROFILE" > "$RUNNER_TEMP/profile.plist" 2>/dev/null || true
+            if grep -q "<key>ProvisionedDevices</key>" "$RUNNER_TEMP/profile.plist"; then
+              echo "::error::The archive carries a profile with registered devices (ad hoc or development), which TestFlight will not install. The App Store Connect API key needs the Admin role to create an App Store distribution profile, or SIGN_CERT_P12 / SIGN_CERT_PASSWORD must hold an Apple Distribution certificate with its private key."
+              exit 1
+            fi
+            plutil -extract Name raw "$RUNNER_TEMP/profile.plist" 2>/dev/null || true
+          fi
           echo "Archive is an App Store build."
           codesign -dvvv "$APP" 2>&1 | grep -E "Authority|TeamIdentifier" || true
 

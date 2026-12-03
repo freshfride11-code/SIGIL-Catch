@@ -115,6 +115,21 @@ jobs:
           rm -f "$RUNNER_TEMP/certificate.p12"
           security find-identity -v -p codesigning "$KEYCHAIN"
 
+      - name: Create a distribution certificate and profile
+        # Apple's API can make the Apple Distribution certificate and App Store
+        # profile this account cannot make by hand without a Mac: a fresh key and
+        # request, one certificate, one profile for the app, all installed here.
+        # With them the archive is a TestFlight build, signed for distribution.
+        env:
+          STORED_CERT: ${{ secrets.SIGN_CERT_P12 }}
+          STORED_PROFILE: ${{ secrets.SIGN_PROFILE_NAME }}
+        run: |
+          if [ -n "$STORED_CERT" ] || [ -n "$STORED_PROFILE" ]; then
+            echo "A stored certificate or profile is set, so none is made."
+            exit 0
+          fi
+          bash ci/distribution-signing.sh
+
       - name: Check signing identity
         run: |
           # What this machine can actually sign with, so a signing failure shows
@@ -165,19 +180,19 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          SIGN_PROFILE_NAME: ${{ secrets.SIGN_PROFILE_NAME }}
+          SIGN_PROFILE_NAME_SECRET: ${{ secrets.SIGN_PROFILE_NAME }}
         run: |
           set -o pipefail
           # Automatic signing keeps choosing a development profile for this app,
           # and TestFlight cannot install a development build. With an App Store
-          # profile's name in SIGN_PROFILE_NAME the archive is signed for
-          # distribution instead.
+          # profile's name the archive is signed for distribution instead.
+          PROFILE_NAME="${SIGN_PROFILE_NAME:-$SIGN_PROFILE_NAME_SECRET}"
           SIGN_ARGS=(CODE_SIGN_STYLE=Automatic)
-          if [ -n "$SIGN_PROFILE_NAME" ]; then
-            echo "Signing with the App Store profile: $SIGN_PROFILE_NAME"
+          if [ -n "$PROFILE_NAME" ]; then
+            echo "Signing with the App Store profile: $PROFILE_NAME"
             SIGN_ARGS=(
               CODE_SIGN_STYLE=Manual
-              "PROVISIONING_PROFILE_SPECIFIER=$SIGN_PROFILE_NAME"
+              "PROVISIONING_PROFILE_SPECIFIER=$PROFILE_NAME"
               "CODE_SIGN_IDENTITY=Apple Distribution"
             )
           fi

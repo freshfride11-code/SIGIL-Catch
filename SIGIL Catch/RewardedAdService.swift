@@ -19,6 +19,10 @@ final class RewardedAdService: NSObject, ObservableObject {
 
     private var ad: RewardedAd?
     private var isLoading = false
+    /// A reward ad unit often has no fill right after it is created, so a load
+    /// that finds nothing tries again later. Nothing in the game waits on it.
+    private static let emptyFillRetry: Duration = .seconds(45)
+    private var retryTask: Task<Void, Never>?
 
     var adUnitID: String {
         guard let stored = ApiKeyManager.shared.get(key: Self.adUnitIDKey)?
@@ -47,11 +51,23 @@ final class RewardedAdService: NSObject, ObservableObject {
                 self?.ad = loaded
                 self?.isReady = true
             } catch {
-                // No ad is a normal outcome: the run is simply over.
+                // No fill is a normal outcome: the run is simply over, and the
+                // next attempt happens on its own.
                 self?.ad = nil
                 self?.isReady = false
+                self?.scheduleRetry()
             }
             self?.isLoading = false
+        }
+    }
+
+    /// Tries again after a load with no fill, so an ad is ready for a later run.
+    private func scheduleRetry() {
+        retryTask?.cancel()
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(for: Self.emptyFillRetry)
+            guard !Task.isCancelled else { return }
+            self?.load()
         }
     }
 

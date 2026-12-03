@@ -279,7 +279,9 @@ struct ContentView: View {
                     .allowsHitTesting(false)
             }
 
-            if game.canRevive {
+            // Shown only when an ad is loaded, so the panel never offers a
+            // revive that cannot be watched.
+            if game.canRevive, ads.isReady {
                 reviveOffer
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
@@ -320,7 +322,7 @@ struct ContentView: View {
             HStack(spacing: 7) {
                 Image(systemName: "play.rectangle.fill")
                     .font(.system(size: 15, weight: .black))
-                Text(verbatim: ads.isReady ? "WATCH AD TO REVIVE" : "REVIVE LOADING…")
+                Text(verbatim: "WATCH AD TO REVIVE")
                     .font(GameFonts.display(16))
                     .tracking(0.8)
             }
@@ -334,9 +336,7 @@ struct ContentView: View {
             .shadow(color: ArcadePalette.lime.opacity(0.55), radius: 10)
         }
         .buttonStyle(.plain)
-        .disabled(!ads.isReady)
-        .opacity(ads.isReady ? 1 : 0.55)
-        .accessibilityLabel(ads.isReady ? "Watch an ad to revive this run" : "The revive ad is loading")
+        .accessibilityLabel("Watch an ad to revive this run")
     }
 
     private func nearMissBadge(_ hint: String) -> some View {

@@ -925,16 +925,26 @@ final class GameSession: ObservableObject {
 
     /// The trail glows by drawing a wide ring under a bright dot. Setting a
     /// blurred shadow per point costs a layer per point per frame, which is the
-    /// kind of thing that drops frames at 120 Hz.
+    /// kind of thing that drops frames at 120 Hz — and a colour per point is
+    /// another allocation per point, so the alpha is set instead.
     private func drawBallTrail(y: CGFloat, radius: CGFloat, in context: CGContext) {
+        guard !ballTrail.isEmpty else { return }
+        context.saveGState()
+        context.setFillColor(UIColor(red: 0.72, green: 0.35, blue: 1, alpha: 1).cgColor)
         for point in ballTrail {
             let progress = min(1, point.age / 0.20)
             let dotRadius = radius * (0.34 - 0.12 * progress)
             let halo = dotRadius * 2.2
             let alpha = 0.16 * (1 - progress)
-            context.setFillColor(UIColor(red: 0.72, green: 0.35, blue: 1, alpha: alpha * 0.45).cgColor)
+            context.setAlpha(alpha * 0.45)
             context.fillEllipse(in: CGRect(x: point.x - halo, y: y - halo, width: halo * 2, height: halo * 2))
-            context.setFillColor(UIColor(red: 0.86, green: 0.62, blue: 1, alpha: alpha * 1.6).cgColor)
+        }
+        context.setFillColor(UIColor(red: 0.86, green: 0.62, blue: 1, alpha: 1).cgColor)
+        for point in ballTrail {
+            let progress = min(1, point.age / 0.20)
+            let dotRadius = radius * (0.34 - 0.12 * progress)
+            let alpha = 0.16 * (1 - progress)
+            context.setAlpha(min(1, alpha * 1.6))
             context.fillEllipse(in: CGRect(
                 x: point.x - dotRadius,
                 y: y - dotRadius,
@@ -942,6 +952,7 @@ final class GameSession: ObservableObject {
                 height: dotRadius * 2
             ))
         }
+        context.restoreGState()
     }
 
     /// How the edge frame should look right now: the look's own accent at rest,
@@ -1160,20 +1171,25 @@ final class GameSession: ObservableObject {
         UIGraphicsPopContext()
     }
 
+    /// The sparks fade by alpha, not by another colour for every spark: a burst
+    /// is thirty of them and they all move at once.
     private func drawParticles(in context: CGContext) {
+        guard !particles.isEmpty else { return }
+        context.saveGState()
         for particle in particles {
             let progress = particle.age / particle.lifetime
             let fade = max(0, 1 - progress)
             let core = max(0.8, 2.6 * fade)
             let halo = core * 2.6
-            context.setFillColor(particle.color.withAlphaComponent(fade * 0.20).cgColor)
+            context.setFillColor(particle.color.cgColor)
+            context.setAlpha(fade * 0.20)
             context.fillEllipse(in: CGRect(
                 x: particle.x - halo,
                 y: particle.y - halo,
                 width: halo * 2,
                 height: halo * 2
             ))
-            context.setFillColor(particle.color.withAlphaComponent(fade).cgColor)
+            context.setAlpha(fade)
             context.fillEllipse(in: CGRect(
                 x: particle.x - core,
                 y: particle.y - core,
@@ -1181,6 +1197,7 @@ final class GameSession: ObservableObject {
                 height: core * 2
             ))
         }
+        context.restoreGState()
     }
 }
 

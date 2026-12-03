@@ -52,6 +52,12 @@ struct EdgeBeam {
     private var cachedHeight: CGFloat = -1
     private var cachedCorner: CGFloat = -1
     private var cachedPerimeter: Perimeter?
+    /// The bloom's gradient, kept between frames: building one every frame is an
+    /// allocation the run cannot afford, so it is only rebuilt when the colour
+    /// changes or the glow moves a step.
+    private var cachedGradient: CGGradient?
+    private var cachedGradientTint: UIColor?
+    private var cachedGradientStep = -1
 
     // MARK: Drawing
 
@@ -63,16 +69,13 @@ struct EdgeBeam {
         let tint = Self.tint(for: style)
         let strength = Self.strength(style: style, now: now)
         let band = min(46, min(size.width, size.height) * 0.11)
-        let color = tint.withAlphaComponent(0.30 * strength)
-        guard let fade = CGGradient(
-            colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: [
-                color.cgColor,
-                tint.withAlphaComponent(0.09 * strength).cgColor,
-                tint.withAlphaComponent(0).cgColor
-            ] as CFArray,
-            locations: [0, 0.34, 1]
-        ) else { return }
+        let step = Int((min(1, max(0, strength)) * 24).rounded())
+        if cachedGradient == nil || cachedGradientStep != step || cachedGradientTint != tint {
+            cachedGradient = Self.makeBloom(tint: tint, strength: CGFloat(step) / 24)
+            cachedGradientTint = tint
+            cachedGradientStep = step
+        }
+        guard let fade = cachedGradient else { return }
 
         context.saveGState()
         context.clip(to: CGRect(origin: .zero, size: size))
@@ -114,6 +117,8 @@ struct EdgeBeam {
 
         let perimeter = self.perimeter(width: size.width, height: size.height, corner: corner)
         let head = tint.mixed(with: .white, amount: 0.65)
+        context.saveGState()
+        context.setFillColor(head.cgColor)
         for index in 0..<2 {
             let direction: CGFloat = index == 0 ? 1 : -1
             let speed: CGFloat = index == 0 ? 0.085 : 0.052
@@ -126,9 +131,8 @@ struct EdgeBeam {
                 let point = perimeter.point(atDistance: distance)
                 let fade = (1 - back) * (1 - back)
                 let radius = (3.4 - 2.4 * back) * (0.55 + 0.45 * strength)
-                context.setFillColor(
-                    head.withAlphaComponent(fade * 0.90 * strength).cgColor
-                )
+                // The alpha is set instead of a colour being made for every dot.
+                context.setAlpha(fade * 0.90 * strength)
                 context.fillEllipse(in: CGRect(
                     x: point.x - radius,
                     y: point.y - radius,
@@ -137,6 +141,21 @@ struct EdgeBeam {
                 ))
             }
         }
+        context.restoreGState()
+    }
+
+    /// The bloom's gradient for one colour and glow step, made only when the
+    /// cached one no longer matches.
+    private static func makeBloom(tint: UIColor, strength: CGFloat) -> CGGradient? {
+        CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: [
+                tint.withAlphaComponent(0.30 * strength).cgColor,
+                tint.withAlphaComponent(0.09 * strength).cgColor,
+                tint.withAlphaComponent(0).cgColor
+            ] as CFArray,
+            locations: [0, 0.34, 1]
+        )
     }
 
     // MARK: Style

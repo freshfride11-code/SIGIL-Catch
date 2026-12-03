@@ -147,16 +147,50 @@ security create-keychain -p "$PASSWORD" "$KEYCHAIN"
 security set-keychain-settings -lut 21600 "$KEYCHAIN"
 security unlock-keychain -p "$PASSWORD" "$KEYCHAIN"
 security default-keychain -s "$KEYCHAIN"
-openssl pkcs12 -export \
-  -inkey "$RUNNER_TEMP/distribution.key" \
-  -in "$RUNNER_TEMP/distribution.pem" \
-  -out "$RUNNER_TEMP/distribution.p12" \
-  -passout pass:"$PASSWORD" 2>/dev/null \
-  || die "Could not pair the certificate with its key."
-security import "$RUNNER_TEMP/distribution.p12" -k "$KEYCHAIN" -P "$PASSWORD" -T /usr/bin/codesign
-security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHAIN" > /dev/null
-rm -f "$RUNNER_TEMP/distribution.p12"
+
+# macOS accepts a legacy .p12 (RC2 with an SHA-1 MAC) and refuses a modern one
+# with "MAC verification failed". OpenSSL 3 makes the legacy form on request,
+# so it is preferred when it is installed, and the system one is the fallback.
+P12="$RUNNER_TEMP/distribution.p12"
+made_p12=0
+for candidate in /usr/local/opt/openssl@3/bin/openssl /opt/homebrew/opt/openssl@3/bin/openssl; do
+  if [ -x "$candidate" ]; then
+    say "Pairing the certificate with its key through $candidate"
+    if "$candidate" pkcs12 -export -legacy \
+      -inkey "$RUNNER_TEMP/distribution.key" \
+      -in "$RUNNER_TEMP/distribution.pem" \
+      -out "$P12" -passout pass:"$PASSWORD" 2>/dev/null; then
+      made_p12=1
+      break
+    fi
+  fi
+done
+if [ "$made_p12" = 0 ]; then
+  say "Pairing the certificate with its key through the system openssl"
+  openssl pkcs12 -export \
+    -inkey "$RUNNER_TEMP/distribution.key" \
+    -in "$RUNNER_TEMP/distribution.pem" \
+    -out "$P12" -passout pass:"$PASSWORD" 2>/dev/null \
+    || die "Could not pair the certificate with its key."
+fi
+
+imported=0
+if [ -f "$P12" ] && security import "$P12" -k "$KEYCHAIN" -P "$PASSWORD" -T /usr/bin/codesign 2>/dev/null; then
+  imported=1
+fi
+if [ "$imported" = 0 ]; then
+  # The pair is refused as a .p12; the certificate and its key go in on their own.
+  say "The .p12 was refused, so the certificate and its key are imported separately"
+  security import "$RUNNER_TEMP/distribution.pem" -k "$KEYCHAIN" -f pem -T /usr/bin/codesign 2>/dev/null || true
+  security import "$RUNNER_TEMP/distribution.key" -k "$KEYCHAIN" -f pem -T /usr/bin/codesign 2>/dev/null || true
+fi
+
+security set-key-partition-list -S apple-tool:,apple: -s -k "$PASSWORD" "$KEYCHAIN" > /dev/null 2>&1 || true
+rm -f "$P12"
+say "Identities this run can sign with"
 security find-identity -v -p codesigning "$KEYCHAIN" || true
+security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "Apple Distribution" \
+  || die "The distribution certificate could not be installed in the keychain. Identities: $(security find-identity -v -p codesigning "$KEYCHAIN" 2>&1)"
 
 # 4. The app's own App Store profile, using that certificate.
 say "Looking up the app's bundle id"

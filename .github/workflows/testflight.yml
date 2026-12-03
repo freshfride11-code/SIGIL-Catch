@@ -165,8 +165,22 @@ jobs:
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          SIGN_PROFILE_NAME: ${{ secrets.SIGN_PROFILE_NAME }}
         run: |
           set -o pipefail
+          # Automatic signing keeps choosing a development profile for this app,
+          # and TestFlight cannot install a development build. With an App Store
+          # profile's name in SIGN_PROFILE_NAME the archive is signed for
+          # distribution instead.
+          SIGN_ARGS=(CODE_SIGN_STYLE=Automatic)
+          if [ -n "$SIGN_PROFILE_NAME" ]; then
+            echo "Signing with the App Store profile: $SIGN_PROFILE_NAME"
+            SIGN_ARGS=(
+              CODE_SIGN_STYLE=Manual
+              "PROVISIONING_PROFILE_SPECIFIER=$SIGN_PROFILE_NAME"
+              "CODE_SIGN_IDENTITY=Apple Distribution"
+            )
+          fi
           xcodebuild archive \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
@@ -178,7 +192,7 @@ jobs:
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
-            CODE_SIGN_STYLE=Automatic \
+            "${SIGN_ARGS[@]}" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             | tee "$RUNNER_TEMP/archive.log" | grep -E "error|warning: .*sign|ARCHIVE" || true
           test -d "$RUNNER_TEMP/Ballaster.xcarchive" || { tail -200 "$RUNNER_TEMP/archive.log"; exit 1; }

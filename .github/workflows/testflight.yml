@@ -179,6 +179,8 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
+            CODE_SIGN_IDENTITY="Apple Distribution" \
+            AD_HOC_CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             | tee "$RUNNER_TEMP/archive.log" | grep -E "error|warning: .*sign|ARCHIVE" || true
           test -d "$RUNNER_TEMP/Ballaster.xcarchive" || { tail -200 "$RUNNER_TEMP/archive.log"; exit 1; }

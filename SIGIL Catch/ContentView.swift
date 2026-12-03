@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var game = GameSession()
     @StateObject private var gameCenter = GameCenterService()
+    @StateObject private var ads = RewardedAdService()
     @Environment(\.requestReview) private var requestReview
     @State private var promptBounce = false
     @State private var retryPulse = false
@@ -100,7 +101,6 @@ struct ContentView: View {
 
                     if game.phase == .gameOver, let reason = game.endReason {
                         gameOverPanel(reason: reason)
-                            .allowsHitTesting(false)
                             .position(x: fieldWidth / 2, y: geometry.size.height * 0.46)
                             .transition(.scale(scale: 0.4).combined(with: .opacity))
                     }
@@ -113,6 +113,9 @@ struct ContentView: View {
         .statusBarHidden(false)
         .task {
             gameCenter.authenticate()
+            // One ad is loaded in the background, so the game-over panel can
+            // offer a revive without waiting on the network.
+            ads.start()
             // Decode the opening looks before the first run needs them.
             ThemeArt.shared.prefetch(theme: 0)
             ThemeArt.shared.prefetch(theme: 1)
@@ -261,8 +264,10 @@ struct ContentView: View {
                 tracking: 3
             )
             .rotationEffect(.degrees(-6))
+            .allowsHitTesting(false)
 
             scoreCard
+                .allowsHitTesting(false)
 
             if let hint = GameRules.nearMissHint(
                 score: game.score,
@@ -271,6 +276,12 @@ struct ContentView: View {
                 order: game.lookOrder
             ) {
                 nearMissBadge(hint)
+                    .allowsHitTesting(false)
+            }
+
+            if game.canRevive {
+                reviveOffer
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
 
             ArcadeLabel(
@@ -289,10 +300,43 @@ struct ContentView: View {
                 }
             }
             .onDisappear { retryPulse = false }
+            .allowsHitTesting(false)
         }
         .multilineTextAlignment(.center)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
         .accessibilityLabel("\(reason.rawValue). Score \(game.score), best \(game.bestScore). Tap to play again")
+    }
+
+    /// One optional reward a run, and the only place an ad can appear: a
+    /// player who taps it and watches to the end carries the run on. It is shown
+    /// only on the game-over panel, never during a run.
+    private var reviveOffer: some View {
+        Button {
+            game.playSettingsFeedback()
+            ads.present {
+                game.revive(at: ProcessInfo.processInfo.systemUptime)
+            }
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "play.rectangle.fill")
+                    .font(.system(size: 15, weight: .black))
+                Text(verbatim: ads.isReady ? "WATCH AD TO REVIVE" : "REVIVE LOADING…")
+                    .font(GameFonts.display(16))
+                    .tracking(0.8)
+            }
+            .foregroundStyle(ArcadePalette.ink)
+            .padding(.horizontal, 17)
+            .padding(.vertical, 8)
+            .background(ArcadePalette.lime, in: Capsule())
+            .overlay(Capsule().stroke(ArcadePalette.ink, lineWidth: 2.5))
+            .compositingGroup()
+            .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+            .shadow(color: ArcadePalette.lime.opacity(0.55), radius: 10)
+        }
+        .buttonStyle(.plain)
+        .disabled(!ads.isReady)
+        .opacity(ads.isReady ? 1 : 0.55)
+        .accessibilityLabel(ads.isReady ? "Watch an ad to revive this run" : "The revive ad is loading")
     }
 
     private func nearMissBadge(_ hint: String) -> some View {

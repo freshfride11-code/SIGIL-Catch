@@ -1,0 +1,92 @@
+import GoogleMobileAds
+import UIKit
+
+/// Optional rewarded ads: at most one per run, offered only on the game-over
+/// panel and only when the player taps it. No ad ever appears during a run, no
+/// banner is drawn, and nothing here reads or changes gameplay: no score, pace,
+/// collision, tile generation, difficulty or revive eligibility depends on ad
+/// availability, on what an ad is worth, or on anything an ad network returns.
+@MainActor
+final class RewardedAdService: NSObject, ObservableObject {
+    /// Where the rewarded ad unit id lives. The AdMob test unit is used until a
+    /// real one is entered, so development never serves live ads.
+    static let adUnitIDKey = "ADMOB_REWARDED_AD_UNIT_ID"
+    static let testAdUnitID = "ca-app-pub-3940256099942544/1712485313"
+
+    /// True when an ad has finished loading, so the offer can be shown.
+    @Published private(set) var isReady = false
+
+    private var ad: RewardedAd?
+    private var isLoading = false
+
+    var adUnitID: String {
+        guard let stored = ApiKeyManager.shared.get(key: Self.adUnitIDKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines), !stored.isEmpty else {
+            return Self.testAdUnitID
+        }
+        return stored
+    }
+
+    /// Starts the SDK and loads the first ad as the app opens, so one is ready
+    /// by the time a run ends. Creating or failing to create an ad changes
+    /// nothing outside this class.
+    func start() {
+        MobileAds.shared.start()
+        load()
+    }
+
+    func load() {
+        guard !isLoading, ad == nil else { return }
+        isLoading = true
+        let adUnitID = adUnitID
+        Task { [weak self] in
+            do {
+                let loaded = try await RewardedAd.load(with: adUnitID, request: Request())
+                loaded.fullScreenContentDelegate = self
+                self?.ad = loaded
+                self?.isReady = true
+            } catch {
+                // No ad is a normal outcome: the run is simply over.
+                self?.ad = nil
+                self?.isReady = false
+            }
+            self?.isLoading = false
+        }
+    }
+
+    /// Shows the ad on the game-over panel. The reward closure runs only once
+    /// the player has earned it, so a dismissed or failed ad never revives a
+    /// run for free.
+    func present(earned: @escaping () -> Void) {
+        guard let ad, let root = Self.rootViewController() else { return }
+        self.ad = nil
+        isReady = false
+        ad.present(from: root) {
+            earned()
+        }
+    }
+
+    private static func rootViewController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        for scene in scenes {
+            for window in scene.windows where window.isKeyWindow {
+                return window.rootViewController
+            }
+        }
+        return nil
+    }
+}
+
+extension RewardedAdService: FullScreenContentDelegate {
+    func adDidDismissFullScreenContent(_ ad: FullScreenPresentingAd) {
+        self.ad = nil
+        isReady = false
+        load()
+    }
+
+    func ad(_ ad: FullScreenPresentingAd, didFailToPresentFullScreenContentWithError error: Error) {
+        self.ad = nil
+        isReady = false
+        load()
+    }
+}

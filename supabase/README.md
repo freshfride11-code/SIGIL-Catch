@@ -1,0 +1,49 @@
+# Supabase backend
+
+The music recommendation service: two edge functions and three tables, holding
+aggregate counters only.
+
+## 1. Create the database objects
+
+In the Supabase dashboard, open **SQL Editor**, paste `schema.sql` and run it. It
+creates `recommendation_events`, `region_installations` and
+`recommendation_tallies`, plus `record_recommendation_event` and
+`purge_old_recommendation_events`.
+
+## 2. Deploy the functions
+
+```bash
+supabase functions deploy music-recommendation
+supabase functions deploy music-events
+```
+
+Both use the `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` that Supabase
+provides to an edge function. Nothing needs configuring by hand.
+
+## 3. Point the app at it
+
+In SIGIL Catch, open **Settings** and enter the two keys the app asks for:
+
+- `SUPABASE_URL` — the project URL, e.g. `https://abcdefgh.supabase.co`
+- `SUPABASE_ANON_KEY` — the project's **anon public** key (Project Settings >
+  API Keys). Never the service role key: that one stays on the server.
+
+Until both are entered the game plays exactly as before, with the local random
+track choice and nothing sent anywhere.
+
+## What is stored, and for how long
+
+- `recommendation_events`: one short-lived row per event, with a pseudonymous
+  installation token and a coarse region code. Default retention is **30 days**;
+  schedule `select public.purge_old_recommendation_events();` daily.
+- `region_installations`: one row per distinct install per region, so the fifth
+  contribution makes a region count and a single player replaying many rounds
+  does not.
+- `recommendation_tallies`: positive, negative and exposure counters. Exposure
+  never counts as approval.
+
+## What is never sent
+
+The device model, a score, a run's failure reason, a missed tile, a revive or any
+ad interaction or ad revenue. Turning **Personalized music** off in Settings stops
+requests and clears what the device learned.

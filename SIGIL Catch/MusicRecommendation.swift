@@ -47,8 +47,12 @@ enum RecommendationEvent: Equatable {
 protocol MusicRecommendationProviding {
     /// The last validated answer kept on this device. Never waits on the network.
     func cachedRecommendation() -> MusicRecommendation?
+    /// The cached pick as a playable arrangement, for the next run to prefer.
+    func cachedArrangement() -> MusicArrangement?
     func recommendation(for context: RecommendationContext) async -> MusicRecommendation?
     func record(_ event: RecommendationEvent) async
+    /// Forgets everything this device has learned about music choices.
+    func resetStoredData()
 }
 
 // MARK: - Scoring
@@ -167,6 +171,18 @@ final class LocalMusicRecommender: MusicRecommendationProviding {
     /// The cached pick as a playable arrangement, for the next run to prefer.
     func cachedArrangement() -> MusicArrangement? {
         cachedRecommendation().flatMap { MusicArrangement.withIdentifier($0.arrangementID) }
+    }
+
+    /// Keeps a validated answer for the next run to prefer. An id this app
+    /// cannot play is never stored.
+    func store(_ recommendation: MusicRecommendation) {
+        guard MusicArrangement.withIdentifier(recommendation.arrangementID) != nil else { return }
+        save(recommendation, key: Self.cacheKey)
+    }
+
+    /// Exposure counts per arrangement, blended with a regional aggregate.
+    func tallies() -> [String: RecommendationTally] {
+        storedTallies()
     }
 
     func recommendation(for context: RecommendationContext) async -> MusicRecommendation? {

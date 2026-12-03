@@ -105,7 +105,7 @@ final class GameSession: ObservableObject {
     private var themeSlot = 0
     /// Personalized music: on by default. Off means random tracks and nothing stored.
     @Published private(set) var personalizedMusic: Bool
-    private let recommender: LocalMusicRecommender
+    private let recommender: any MusicRecommendationProviding
     /// The best score when this run started.
     private var bestAtRunStart = 0
     /// Tiles caught this run. Difficulty and the catch tune follow this, not the
@@ -172,6 +172,16 @@ final class GameSession: ObservableObject {
     private var musicMixCatches = -1
     /// Whether this run's track has been handed to the recommender yet.
     private var notedArrangementForRun = false
+    /// One optional revive a run, offered only from the game-over panel.
+    @Published private(set) var revivesUsed = false
+    /// Whether this run has been counted in `runsPlayed`; a revived run counts once.
+    private var runCounted = false
+
+    /// True when the game-over panel may offer a revive: the run is over and
+    /// none has been used. Whether an ad is ready never changes this.
+    var canRevive: Bool {
+        phase == .gameOver && !revivesUsed
+    }
 
     private let defaults: UserDefaults
 
@@ -189,7 +199,10 @@ final class GameSession: ObservableObject {
         screenShakeEnabled = defaults.object(forKey: Self.screenShakeKey) as? Bool ?? true
         runsPlayed = defaults.integer(forKey: ReviewPrompt.runsKey)
         personalizedMusic = defaults.object(forKey: Self.personalizedMusicKey) as? Bool ?? true
-        recommender = LocalMusicRecommender(defaults: defaults)
+        recommender = SupabaseMusicRecommender(
+            local: LocalMusicRecommender(defaults: defaults),
+            defaults: defaults
+        )
     }
 
     /// Sound effects are the master audio switch; turning them off also mutes music.
@@ -311,6 +324,8 @@ final class GameSession: ObservableObject {
         lastPerfectChimeTime = nil
         lastCatchToneTime = nil
         musicMixCatches = -1
+        revivesUsed = false
+        runCounted = false
         combo.reset()
         multiplier = 1
         perfectStreak = 0
@@ -803,8 +818,12 @@ final class GameSession: ObservableObject {
         shieldArmed = false
         combo.reset()
 
-        runsPlayed += 1
-        defaults.set(runsPlayed, forKey: ReviewPrompt.runsKey)
+        // A run revived once still counts as a single run played.
+        if !runCounted {
+            runCounted = true
+            runsPlayed += 1
+            defaults.set(runsPlayed, forKey: ReviewPrompt.runsKey)
+        }
         if ReviewPrompt.shouldAsk(
             runsPlayed: runsPlayed,
             isNewBest: isNewBest,
@@ -819,6 +838,27 @@ final class GameSession: ObservableObject {
         }
         if hapticsEnabled {
             haptics.play(.gameOver)
+        }
+    }
+
+    /// Carries a run on after the game-over panel, once the player has watched
+    /// the whole rewarded ad. The tile that ended the run is cleared and play
+    /// resumes from where it was; score, tiles caught and Perfects stay.
+    func revive(at now: TimeInterval) {
+        guard phase == .gameOver, !revivesUsed else { return }
+        revivesUsed = true
+        let radius = ballRadius(in: playSize)
+        let ballY = GameRules.ballY(fieldHeight: playSize.height)
+        tiles.removeAll {
+            GameRules.hasMissedTile(tileTop: $0.top, ballY: ballY, ballRadius: radius)
+        }
+        endReason = nil
+        lastFrameTime = now
+        deathFlashRemaining = 0
+        deathShakeRemaining = 0
+        phase = .running
+        if musicAllowed {
+            audio.startMusic(mix: currentMusicMix)
         }
     }
 

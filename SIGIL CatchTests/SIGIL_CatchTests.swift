@@ -351,10 +351,31 @@ struct SIGIL_CatchTests {
         #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 5) - 349.23) < 0.05)
     }
 
+    @Test func uploadedTrackUsesItsEstimatedTempoAndFMinorCompatibleCatchTune() {
+        #expect(MusicArrangement.uploadedTrack.beatsPerMinute == 92.3)
+        #expect(MusicArrangement.uploadedTrack.catchToneSemitones == 3)
+        #expect(MusicArrangement.uploadedTrack.resourceNames == ["music_uploaded_track"])
+        #expect(MusicArrangement.withIdentifier("uploaded_track") == .uploadedTrack)
+        // C-major pentatonic shifted by three semitones becomes Eb-major pentatonic.
+        #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 3) - 311.13) < 0.05)
+    }
+
+    @Test func secondUploadedTrackPreservesItsFullFMajorRecording() {
+        #expect(MusicArrangement.uploadedTrackTwo.beatsPerMinute == 143.6)
+        #expect(MusicArrangement.uploadedTrackTwo.catchToneSemitones == 5)
+        #expect(MusicArrangement.uploadedTrackTwo.resourceNames == ["music_uploaded_track_2"])
+        #expect(MusicArrangement.withIdentifier("uploaded_track_2") == .uploadedTrackTwo)
+        #expect(GameAudio.maximumExtendedSongSeconds >= 185.13)
+        // C-major pentatonic shifted up five semitones is F-major pentatonic.
+        #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 5) - 349.23) < 0.05)
+    }
+
     @Test func aDroppedInSongIsPreferredOverTheLayeredLoop() {
         let loop: Set = ["music_melody", "music_drums", "music_bass"]
         #expect(MusicArrangement.preferred(available: loop) == .layeredLoop)
         #expect(MusicArrangement.preferred(available: loop.union(["music_song"])) == .song)
+        #expect(MusicArrangement.preferred(available: loop.union(["music_uploaded_track"])) == .uploadedTrack)
+        #expect(MusicArrangement.preferred(available: loop.union(["music_uploaded_track_2"])) == .uploadedTrackTwo)
         #expect(MusicArrangement.preferred(available: loop.union(["music_song", "music_song_instrumental", "music_song_vocals"])) == .songStems)
         // Half a pair of stems falls back to the full mix, or to the loop.
         #expect(MusicArrangement.preferred(available: loop.union(["music_song", "music_song_vocals"])) == .song)
@@ -363,8 +384,8 @@ struct SIGIL_CatchTests {
     }
 
     @Test func soundtrackCatalogShufflesEveryCompleteSongAndUsesLayeredFallback() {
-        let bundled = Set(["music_song_instrumental", "music_song_vocals", "music_afrobeat", "music_melody", "music_drums", "music_bass"])
-        #expect(MusicArrangement.playable(available: bundled) == [.songStems, .afrobeat])
+        let bundled = Set(["music_song_instrumental", "music_song_vocals", "music_afrobeat", "music_uploaded_track", "music_uploaded_track_2", "music_melody", "music_drums", "music_bass"])
+        #expect(MusicArrangement.playable(available: bundled) == [.songStems, .afrobeat, .uploadedTrack, .uploadedTrackTwo])
         #expect(MusicArrangement.playable(available: ["music_melody", "music_drums", "music_bass"]) == [.layeredLoop])
     }
 

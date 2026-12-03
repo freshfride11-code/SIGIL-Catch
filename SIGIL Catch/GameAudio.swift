@@ -29,6 +29,8 @@ final class GameAudio {
         case songInstrumental = "song_instrumental"
         case songVocals = "song_vocals"
         case afrobeat
+        case uploadedTrack = "uploaded_track"
+        case uploadedTrackTwo = "uploaded_track_2"
 
         var resourceName: String { "music_" + rawValue }
 
@@ -48,6 +50,8 @@ final class GameAudio {
     nonisolated static let maximumSongSeconds: Double = 120
     /// The continuous Afrobeat excerpt starts at 0:34 and runs to the source end.
     nonisolated static let maximumAfrobeatSeconds: Double = 180
+    /// The second owner-supplied recording is about 185 s; keep it whole on loop.
+    nonisolated static let maximumExtendedSongSeconds: Double = 190
     /// A finished song stretches less than the instrumental loop: vocals warble
     /// when sped up much.
     private static let songTempoShare: Float = 0.5
@@ -287,7 +291,7 @@ final class GameAudio {
         case .melody: mix.melody
         case .drums: mix.drums
         case .bass: mix.bass
-        case .song, .songInstrumental, .afrobeat: 1
+        case .song, .songInstrumental, .afrobeat, .uploadedTrack, .uploadedTrackTwo: 1
         case .songVocals: mix.vocals
         }
     }
@@ -352,10 +356,14 @@ final class GameAudio {
         for arrangement in MusicArrangement.playable(available: availableNames) {
             let stems = arrangement.resourceNames.compactMap(Stem.init(resourceName:))
             // Cap songs to keep decoded audio memory in check (about 21 MB per
-            // minute per file). The longer Afrobeat source cut gets its own cap.
-            let maximumDuration = arrangement == .layeredLoop
-                ? loopSeconds
-                : (arrangement == .afrobeat ? maximumAfrobeatSeconds : maximumSongSeconds)
+            // minute per file); the long owner-supplied cuts get dedicated caps.
+            let maximumDuration: Double
+            switch arrangement {
+            case .layeredLoop: maximumDuration = loopSeconds
+            case .afrobeat: maximumDuration = maximumAfrobeatSeconds
+            case .uploadedTrackTwo: maximumDuration = maximumExtendedSongSeconds
+            default: maximumDuration = maximumSongSeconds
+            }
             let exactFrames = AVAudioFrameCount(
                 stereo.sampleRate * maximumDuration
             )

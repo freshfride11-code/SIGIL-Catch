@@ -371,6 +371,10 @@ struct MusicMix: Equatable {
 ///   first and opening up as the run builds.
 /// - `afrobeat`: one continuous excerpt of the supplied song in `music_afrobeat`,
 ///   beginning at 0:34 and running to the recording's end.
+/// - `uploadedTrack`: one full-mix song in `music_uploaded_track`; its measured
+///   tempo is about 92 BPM and its tonal center is F minor.
+/// - `uploadedTrackTwo`: one full-mix song in `music_uploaded_track_2`; about
+///   144 BPM in F major, with a dedicated load cap to preserve its full length.
 /// - `layeredLoop`: the original 30 s loop split into melody, drums and bass.
 /// Each file may be .m4a, .mp3 or .wav. Add future songs here with their asset,
 /// tempo and key so the run-start shuffle can include them automatically.
@@ -378,6 +382,8 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     case songStems
     case song
     case afrobeat
+    case uploadedTrack
+    case uploadedTrackTwo
     case layeredLoop
 
     var resourceNames: [String] {
@@ -385,6 +391,8 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         case .songStems: ["music_song_instrumental", "music_song_vocals"]
         case .song: ["music_song"]
         case .afrobeat: ["music_afrobeat"]
+        case .uploadedTrack: ["music_uploaded_track"]
+        case .uploadedTrackTwo: ["music_uploaded_track_2"]
         case .layeredLoop: ["music_melody", "music_drums", "music_bass"]
         }
     }
@@ -397,6 +405,8 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         case .songStems: return "song_stems"
         case .song: return "song"
         case .afrobeat: return "afrobeat"
+        case .uploadedTrack: return "uploaded_track"
+        case .uploadedTrackTwo: return "uploaded_track_2"
         case .layeredLoop: return "layered_loop"
         }
     }
@@ -410,6 +420,8 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         switch self {
         case .songStems, .song: GameRules.songBeatsPerMinute
         case .afrobeat: 112.5
+        case .uploadedTrack: 92.3
+        case .uploadedTrackTwo: 143.6
         case .layeredLoop: 128
         }
     }
@@ -419,6 +431,9 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         switch self {
         case .songStems, .song: GameRules.songKeySemitonesFromC
         case .afrobeat: 5
+        // F minor's notes fit the game's C-major pentatonic chime shifted to Eb.
+        case .uploadedTrack: 3
+        case .uploadedTrackTwo: 5
         case .layeredLoop: 0
         }
     }

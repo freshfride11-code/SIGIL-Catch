@@ -25,8 +25,19 @@ class ApiKeyManager {
     // MARK: - Properties
     
     // Use the app's bundle identifier as the service name
+    /// Fixed, so a change of bundle id cannot hide a key entered before it: a
+    /// signed test build ran under another id and filed its keys there.
     private var service: String {
-        return Bundle.main.bundleIdentifier ?? "com.projectname.apiKeys"
+        return "com.allentackie.ballaster"
+    }
+
+    /// The services a key may have been stored under before this was fixed.
+    private var legacyServices: [String] {
+        var services = ["com.allentackie.sigilcatch", "com.projectname.apiKeys"]
+        if let bundleId = Bundle.main.bundleIdentifier {
+            services.append(bundleId)
+        }
+        return services.filter { $0 != service }
     }
     
     // UserDefaults key to track initialization
@@ -49,24 +60,41 @@ class ApiKeyManager {
     /// - Parameter key: The key name (e.g., "OPENAI_API_KEY")
     /// - Returns: The API key value, or nil if not found
     func get(key: String) -> String? {
-        print("calling get")
-        let query: [String: Any] = [
+        if let value = storedValue(for: key, service: service) { return value }
+        // A key entered under an older service is copied to the fixed one, so it
+        // opens on every build from now on.
+        for legacy in legacyServices {
+            guard let value = storedValue(for: key, service: legacy) else { continue }
+            var add = keyQuery(key, service: service)
+            add[kSecValueData as String] = Data(value.utf8)
+            SecItemAdd(add as CFDictionary, nil)
+            return value
+        }
+        return nil
+    }
+
+    private func keyQuery(_ key: String, service: String) -> [String: Any] {
+        [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrAccount as String: key,
-            kSecReturnData as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
+            kSecAttrAccount as String: key
         ]
-        
+    }
+
+    private func storedValue(for key: String, service: String) -> String? {
+        var query = keyQuery(key, service: service)
+        query[kSecReturnData as String] = true
+        query[kSecMatchLimit as String] = kSecMatchLimitOne
+
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
-        
+
         if status == errSecSuccess,
            let data = result as? Data,
            let string = String(data: data, encoding: .utf8) {
             return string
         }
-        
+
         return nil
     }
     

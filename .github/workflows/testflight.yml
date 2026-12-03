@@ -179,11 +179,23 @@ jobs:
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
             DEVELOPMENT_TEAM="$TEAM_ID" \
             CODE_SIGN_STYLE=Automatic \
-            CODE_SIGN_IDENTITY="Apple Distribution" \
-            AD_HOC_CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             | tee "$RUNNER_TEMP/archive.log" | grep -E "error|warning: .*sign|ARCHIVE" || true
           test -d "$RUNNER_TEMP/Ballaster.xcarchive" || { tail -200 "$RUNNER_TEMP/archive.log"; exit 1; }
+
+      - name: Check the archive is a TestFlight build
+        run: |
+          # TestFlight only installs an App Store build. A development profile
+          # leaves get-task-allow set, and that build lists but never installs,
+          # so stop here with the reason instead of uploading it.
+          APP="$RUNNER_TEMP/Ballaster.xcarchive/Products/Applications/SIGIL Catch.app"
+          codesign -d --entitlements :- "$APP" 2>/dev/null > "$RUNNER_TEMP/entitlements.plist" || true
+          if grep -q "<key>get-task-allow</key>" "$RUNNER_TEMP/entitlements.plist"; then
+            echo "::error::The archive is signed with an Apple Development profile (get-task-allow), so TestFlight will list it and refuse to install it. The App Store Connect API key needs the Admin role to create an App Store distribution certificate and profile, or SIGN_CERT_P12 / SIGN_CERT_PASSWORD must hold an Apple Distribution certificate with its private key."
+            exit 1
+          fi
+          echo "Archive is an App Store build."
+          codesign -dvvv "$APP" 2>&1 | grep -E "Authority|TeamIdentifier" || true
 
       - name: Export and upload to TestFlight
         env:

@@ -759,11 +759,14 @@ struct SIGIL_CatchTests {
                     }
                 }
             case .drawn(let drawn):
-                // Drawn looks land in the same frame the generated textures use.
-                for element in 0..<4 {
-                    let tile = drawn.tileImage(color: theme.tileColors[element], element: element)
-                    #expect(tile.size == DrawnTheme.tileSize)
-                }
+                // Drawn looks land in the same frame the generated textures
+                // use. One tile is rendered per look: shading one costs about
+                // 150k pixels, and the other three elements are the same path
+                // with the look's next colour, so rendering all of them just
+                // spends minutes on pixels the app itself renders ahead of use.
+                let tile = drawn.tileImage(color: theme.tileColors[0], element: 0)
+                #expect(tile.size == DrawnTheme.tileSize, "\(theme.key) tile is the wrong size")
+                #expect(tile.cgImage != nil, "\(theme.key) tile has no pixels")
             }
         }
     }

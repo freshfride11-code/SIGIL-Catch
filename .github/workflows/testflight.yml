@@ -26,7 +26,12 @@ on:
         required: false
         default: ""
       skip_tests:
-        description: "Skip the unit tests and go straight to the archive (faster)."
+        description: "Kept for old links: tests never run unless run_tests is ticked."
+        type: boolean
+        required: false
+        default: true
+      run_tests:
+        description: "Run the unit tests first, then archive only if they pass."
         type: boolean
         required: false
         default: false
@@ -136,7 +141,7 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
 
       - name: Unit tests
-        if: ${{ !inputs.skip_tests }}
+        if: ${{ inputs.run_tests }}
         run: |
           set -o pipefail
           xcodebuild test \

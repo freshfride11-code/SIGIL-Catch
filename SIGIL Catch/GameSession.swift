@@ -275,6 +275,17 @@ final class GameSession: ObservableObject {
         recommender.resetStoredData()
     }
 
+    /// True when both the service URL and its public key are entered, so the
+    /// music service is connected and its answers are used. Settings shows it,
+    /// so a missing key is visible rather than silent.
+    var musicRecommendationsConnected: Bool {
+        let url = ApiKeyManager.shared.get(key: SupabaseMusicRecommender.baseURLKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let key = ApiKeyManager.shared.get(key: SupabaseMusicRecommender.anonKeyKey)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return !(url ?? "").isEmpty && !(key ?? "").isEmpty
+    }
+
     /// Restores player-facing options without changing the saved best score.
     func restoreDefaultSettings() {
         soundEnabled = true

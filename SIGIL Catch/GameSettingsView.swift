@@ -60,7 +60,9 @@ struct GameSettingsView: View {
                             rowDivider
                             SettingsToggleRow(
                                 title: "Personalized music",
-                                subtitle: "Regional and play feedback may shape the mix",
+                                subtitle: game.musicRecommendationsConnected
+                                    ? "Connected: your play shapes the mix"
+                                    : "Offline: enter the music service keys",
                                 symbol: "music.note.list",
                                 tint: ArcadePalette.lime,
                                 isOn: game.personalizedMusic,

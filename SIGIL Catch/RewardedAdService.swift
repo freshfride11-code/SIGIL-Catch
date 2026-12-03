@@ -83,11 +83,17 @@ final class RewardedAdService: NSObject, ObservableObject {
         }
     }
 
+    /// The view controller an ad is presented from: the topmost one, so tapping
+    /// the offer while a sheet is open still presents instead of failing.
     private static func rootViewController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         for scene in scenes {
             for window in scene.windows where window.isKeyWindow {
-                return window.rootViewController
+                var top = window.rootViewController
+                while let presented = top?.presentedViewController {
+                    top = presented
+                }
+                return top
             }
         }
         return nil

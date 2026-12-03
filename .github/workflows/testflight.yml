@@ -224,7 +224,9 @@ jobs:
             exit 0
           fi
           codesign -d --entitlements :- "$APP" 2>/dev/null > "$RUNNER_TEMP/entitlements.plist" || true
-          if grep -q "<key>get-task-allow</key>" "$RUNNER_TEMP/entitlements.plist"; then
+          # Only get-task-allow set to true is a development build; an App Store
+          # build carries it as false.
+          if grep -A1 "<key>get-task-allow</key>" "$RUNNER_TEMP/entitlements.plist" | grep -q "<true/>"; then
             echo "::warning::The archive is signed for development. The export should re-sign it for App Store; if the TestFlight build still will not install, the App Store Connect API key needs the Admin role or SIGN_CERT_P12 must hold an Apple Distribution certificate."
           fi
           PROFILE="$APP/embedded.mobileprovision"
@@ -254,7 +256,7 @@ jobs:
           for app in "$RUNNER_TEMP/export/Payload/"*.app; do
             [ -d "$app" ] || continue
             echo "Exported: $(basename "$app")"
-            if codesign -d --entitlements :- "$app" 2>/dev/null | grep -q "<key>get-task-allow</key>"; then
+            if codesign -d --entitlements :- "$app" 2>/dev/null | grep -A1 "<key>get-task-allow</key>" | grep -q "<true/>"; then
               echo "::warning::The uploaded app is signed for development, so TestFlight will list it and refuse to install it."
             else
               echo "Uploaded app is signed for distribution."

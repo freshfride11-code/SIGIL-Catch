@@ -27,20 +27,30 @@ struct ContentView: View {
         GeometryReader { geometry in
             // The field fills the screen: a narrower field leaves its edge on
             // screen as a border the player reads as the game ending there.
+            let insets = geometry.safeAreaInsets
             let fieldWidth = geometry.size.width
-            let fieldSize = CGSize(width: fieldWidth, height: geometry.size.height)
+            // The field runs behind the status bar to the very top of the
+            // screen, so tiles fall out of the top edge rather than starting
+            // under the notch and leaving a band above them. Every play
+            // position is measured against this height.
+            let fieldHeight = geometry.size.height + insets.top + insets.bottom
+            let fieldSize = CGSize(width: fieldWidth, height: fieldHeight)
 
-            ZStack {
+            ZStack(alignment: .top) {
                 ThemeBackground(themeIndex: game.themeIndex)
                     .ignoresSafeArea()
 
+                // The play layer is the size of the screen and pulled up past
+                // the safe area, so its top edge is the screen's. The HUD keeps
+                // its own padding from the safe area, so it stays clear of the
+                // notch while the tiles pass behind it.
                 ZStack(alignment: .top) {
                     GameCanvasRepresentable(session: game)
-                        .frame(width: fieldWidth, height: geometry.size.height)
+                        .frame(width: fieldWidth, height: fieldHeight)
 
                     if game.phase == .gameOver {
                         ArcadePalette.ink.opacity(0.45)
-                            .frame(width: fieldWidth, height: geometry.size.height)
+                            .frame(width: fieldWidth, height: fieldHeight)
                             .allowsHitTesting(false)
                             .transition(.opacity)
                     }
@@ -57,12 +67,12 @@ struct ContentView: View {
                             .padding(.horizontal, 18)
                             // Clear of the notch or the island, so the corner
                             // buttons sit the same on every screen.
-                            .padding(.top, geometry.safeAreaInsets.top + 8)
+                            .padding(.top, insets.top + 8)
                         }
 
                         Spacer(minLength: 0)
                     }
-                    .frame(width: fieldWidth, height: geometry.size.height)
+                    .frame(width: fieldWidth, height: fieldHeight)
 
                     VStack(spacing: 6) {
                         ArcadeLabel(
@@ -95,7 +105,7 @@ struct ContentView: View {
                                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
                     }
-                    .padding(.top, geometry.safeAreaInsets.top + 8)
+                    .padding(.top, insets.top + 8)
                     .animation(.spring(response: 0.28, dampingFraction: 0.55), value: game.multiplier)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Score \(game.score), best \(game.bestScore)")
@@ -112,7 +122,7 @@ struct ContentView: View {
 
                     if game.phase == .gameOver, let reason = game.endReason {
                         gameOverPanel(reason: reason)
-                            .position(x: fieldWidth / 2, y: geometry.size.height * 0.46)
+                            .position(x: fieldWidth / 2, y: fieldHeight * 0.46)
                             .transition(.scale(scale: 0.4).combined(with: .opacity))
                     }
 
@@ -123,17 +133,21 @@ struct ContentView: View {
                             .accessibilityHidden(true)
 
                         FirstLaunchTutorialPopup(
-                            availableSize: CGSize(width: fieldWidth, height: geometry.size.height)
+                            availableSize: CGSize(width: fieldWidth, height: fieldHeight)
                         )
-                        .frame(width: fieldWidth, height: geometry.size.height)
+                        .frame(width: fieldWidth, height: fieldHeight)
                         .allowsHitTesting(false)
                         .transition(.opacity)
                         .zIndex(10)
                     }
                 }
                 .animation(.spring(response: 0.38, dampingFraction: 0.58), value: game.phase)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .frame(width: fieldWidth, height: fieldHeight, alignment: .top)
+                // Lifted by the top inset, so the field's first row is the
+                // screen's top edge and the tiles fall from there.
+                .offset(y: -insets.top)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .preferredColorScheme(.dark)
         .statusBarHidden(false)

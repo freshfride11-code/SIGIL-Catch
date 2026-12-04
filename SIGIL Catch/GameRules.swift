@@ -375,6 +375,8 @@ struct MusicMix: Equatable {
 ///   tempo is about 92 BPM and its tonal center is F minor.
 /// - `uploadedTrackTwo`: one full-mix song in `music_uploaded_track_2`; about
 ///   144 BPM in F major, with a dedicated load cap to preserve its full length.
+/// - `uploadedTrackThree`: one full-mix song in `music_uploaded_track_3`; about
+///   129 BPM in G minor, with the same long-track cap to preserve its full length.
 /// - `layeredLoop`: the original 30 s loop split into melody, drums and bass.
 /// Each file may be .m4a, .mp3 or .wav. Add future songs here with their asset,
 /// tempo and key so the run-start shuffle can include them automatically.
@@ -384,6 +386,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     case afrobeat
     case uploadedTrack
     case uploadedTrackTwo
+    case uploadedTrackThree
     case layeredLoop
 
     var resourceNames: [String] {
@@ -393,6 +396,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         case .afrobeat: ["music_afrobeat"]
         case .uploadedTrack: ["music_uploaded_track"]
         case .uploadedTrackTwo: ["music_uploaded_track_2"]
+        case .uploadedTrackThree: ["music_uploaded_track_3"]
         case .layeredLoop: ["music_melody", "music_drums", "music_bass"]
         }
     }
@@ -407,6 +411,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         case .afrobeat: return "afrobeat"
         case .uploadedTrack: return "uploaded_track"
         case .uploadedTrackTwo: return "uploaded_track_2"
+        case .uploadedTrackThree: return "uploaded_track_3"
         case .layeredLoop: return "layered_loop"
         }
     }
@@ -422,6 +427,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         case .afrobeat: 112.5
         case .uploadedTrack: 92.3
         case .uploadedTrackTwo: 143.6
+        case .uploadedTrackThree: 129.2
         case .layeredLoop: 128
         }
     }
@@ -434,6 +440,8 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         // F minor's notes fit the game's C-major pentatonic chime shifted to Eb.
         case .uploadedTrack: 3
         case .uploadedTrackTwo: 5
+        // Bb-major pentatonic (down two semitones) sits within G natural minor.
+        case .uploadedTrackThree: -2
         case .layeredLoop: 0
         }
     }

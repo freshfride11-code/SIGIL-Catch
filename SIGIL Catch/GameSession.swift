@@ -105,9 +105,13 @@ final class GameSession: ObservableObject {
     private var themeSlot = 0
     /// Personalized music: on by default. Off means random tracks and nothing stored.
     @Published private(set) var personalizedMusic: Bool
-    /// True once the bundled audio is decoded. A run does not start before
+    /// True once the soundtrack is decoded. A run does not start before
     /// then: it would begin to silence and join the music half a beat late.
     @Published private(set) var audioReady = false
+
+    /// True when the soundtrack and every look's art are decoded. The opening
+    /// screen waits for this, so a run starts with everything ready to play.
+    var launchReady: Bool { audioReady && themeArt.isPrepared }
     private let recommender: any MusicRecommendationProviding
     /// The best score when this run started.
     private var bestAtRunStart = 0
@@ -319,9 +323,9 @@ final class GameSession: ObservableObject {
     func beginTouch(x: CGFloat, size: CGSize, now: TimeInterval, seed: UInt64? = nil) {
         guard phase != .running, GameRules.canRestart(now: now, deathTime: lastDeathTime) else { return }
         guard size.width > 0, size.height > 0 else { return }
-        // No run without its soundtrack: the first one waits for it here, and
-        // the prompt says so on screen.
-        guard audioReady else { return }
+        // No run until the soundtrack and every look's art are decoded: the
+        // prompt says so on screen, and opening in a moment is the price.
+        guard launchReady else { return }
 
         playSize = size
         score = 0

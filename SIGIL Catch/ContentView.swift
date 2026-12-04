@@ -5,6 +5,9 @@ struct ContentView: View {
     @StateObject private var game = GameSession()
     @StateObject private var gameCenter = GameCenterService()
     @StateObject private var ads = RewardedAdService()
+    /// Observed so the opening screen follows the art decoding, and turns into
+    /// "Hold to start" only once every look is painted.
+    @ObservedObject private var art = ThemeArt.shared
     @Environment(\.requestReview) private var requestReview
     @State private var promptBounce = false
     @State private var retryPulse = false
@@ -179,7 +182,7 @@ struct ContentView: View {
 
     private var startPrompt: some View {
         ArcadeLabel(
-            game.audioReady ? "Hold to start!" : "Loading music…",
+            game.launchReady ? "Hold to start!" : "Loading…",
             size: 38,
             letterColors: ArcadePalette.rainbow,
             outline: 4,

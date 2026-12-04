@@ -242,7 +242,7 @@ enum GameThemes {
 /// painted in the background well before the run reaches it, so a tile never
 /// shows up as a bare rectangle and then fills its texture in.
 @MainActor
-final class ThemeArt {
+final class ThemeArt: ObservableObject {
     static let shared = ThemeArt()
 
     private var tiles: [Int: [Int: UIImage]] = [:]
@@ -250,6 +250,11 @@ final class ThemeArt {
     private var backgrounds: [Int: UIImage] = [:]
     private var backgroundOrder: [Int] = []
     private var pending: Set<String> = []
+    /// True once every look's tiles are decoded. The opening screen waits for
+    /// it: opening in two or three seconds is fine, a first run on bare tiles
+    /// that fill in under the player is not.
+    @Published private(set) var isPrepared = false
+    private var isCheckingAll = false
 
     /// Looks kept decoded: every look a run can show. The art is decoded at
     /// launch, so nothing is ever painted inside a frame and no look is ever
@@ -301,12 +306,30 @@ final class ThemeArt {
         prefetch(theme: theme)
     }
 
-    /// Paints the art of every look as the app opens, so a run starts with all
-    /// of it decoded and no frame ever waits on a tile.
+    /// Paints the art of every look as the app opens, and marks the game ready
+    /// only when the last of it has landed, so a run never begins on a look
+    /// whose tiles and backdrop are still being painted.
     func prefetchAll() {
         for theme in GameThemes.all.indices {
             prefetch(theme: theme)
         }
+        guard !isPrepared, !isCheckingAll else { return }
+        isCheckingAll = true
+        Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(80))
+                guard let self, !Task.isCancelled else { return }
+                let ready = GameThemes.all.indices.allSatisfy { self.tileReady(theme: $0) }
+                guard ready else { continue }
+                self.isPrepared = true
+                self.isCheckingAll = false
+                return
+            }
+        }
+    }
+
+    private func tileReady(theme: Int) -> Bool {
+        tiles[theme]?.count == 4
     }
 
     func prefetch(theme: Int) {

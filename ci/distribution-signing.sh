@@ -3,6 +3,10 @@
 # this account needs, straight through the App Store Connect API, so a run on a
 # fresh cloud Mac signs a TestFlight build without anyone owning a Mac.
 #
+# It also stops before the archive when the app has no record in App Store
+# Connect: a registered bundle id alone cannot take an upload, and the export
+# would otherwise fail after ten minutes with "App record not found".
+#
 # Needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH, set by the workflow, and an
 # Admin role on that key. Leaves SIGN_PROFILE_NAME for the archive step.
 #
@@ -199,6 +203,29 @@ say "Looking up the app's bundle id"
 api GET "/bundleIds?filter%5Bidentifier%5D=$BUNDLE_IDENTIFIER"
 BUNDLE_ID=$(json_field "$ANSWER" data.0.id)
 [ -n "$BUNDLE_ID" ] || die "The app ($BUNDLE_IDENTIFIER) is not in App Store Connect: $(head -c 400 "$ANSWER" 2>/dev/null)"
+
+# 4b. A registered bundle id is not an app record. The export looks the app
+# up by its bundle id and stops with "App record ... not found" without one,
+# so the account's records are named here, before anything is archived.
+make_token
+say "Looking up the app record for $BUNDLE_IDENTIFIER"
+api GET "/apps?filter%5BbundleId%5D=$BUNDLE_IDENTIFIER&limit=1"
+APP_ID=$(json_field "$ANSWER" data.0.id)
+if [ -z "$APP_ID" ]; then
+  say "App records this key can see"
+  api GET '/apps?fields%5Bapps%5D=bundleId&limit=200'
+  python3 - "$ANSWER" <<'PY' || true
+import json, sys
+try:
+    for app in json.load(open(sys.argv[1])).get("data", []):
+        attributes = app.get("attributes", {})
+        print(f"    {attributes.get('bundleId', '?')}")
+except Exception:
+    pass
+PY
+  die "No app record uses $BUNDLE_IDENTIFIER, so the export would stop with \"App record not found\". Open App Store Connect > Apps > +, choose iOS, name it Ballaster, give it this bundle id and a new SKU, then run this again."
+fi
+say "App record $APP_ID is $BUNDLE_IDENTIFIER"
 
 make_token
 say "Asking for an App Store profile"

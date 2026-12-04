@@ -1,0 +1,59 @@
+# Uploads the soundtrack in SIGIL Catch/Resources/Audio to the public Supabase
+# Storage bucket the app downloads it from, so the installed game needs no audio
+# of its own. Run it by hand: Actions > "Upload soundtrack" > Run workflow.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   SUPABASE_URL              - the project URL, e.g. https://abcdefgh.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY  - the project's service role key (Project Settings
+#                                > API Keys). It can write to Storage, which the
+#                                anon key cannot; it stays in this repository
+#                                only, never in the app.
+name: Upload soundtrack
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: upload-soundtrack
+  cancel-in-progress: false
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Upload every track
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$SUPABASE_URL" ] || { echo "::error::Repository secret SUPABASE_URL is not set"; exit 1; }
+          [ -n "$SERVICE_KEY" ] || { echo "::error::Repository secret SUPABASE_SERVICE_ROLE_KEY is not set"; exit 1; }
+          BASE="${SUPABASE_URL%/}"
+
+          uploaded=0
+          for file in "SIGIL Catch/Resources/Audio/"*.m4a; do
+            name="$(basename "$file")"
+            case "$name" in
+              sfx_*) continue ;;
+            esac
+            code=$(curl -sS -o "$RUNNER_TEMP/upload.json" -w '%{http_code}' -X POST \
+              "$BASE/storage/v1/object/game-audio/$name" \
+              -H "Authorization: Bearer $SERVICE_KEY" \
+              -H "x-upsert: true" \
+              -H "Content-Type: audio/mp4" \
+              --data-binary @"$file")
+            echo "Uploaded $name ($code)"
+            if [ "${code:0:1}" != "2" ]; then
+              echo "::error::Uploading $name failed with $code"
+              head -c 600 "$RUNNER_TEMP/upload.json" || true
+              echo
+              exit 1
+            fi
+            uploaded=$((uploaded + 1))
+          done
+
+          echo "Uploaded $uploaded tracks to the game-audio bucket."

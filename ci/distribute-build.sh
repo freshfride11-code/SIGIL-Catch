@@ -39,6 +39,29 @@ if [ -z "$GROUP_ID" ]; then
 fi
 say "Group $GROUP_ID takes internal testers"
 
+# TestFlight mails the address on the tester's Apple ID, so the address is
+# printed here: an invitation sent to an address nobody reads looks exactly
+# like an invitation that was never sent.
+say "Testers in the group, and the address Apple mails"
+api GET "/betaGroups/$GROUP_ID/betaTesters?limit=200"
+TESTERS=$(python3 - "$ANSWER" <<'PY'
+import json, sys
+try:
+    testers = json.load(open(sys.argv[1])).get("data", [])
+except Exception:
+    testers = []
+for tester in testers:
+    attributes = tester.get("attributes", {})
+    name = " ".join(filter(None, [attributes.get("firstName"), attributes.get("lastName")]))
+    print(f"    {attributes.get('email', '?')} — {name or 'no name'} — invited by {attributes.get('inviteType', '?')}")
+print(f"    {len(testers)} tester(s)")
+PY
+)
+echo "$TESTERS"
+if printf '%s' "$TESTERS" | grep -q "    0 tester(s)"; then
+  echo "::warning::The group has no testers, so nothing is offered and no email is sent. In App Store Connect > the app > TestFlight > Internal Testing > the group, click Invite Testers and add the Apple ID."
+fi
+
 # Apple processes an upload before it can be added to a group, so the build is
 # waited for instead of looked for once.
 say "Waiting for build $BUILD_NUMBER to be processed"
@@ -86,3 +109,16 @@ else
 fi
 
 say "TestFlight now offers build $BUILD_NUMBER to the internal testers: open TestFlight signed in with the same Apple ID and the app is listed, and Apple emails an invitation."
+
+# The builds the group actually holds, which is what TestFlight shows.
+say "Builds the group holds"
+api GET "/betaGroups/$GROUP_ID/builds?limit=200"
+python3 - "$ANSWER" <<'PY' || true
+import json, sys
+try:
+    for build in json.load(open(sys.argv[1])).get("data", []):
+        attributes = build.get("attributes", {})
+        print(f"    build {attributes.get('version', '?')} — {attributes.get('processingState', '?')}")
+except Exception:
+    pass
+PY

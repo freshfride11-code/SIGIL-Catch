@@ -10,7 +10,7 @@
 # names its cause instead of ending with an exit code.
 set -euo pipefail
 
-BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.allentackie.sigilcatch}"
+BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.allentackie.ballastergame}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
 API="https://api.appstoreconnect.apple.com/v1"
 ANSWER="$RUNNER_TEMP/api.json"

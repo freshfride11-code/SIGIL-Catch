@@ -269,6 +269,9 @@ class ApiKeyManager {
     /// opens instead of silently going missing.
     private var projectNameCandidates: [String] {
         var names = [projectName, "SIGIL Catch", "SIGIL-Catch", "SIGIL_Catch"]
+        // The bundle ids this app shipped under while its identifier was still
+        // being settled; the file was sealed with their last part.
+        names += ["ballaster", "sigilcatch"]
         if let bundleId = Bundle.main.bundleIdentifier {
             names.append(bundleId)
         }

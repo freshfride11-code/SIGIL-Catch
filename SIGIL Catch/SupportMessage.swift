@@ -49,11 +49,13 @@ enum SupportMessage {
     The certificate was revoked on purpose, so I need to know how the account
     gets a valid one again.
 
-    One more detail that may matter: I have two app records with the same name
-    in App Store Connect, one with the bundle identifier \(bundleIdentifier) and
-    one with \(otherBundleIdentifier). Please confirm which record this build is
-    attached to, and whether that record has an internal testing group my Apple
-    ID is part of.
+    One more detail that may matter: App Store Connect holds more than one app
+    record under this name, among them one with the bundle identifier
+    \(otherBundleIdentifier) and one with \(secondBundleIdentifier). This build
+    uses \(bundleIdentifier), an identifier no earlier build had, because the
+    earlier ones were already registered to those records. Please confirm which
+    record this build is attached to, and whether that record has an internal
+    testing group my Apple ID is part of.
 
     Questions:
 
@@ -73,11 +75,15 @@ enum SupportMessage {
     }
 
     private static var bundleIdentifier: String {
-        Bundle.main.bundleIdentifier ?? "com.allentackie.ballaster"
+        Bundle.main.bundleIdentifier ?? "com.allentackie.ballastergame"
     }
 
     private static var otherBundleIdentifier: String {
         "com.allentackie.sigilcatch"
+    }
+
+    private static var secondBundleIdentifier: String {
+        "com.allentackie.ballaster"
     }
 
     private static var version: String {

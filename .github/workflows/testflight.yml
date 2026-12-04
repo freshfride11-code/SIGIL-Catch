@@ -55,7 +55,7 @@ jobs:
       PROJECT: "SIGIL Catch.xcodeproj"
       SCHEME: "Ballaster"
       TEAM_ID: "24TJHWVK8T"
-      BUNDLE_IDENTIFIER: "com.allentackie.sigilcatch"
+      BUNDLE_IDENTIFIER: "com.allentackie.ballastergame"
     steps:
       - uses: actions/checkout@v4
 

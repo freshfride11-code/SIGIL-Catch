@@ -62,7 +62,9 @@ selection rather than holding the game up, so a run never waits on the network.
   contribution makes a region count and a single player replaying many rounds
   does not.
 - `recommendation_tallies`: positive, negative and exposure counters. Exposure
-  never counts as approval.
+  never counts as approval. A run reaching a milestone with a track playing
+  counts once as a positive for that track; a missed tile, a score and a death
+  never count.
 
 ## What is never sent
 

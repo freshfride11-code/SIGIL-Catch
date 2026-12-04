@@ -100,6 +100,9 @@ final class GameAudio {
     private var cutoff = GameRules.closedMelodyCutoff
     private var musicFadeOutRemaining: Double?
     private(set) var isMusicPlaying = false
+    /// iOS taking the audio away (the app went to the background, a call came
+    /// in) and giving it back, which stops the engine under the music.
+    private var interruptionObserver: NSObjectProtocol?
 
     private static let musicVolume: Float = 0.8
     /// Effects sit about 7 dB under the music so fast streaks don't bury it.
@@ -109,6 +112,16 @@ final class GameAudio {
 
     init() {
         try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+
+        // An interruption stops the engine under the music. Without this the
+        // next run after the app came back played to silence.
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] note in
+            Task { @MainActor in self?.handleInterruption(note) }
+        }
 
         engine.attach(musicMixer)
         engine.attach(tempo)
@@ -312,6 +325,40 @@ final class GameAudio {
         musicMixer.outputVolume = Self.musicVolume
     }
 
+    // MARK: Coming back to the app
+
+    /// Starts the run's music again after iOS stopped the engine: the app was
+    /// away, or a call or another app had the audio. The run keeps its track
+    /// and picks it up where it left off. Safe to call whenever the app
+    /// returns: it does nothing while the music is playing.
+    func resumeMusicIfNeeded() {
+        guard wantsMusicToPlay else { return }
+        guard !engine.isRunning || !isMusicPlaying else { return }
+        isMusicPlaying = false
+        startSelectedMusicIfReady()
+    }
+
+    private func handleInterruption(_ note: Notification) {
+        guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+              let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
+        switch type {
+        case .began:
+            // The engine stops under the music and stays stopped until asked.
+            for player in stemPlayers.values {
+                player.stop()
+            }
+            isMusicPlaying = false
+        case .ended:
+            let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
+                .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
+            if options.contains(.shouldResume) {
+                resumeMusicIfNeeded()
+            }
+        @unknown default:
+            break
+        }
+    }
+
     private static func level(of stem: Stem, in mix: MusicMix) -> Float {
         switch stem {
         case .melody: mix.melody
@@ -357,8 +404,16 @@ final class GameAudio {
         player.play()
     }
 
+    /// Starts the engine, waking the session first: iOS deactivates the session
+    /// while the app is away, and the engine refuses to start on a session that
+    /// is not active — the run then played its whole way in silence.
     private func startEngine() -> Bool {
         if engine.isRunning { return true }
+        try? AVAudioSession.sharedInstance().setActive(true)
+        for player in stemPlayers.values {
+            player.stop()
+        }
+        isMusicPlaying = false
         do {
             try engine.start()
             return true

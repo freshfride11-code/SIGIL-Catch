@@ -38,6 +38,10 @@ enum RecommendationEvent: Equatable {
     /// preference: nothing about a missed tile, a low score or a death counts.
     case arrangementSelected(String)
     case playbackStarted(String)
+    /// The run reached a milestone with this arrangement playing, so the player
+    /// kept it. This is the one positive signal the game sends: it names the
+    /// arrangement only, never a score, a missed tile or a failure reason.
+    case playbackMilestone(String)
 }
 
 /// Gives the game a track suggestion. Every call is asynchronous and off the
@@ -208,11 +212,27 @@ final class LocalMusicRecommender: MusicRecommendationProviding {
         return answer
     }
 
+    /// Counts an exposure for the arrangement a run started with, and one
+    /// positive for the arrangement that carried a run to a milestone. Nothing
+    /// else is a signal: a missed tile, a low score and a death never count.
     func record(_ event: RecommendationEvent) async {
-        guard case .arrangementSelected(let id) = event,
-              MusicArrangement.withIdentifier(id) != nil else { return }
+        let id: String
+        switch event {
+        case .arrangementSelected(let value),
+             .playbackStarted(let value),
+             .playbackMilestone(let value):
+            id = value
+        }
+        guard MusicArrangement.withIdentifier(id) != nil else { return }
         var tallies = storedTallies()
-        tallies[id, default: RecommendationTally()].exposures += 1
+        var tally = tallies[id] ?? RecommendationTally()
+        switch event {
+        case .arrangementSelected, .playbackStarted:
+            tally.exposures += 1
+        case .playbackMilestone:
+            tally.positive += 1
+        }
+        tallies[id] = tally
         save(tallies, key: Self.tallyKey)
     }
 

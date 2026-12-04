@@ -9,6 +9,7 @@ struct ContentView: View {
     /// "Hold to start" only once every look is painted.
     @ObservedObject private var art = ThemeArt.shared
     @Environment(\.requestReview) private var requestReview
+    @Environment(\.scenePhase) private var scenePhase
     @State private var promptBounce = false
     @State private var retryPulse = false
     @State private var isSettingsPresented = false
@@ -146,6 +147,18 @@ struct ContentView: View {
             ThemeArt.shared.prefetch(theme: 1)
             // And every look behind those, so no run ever paints a tile itself.
             ThemeArt.shared.prefetchAll()
+        }
+        .task {
+            // The two permissions a new player is asked for, once, over the
+            // start screen: tracking for the ads, then notifications.
+            await LaunchPermissions.askIfNeeded()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            // iOS stops the audio while the app is away; a run that is still
+            // going starts its music again rather than playing on in silence.
+            if phase == .active {
+                game.resumeMusic()
+            }
         }
         .onChange(of: game.phase) { oldPhase, phase in
             if oldPhase == .ready, phase == .running, !hasCompletedFirstLaunchTutorial {

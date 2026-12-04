@@ -1,6 +1,7 @@
 import AVFoundation
 import SwiftUI
 import UIKit
+import UserNotifications
 
 private enum SigilElement: Int, CaseIterable {
     case fire
@@ -180,6 +181,10 @@ final class GameSession: ObservableObject {
     private var musicMixCatches = -1
     /// Whether this run's track has been handed to the recommender yet.
     private var notedArrangementForRun = false
+    /// Whether this run's milestone has counted for its track yet.
+    private var notedMilestoneForRun = false
+    /// The one local reminder, replaced by the next finished run.
+    private static let reminderID = "ballaster-comeback"
     /// One optional revive a run, offered only from the game-over panel.
     @Published private(set) var revivesUsed = false
     /// Whether this run has been counted in `runsPlayed`; a revived run counts once.
@@ -399,6 +404,11 @@ final class GameSession: ObservableObject {
         audio.preferredArrangement = personalizedMusic ? recommender.cachedArrangement() : nil
         audio.selectTrackForNewRun()
         notedArrangementForRun = false
+        notedMilestoneForRun = false
+        // A run has started: the reminder that brought the player back has
+        // done its job.
+        UNUserNotificationCenter.current()
+            .removePendingNotificationRequests(withIdentifiers: [Self.reminderID])
         phase = .running
         if musicAllowed {
             audio.startMusic(mix: currentMusicMix)
@@ -525,6 +535,61 @@ final class GameSession: ObservableObject {
         Task { _ = await recommender.recommendation(for: context) }
     }
 
+    /// The track that carried the run to its first milestone is the one the
+    /// player kept: that counts once per run as the one positive signal the
+    /// game sends, so the mix follows what a player actually plays well with.
+    /// It carries no score, no missed tile and no failure reason.
+    private func noteMilestoneForRun() {
+        guard personalizedMusic, !notedMilestoneForRun,
+              let chosen = audio.selectedArrangement else { return }
+        notedMilestoneForRun = true
+
+        let recommender = self.recommender
+        let context = RecommendationContext(
+            regionCode: nil,
+            candidateIDs: MusicArrangement.allCases.map(\.identifier),
+            recentArrangementIDs: [chosen.identifier],
+            personalizationEnabled: true
+        )
+        Task {
+            await recommender.record(.playbackMilestone(chosen.identifier))
+            // The next run's suggestion follows the signal just recorded.
+            _ = await recommender.recommendation(for: context)
+        }
+    }
+
+    /// Called when the app comes back to the screen: iOS stops the audio while
+    /// it is away, so a run that is still going starts its music again here
+    /// instead of carrying on in silence.
+    func resumeMusic() {
+        guard phase == .running, musicAllowed else { return }
+        audio.resumeMusicIfNeeded()
+    }
+
+    /// Leaves one local reminder for tomorrow, so asking for notifications has
+    /// a purpose: nothing is sent when the player has not allowed them.
+    private func scheduleComebackReminder() {
+        let best = bestScore
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            guard settings.authorizationStatus == .authorized
+                    || settings.authorizationStatus == .provisional else { return }
+            let content = UNMutableNotificationContent()
+            content.title = "Beat your best"
+            content.body = "Your best is \(best) points. One more run in Ballaster?"
+            content.sound = .default
+            try? await center.add(UNNotificationRequest(
+                identifier: Self.reminderID,
+                content: content,
+                trigger: UNTimeIntervalNotificationTrigger(
+                    timeInterval: 20 * 60 * 60,
+                    repeats: false
+                )
+            ))
+        }
+    }
+
     /// Centre x of the lowest tile still falling (nil when there is none).
     /// Lets tests steer the orb like a player would.
     func lowestTileCenterX(size: CGSize) -> CGFloat? {
@@ -635,6 +700,7 @@ final class GameSession: ObservableObject {
             streakMilestones += 1
             score += GameRules.streakBonus(forMultiplier: award.multiplier)
             scorePulse &+= 1
+            noteMilestoneForRun()
         }
 
         // A long Perfect streak arms the orb's one shield.
@@ -882,6 +948,7 @@ final class GameSession: ObservableObject {
         if hapticsEnabled {
             haptics.play(.gameOver)
         }
+        scheduleComebackReminder()
     }
 
     /// Carries a run on after the game-over panel, once the player has watched

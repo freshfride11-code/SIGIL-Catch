@@ -49,7 +49,7 @@ Deno.serve(async (request) => {
       p_region: region,
       p_arrangement: event.arrangementID,
       p_event: event.event,
-      // Only an explicit "keep this mix" or "skip this" would move these; the
+      // Only a run keeping a mix or a player skipping one moves these: the
       // game never reports a missed tile, a low score or a death as dislike.
       p_positive: Number(event.liked) === 1 ? 1 : 0,
       p_negative: Number(event.skipped) === 1 ? 1 : 0,

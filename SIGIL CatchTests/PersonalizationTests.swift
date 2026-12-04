@@ -121,6 +121,20 @@ struct PersonalizationTests {
         #expect(recommender.cachedRecommendation() == answer)
     }
 
+    @MainActor @Test func aMilestoneCountsAsKeepingTheTrack() async {
+        let defaults = UserDefaults(suiteName: "sigil-catch-milestone-\(UUID().uuidString)")!
+        let recommender = LocalMusicRecommender(defaults: defaults)
+        await recommender.record(.arrangementSelected("song"))
+        await recommender.record(.playbackMilestone("song"))
+        let tallies = recommender.tallies()
+        #expect(tallies["song"]?.positive == 1)
+        #expect(tallies["song"]?.exposures == 1)
+        // A track a run got somewhere with now scores above one nothing has
+        // played, so the mix follows what the player plays well with.
+        #expect(RecommendationScoring.posteriorMean(tallies["song"])
+                    > RecommendationScoring.posteriorMean(nil))
+    }
+
     @MainActor @Test func unknownIdentifiersAreRejectedBeforeAnyUse() async {
         let defaults = UserDefaults(suiteName: "sigil-catch-rec-\(UUID().uuidString)")!
         let recommender = LocalMusicRecommender(defaults: defaults)

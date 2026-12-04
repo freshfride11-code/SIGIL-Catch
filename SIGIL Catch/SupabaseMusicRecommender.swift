@@ -175,23 +175,33 @@ final class SupabaseMusicRecommender: MusicRecommendationProviding {
     }
 
     private func payload(for event: RecommendationEvent) -> RemoteEvent? {
+        let id: String
         switch event {
-        case .arrangementSelected(let id), .playbackStarted(let id):
-            guard MusicArrangement.withIdentifier(id) != nil else { return nil }
-            let name: String
-            switch event {
-            case .arrangementSelected: name = "arrangement_selected"
-            case .playbackStarted: name = "playback_started"
-            default: name = "arrangement_selected"
-            }
-            return RemoteEvent(
-                appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0",
-                regionCode: regionCode,
-                arrangementID: id,
-                event: name,
-                installationToken: installationToken
-            )
+        case .arrangementSelected(let value),
+             .playbackStarted(let value),
+             .playbackMilestone(let value):
+            id = value
         }
+        guard MusicArrangement.withIdentifier(id) != nil else { return nil }
+        let name: String
+        var liked: Bool?
+        switch event {
+        case .arrangementSelected: name = "arrangement_selected"
+        case .playbackStarted: name = "playback_started"
+        case .playbackMilestone:
+            name = "playback_milestone"
+            // The run reached a milestone with this arrangement: the only
+            // positive this app reports, and it names the arrangement alone.
+            liked = true
+        }
+        return RemoteEvent(
+            appVersion: Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.0",
+            regionCode: regionCode,
+            arrangementID: id,
+            event: name,
+            liked: liked,
+            installationToken: installationToken
+        )
     }
 
     private func post<T: Decodable, Body: Encodable>(
@@ -251,6 +261,8 @@ final class SupabaseMusicRecommender: MusicRecommendationProviding {
         let regionCode: String?
         let arrangementID: String
         let event: String
+        /// Only set for a run that kept the track: the one positive signal.
+        let liked: Bool?
         let installationToken: String?
     }
 

@@ -20,6 +20,8 @@
 	<string>ca-app-pub-3630763098345943~5890333808</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSUserTrackingUsageDescription</key>
+	<string>Lets the ads between runs match your interests. The game itself sends nothing about you or your play.</string>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict>

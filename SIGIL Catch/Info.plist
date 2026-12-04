@@ -22,6 +22,10 @@
 	<true/>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.games</string>
+	<key>LSSupportsGameMode</key>
+	<true/>
 	<key>NSUserTrackingUsageDescription</key>
 	<string>Lets the ads between runs match your interests. The game itself sends nothing about you or your play.</string>
 	<key>SKAdNetworkItems</key>

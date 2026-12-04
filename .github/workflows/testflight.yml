@@ -35,6 +35,11 @@ on:
         type: boolean
         required: false
         default: false
+      public_link:
+        description: "Also open a public TestFlight link, which installs by tapping a URL with no invitation email. The first build on it goes to Beta App Review."
+        type: boolean
+        required: false
+        default: false
   # A tag is an explicit request for a build; a branch push is not.
   push:
     tags:
@@ -293,6 +298,17 @@ jobs:
           # emails an invitation. This waits for Apple to finish processing it.
           bash ci/distribute-build.sh 2>&1 | tee "$RUNNER_TEMP/distribute.log"
 
+      - name: Open a public TestFlight link
+        if: ${{ inputs.public_link }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          # The link installs the app by tapping a URL on the phone: no
+          # invitation, no email, and no tester to add.
+          bash ci/public-testflight-link.sh 2>&1 | tee "$RUNNER_TEMP/public-link.log"
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -303,6 +319,7 @@ jobs:
             ${{ runner.temp }}/archive.log
             ${{ runner.temp }}/export.log
             ${{ runner.temp }}/distribute.log
+            ${{ runner.temp }}/public-link.log
           if-no-files-found: ignore
 
       - name: Remove API key

@@ -31,6 +31,28 @@ In SIGIL Catch, open **Settings** and enter the two keys the app asks for:
 Until both are entered the game plays exactly as before, with the local random
 track choice and nothing sent anywhere.
 
+## 4. Host the soundtrack
+
+The music the app does not carry is kept in a public Storage bucket instead, so
+the installed game carries less and every track is downloaded once and cached on
+the device after that.
+
+1. In the Supabase dashboard, open **Storage** and create a bucket named
+   **`game-audio`**, marked **Public**.
+2. Upload every track to it with the same file names the app asks for:
+   `music_song.m4a`, `music_afrobeat.m4a`, `music_uploaded_track.m4a`, and so
+   on — one file for each arrangement's `resourceNames` in
+   `SIGIL Catch/GameRules.swift`. Keep the `.m4a` extension.
+3. No policy needs writing for public read. The app sends the project's anon key
+   with each request.
+4. Once the files are up, tell me and I'll drop the matching files from the app
+   bundle so the install itself gets lighter. The tracks keep playing: each is
+   downloaded on the first launch that has a connection, and every launch after
+   plays the copy already on the device.
+
+A track that is not on the device and cannot be downloaded is left out of the
+selection rather than holding the game up, so a run never waits on the network.
+
 ## What is stored, and for how long
 
 - `recommendation_events`: one short-lived row per event, with a pseudonymous

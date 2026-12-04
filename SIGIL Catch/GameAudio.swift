@@ -151,6 +151,13 @@ final class GameAudio {
             tonePlayers.append(player)
         }
 
+        // Every track the app does not carry is fetched once, off the frame
+        // path, and kept on the device; a track already saved is not fetched
+        // again, so the weight of the music is on the server, not the install.
+        for name in MusicArrangement.allCases.flatMap(\.resourceNames) {
+            RemoteMusicLibrary.shared.downloadIfNeeded(name)
+        }
+
         let stereo = stereoFormat
         let mono = monoFormat
         DispatchQueue.global(qos: .userInitiated).async {
@@ -371,6 +378,9 @@ final class GameAudio {
         var loaded = LoadedAudio()
         let availableNames = Set(MusicArrangement.allCases.flatMap(\.resourceNames).filter { name in
             audioExtensions.contains { Bundle.main.url(forResource: name, withExtension: $0) != nil }
+                // A track downloaded from the music service is playable too,
+                // even though the app does not carry it.
+                || RemoteMusicLibrary.shared.isCached(name)
         })
         for arrangement in MusicArrangement.playable(available: availableNames) {
             let stems = arrangement.resourceNames.compactMap(Stem.init(resourceName:))
@@ -410,7 +420,8 @@ final class GameAudio {
     /// Reads a bundled .m4a into memory in `format`. With `exactFrames`, the
     /// result is trimmed to exactly that length so the loop is seamless.
     nonisolated private static func loadBuffer(named name: String, format: AVAudioFormat, exactFrames: AVAudioFrameCount?) -> AVAudioPCMBuffer? {
-        guard let url = audioExtensions.lazy.compactMap({ Bundle.main.url(forResource: name, withExtension: $0) }).first,
+        guard let url = audioExtensions.lazy.compactMap({ Bundle.main.url(forResource: name, withExtension: $0) }).first
+            ?? RemoteMusicLibrary.shared.cachedURL(for: name),
               let file = try? AVAudioFile(forReading: url),
               file.length > 0 else { return nil }
 

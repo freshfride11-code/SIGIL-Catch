@@ -46,10 +46,11 @@ concurrency:
 
 jobs:
   testflight:
-    # Intel macOS runners: the arm64 pool has been failing to hand out a
-    # machine at all ("job was not acquired by Runner of type hosted"), which
-    # cancels the run after 15 minutes without ever building anything.
-    runs-on: macos-26-intel
+    # The xcode-27 image, because App Store Connect needs a build made with
+    # the iOS 27 SDK: from April 2027 it refuses anything older (ITMS-90725),
+    # and only the Xcode 27 toolchain lays the game out on an iPhone Duo's
+    # inner display. That image is Apple Silicon only, so this runs on arm64.
+    runs-on: xcode-27
     timeout-minutes: 45
     env:
       PROJECT: "SIGIL Catch.xcodeproj"
@@ -78,11 +79,28 @@ jobs:
 
       - name: Select newest Xcode
         run: |
+          ls -d /Applications/Xcode*.app
           XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
           [ -n "$XCODE" ] || XCODE=/Applications/Xcode.app
           echo "Using $XCODE"
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
+
+      - name: Check the iOS SDK
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iPhoneOS SDK $SDK"
+          MINOR=${SDK#*.}
+          case "$SDK" in
+            2[7-9].*|[3-9][0-9].*) ;;
+            *)
+              echo "::error::The iPhoneOS SDK is $SDK. App Store Connect needs iOS 27 or later from April 2027, and the iPhone Duo layout needs 27.1, so run this on the xcode-27 image."
+              exit 1
+              ;;
+          esac
+          case "$MINOR" in
+            0) echo "::warning::The iOS $SDK SDK resizes on iPhone Duo, but only 27.1 and later use the whole inner display." ;;
+          esac
 
       - name: Install API key
         env:

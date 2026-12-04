@@ -21,7 +21,9 @@ struct ContentView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let fieldWidth = min(geometry.size.width, 520)
+            // The field fills the screen: a narrower field leaves its edge on
+            // screen as a border the player reads as the game ending there.
+            let fieldWidth = geometry.size.width
             let fieldSize = CGSize(width: fieldWidth, height: geometry.size.height)
 
             ZStack {
@@ -49,7 +51,9 @@ struct ContentView: View {
                                 settingsButton
                             }
                             .padding(.horizontal, 18)
-                            .padding(.top, 8)
+                            // Clear of the notch or the island, so the corner
+                            // buttons sit the same on every screen.
+                            .padding(.top, geometry.safeAreaInsets.top + 8)
                         }
 
                         Spacer(minLength: 0)
@@ -87,7 +91,7 @@ struct ContentView: View {
                                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
                     }
-                    .padding(.top, 8)
+                    .padding(.top, geometry.safeAreaInsets.top + 8)
                     .animation(.spring(response: 0.28, dampingFraction: 0.55), value: game.multiplier)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Score \(game.score), best \(game.bestScore)")

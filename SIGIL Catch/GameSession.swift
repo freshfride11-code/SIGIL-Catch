@@ -362,7 +362,10 @@ final class GameSession: ObservableObject {
         targetBallX = ballX
         let height = GameRules.tileHeight(laneWidth: size.width / CGFloat(GameRules.laneCount), screenHeight: size.height)
         spawnTile(top: -height, in: size)
-        distanceToNextSpawn = height * GameRules.spawnGapMultiplier(forTilesCaught: 0)
+        distanceToNextSpawn = height * GameRules.spawnGapMultiplier(
+            forTilesCaught: 0,
+            beatsPerMinute: audio.beatsPerMinute
+        )
         lastFrameTime = now
         if hapticsEnabled {
             haptics.prepare()
@@ -419,7 +422,7 @@ final class GameSession: ObservableObject {
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let ballY = GameRules.ballY(fieldHeight: size.height)
         let radius = ballRadius(in: size)
-        let speed = GameRules.fallSpeed(forTilesCaught: tilesCaught)
+        let speed = GameRules.fallSpeed(forTilesCaught: tilesCaught, beatsPerMinute: audio.beatsPerMinute)
         let travel = speed * delta
 
         for index in tiles.indices {
@@ -429,7 +432,10 @@ final class GameSession: ObservableObject {
         distanceToNextSpawn -= travel
         while distanceToNextSpawn <= 0 {
             let pairOffset = spawnTile(top: -tileHeight, in: size)
-            distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(forTilesCaught: tilesCaught) + pairOffset
+            distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(
+                forTilesCaught: tilesCaught,
+                beatsPerMinute: audio.beatsPerMinute
+            ) + pairOffset
         }
 
         let catchRadius = radius * 1.08

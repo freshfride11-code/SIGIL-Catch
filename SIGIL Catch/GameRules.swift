@@ -90,6 +90,30 @@ enum GameRules {
         max(1.5, 2.0 - CGFloat(max(0, caught)) * 0.002)
     }
 
+    // MARK: Song pacing
+
+    /// A run plays to the pace of the song that is playing, so a fast track is
+    /// felt in the fall and a slow one breathes. It is scaled against the
+    /// bundled song's 132.5 BPM, so the pace the game has always had stays
+    /// where it is. The square root keeps the pacing musical: a track twice as
+    /// fast does not make its tiles twice as hard to read.
+    static func tempoScale(forBeatsPerMinute beatsPerMinute: Double) -> CGFloat {
+        guard beatsPerMinute > 0 else { return 1 }
+        return CGFloat((beatsPerMinute / songBeatsPerMinute).squareRoot())
+    }
+
+    /// The fall speed for a run at this song's pace.
+    static func fallSpeed(forTilesCaught caught: Int, beatsPerMinute: Double) -> CGFloat {
+        fallSpeed(forTilesCaught: caught) * tempoScale(forBeatsPerMinute: beatsPerMinute)
+    }
+
+    /// The gap between tiles at this song's pace: a faster track keeps its
+    /// tiles a little further apart in seconds, so a burst of beats is read as a
+    /// burst rather than as a wall.
+    static func spawnGapMultiplier(forTilesCaught caught: Int, beatsPerMinute: Double) -> CGFloat {
+        spawnGapMultiplier(forTilesCaught: caught) / tempoScale(forBeatsPerMinute: beatsPerMinute)
+    }
+
     /// Double tiles (two lanes at once) only start on the fourth stage, which
     /// lands on the song's first chorus.
     static let doubleTilesFromCatch = 70

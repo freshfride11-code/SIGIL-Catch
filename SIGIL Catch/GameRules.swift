@@ -90,6 +90,30 @@ enum GameRules {
         max(1.5, 2.0 - CGFloat(max(0, caught)) * 0.002)
     }
 
+    // MARK: Field
+
+    /// The widest the field is drawn. On an iPhone Duo's inner display, or an
+    /// iPad, four lanes across the whole screen would each be as wide as a
+    /// small phone, so the game keeps a phone-shaped column in the middle and
+    /// the look fills the screen around it.
+    static let maximumFieldWidth: CGFloat = 560
+
+    static func fieldWidth(for width: CGFloat) -> CGFloat {
+        min(max(width, 0), maximumFieldWidth)
+    }
+
+    /// The field height the pace was tuned on: a standard iPhone's screen.
+    /// An iPhone Duo's inner display is half as tall again, and at the same
+    /// speed its tiles would take half as long again to reach the orb. The pace
+    /// scales with the height instead, so a run keeps the timing the song asks
+    /// for on every screen.
+    static let referenceFieldHeight: CGFloat = 852
+
+    static func fieldScale(forFieldHeight fieldHeight: CGFloat) -> CGFloat {
+        guard fieldHeight > 0 else { return 1 }
+        return min(2, max(0.6, fieldHeight / referenceFieldHeight))
+    }
+
     // MARK: Song pacing
 
     /// A run plays to the pace of the song that is playing, so a fast track is
@@ -105,6 +129,18 @@ enum GameRules {
     /// The fall speed for a run at this song's pace.
     static func fallSpeed(forTilesCaught caught: Int, beatsPerMinute: Double) -> CGFloat {
         fallSpeed(forTilesCaught: caught) * tempoScale(forBeatsPerMinute: beatsPerMinute)
+    }
+
+    /// The fall speed for a run at this song's pace on a field this tall: the
+    /// speed grows with the height, so the tiles cross a taller field in the
+    /// time they cross a phone's, and the run stays paced to the song.
+    static func fallSpeed(
+        forTilesCaught caught: Int,
+        beatsPerMinute: Double,
+        fieldHeight: CGFloat
+    ) -> CGFloat {
+        fallSpeed(forTilesCaught: caught, beatsPerMinute: beatsPerMinute)
+            * fieldScale(forFieldHeight: fieldHeight)
     }
 
     /// The gap between tiles at this song's pace: a faster track keeps its

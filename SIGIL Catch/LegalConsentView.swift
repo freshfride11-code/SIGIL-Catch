@@ -56,6 +56,8 @@ struct LegalConsentView: View {
             .padding(.horizontal, 20)
             .padding(.top, 26)
             .padding(.bottom, 18)
+            // The words keep a column a phone can read on a wide screen.
+            .frame(maxWidth: 560)
         }
     }
 }
@@ -75,6 +77,7 @@ struct LegalReaderView: View {
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 12)
+            .frame(maxWidth: 560)
         }
         .navigationTitle("Terms & privacy")
         .navigationBarTitleDisplayMode(.inline)

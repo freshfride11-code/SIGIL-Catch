@@ -39,6 +39,23 @@ final class GameCanvasView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// The field the game is drawn in: the full height of the screen and at
+    /// most a phone's width, centred. On an iPhone Duo's inner display, four
+    /// lanes across the whole screen would each be as wide as a small phone.
+    private var fieldSize: CGSize {
+        CGSize(width: GameRules.fieldWidth(for: bounds.width), height: bounds.height)
+    }
+
+    /// The field's left edge inside the view, so a touch anywhere on the
+    /// screen is measured against the column it steers the orb inside.
+    private var fieldOriginX: CGFloat {
+        max(0, (bounds.width - fieldSize.width) / 2)
+    }
+
+    private func fieldX(of point: CGPoint) -> CGFloat {
+        point.x - fieldOriginX
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil {
@@ -54,12 +71,27 @@ final class GameCanvasView: UIView {
 
     override func draw(_ rect: CGRect) {
         guard let context = UIGraphicsGetCurrentContext() else { return }
-        session.draw(in: context, size: bounds.size, now: frameTime ?? ProcessInfo.processInfo.systemUptime)
+        // The field is drawn as a phone-shaped column in the middle, so on a
+        // wider screen the lanes stay a lane's width rather than a screen's.
+        context.saveGState()
+        context.translateBy(x: fieldOriginX, y: 0)
+        // The screen's scale comes from the view, not `UIScreen.main`, which
+        // has two answers on a device with two displays.
+        session.displayScale = traitCollection.displayScale
+        session.draw(
+            in: context,
+            size: fieldSize,
+            now: frameTime ?? ProcessInfo.processInfo.systemUptime
+        )
+        context.restoreGState()
     }
 
     @objc private func renderFrame(_ link: CADisplayLink) {
         if let activeTouch {
-            session.moveTouch(x: activeTouch.location(in: self).x, size: bounds.size)
+            session.moveTouch(
+                x: fieldX(of: activeTouch.location(in: self)),
+                size: fieldSize
+            )
         }
         // Stepping the run to the moment this frame will be on screen keeps the
         // orb a frame closer to the finger than the moment the frame was made.
@@ -70,7 +102,7 @@ final class GameCanvasView: UIView {
         if link.preferredFrameRateRange.maximum != rate.maximum {
             link.preferredFrameRateRange = rate
         }
-        session.update(at: now, size: bounds.size)
+        session.update(at: now, size: fieldSize)
         setNeedsDisplay()
     }
 
@@ -78,13 +110,20 @@ final class GameCanvasView: UIView {
         guard activeTouch == nil, let touch = touches.first(where: { $0.type == .direct }) else { return }
         activeTouch = touch
         let point = touch.location(in: self)
-        session.beginTouch(x: point.x, size: bounds.size, now: ProcessInfo.processInfo.systemUptime)
+        session.beginTouch(
+            x: fieldX(of: point),
+            size: fieldSize,
+            now: ProcessInfo.processInfo.systemUptime
+        )
         setNeedsDisplay()
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         guard let activeTouch else { return }
-        session.moveTouch(x: activeTouch.location(in: self).x, size: bounds.size)
+        session.moveTouch(
+            x: fieldX(of: activeTouch.location(in: self)),
+            size: fieldSize
+        )
         setNeedsDisplay()
     }
 

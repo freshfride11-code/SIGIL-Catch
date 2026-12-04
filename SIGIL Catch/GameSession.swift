@@ -432,6 +432,14 @@ final class GameSession: ObservableObject {
         guard size.width > 0, size.height > 0 else { return }
         playSize = size
 
+        // A fold or an unfold changes the field under the run in the middle of
+        // it: the orb is brought inside the new width rather than left where
+        // the wider field allowed it to sit.
+        let edgeRadius = min(ballRadius(in: size), size.width / 2)
+        if ballX < edgeRadius { ballX = edgeRadius }
+        if ballX > size.width - edgeRadius { ballX = size.width - edgeRadius }
+        targetBallX = min(max(targetBallX, edgeRadius), max(edgeRadius, size.width - edgeRadius))
+
         let dt = lastFrameTime.map { GameRules.frameDelta(previousTime: $0, currentTime: now) } ?? 0
         lastFrameTime = now
         updateVisualEffects(delta: CGFloat(dt))
@@ -448,7 +456,11 @@ final class GameSession: ObservableObject {
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let ballY = GameRules.ballY(fieldHeight: size.height)
         let radius = ballRadius(in: size)
-        let speed = GameRules.fallSpeed(forTilesCaught: tilesCaught, beatsPerMinute: audio.beatsPerMinute)
+        let speed = GameRules.fallSpeed(
+            forTilesCaught: tilesCaught,
+            beatsPerMinute: audio.beatsPerMinute,
+            fieldHeight: size.height
+        )
         let travel = speed * delta
 
         for index in tiles.indices {
@@ -1213,6 +1225,10 @@ final class GameSession: ObservableObject {
         context.restoreGState()
     }
 
+    /// The screen's scale, handed over by the canvas: the main screen is
+    /// ambiguous on a device with two displays, so it is never asked for.
+    var displayScale: CGFloat = 3
+
     /// The orb, drawn once at the current size and then only ever blitted: its
     /// two gradients and its glow would otherwise be rebuilt every frame.
     private func orbImage(radius: CGFloat) -> UIImage {
@@ -1220,7 +1236,7 @@ final class GameSession: ObservableObject {
         let halo = radius * 0.9
         let side = (radius + halo) * 2
         let format = UIGraphicsImageRendererFormat()
-        format.scale = UIScreen.main.scale
+        format.scale = displayScale
         format.opaque = false
         let image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).image { rendererContext in
             let context = rendererContext.cgContext

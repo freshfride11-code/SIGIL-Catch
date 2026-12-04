@@ -51,7 +51,7 @@ jobs:
     # and only the Xcode 27 toolchain lays the game out on an iPhone Duo's
     # inner display. That image is Apple Silicon only, so this runs on arm64.
     runs-on: xcode-27
-    timeout-minutes: 45
+    timeout-minutes: 60
     env:
       PROJECT: "SIGIL Catch.xcodeproj"
       SCHEME: "Ballaster"
@@ -282,6 +282,17 @@ jobs:
             codesign -dvvv "$app" 2>&1 | grep -E "Authority|TeamIdentifier" || true
           done
 
+      - name: Offer the build to internal testers
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          # A build nobody is offered is a build nobody can install: it has to
+          # be added to the internal group before TestFlight lists it and
+          # emails an invitation. This waits for Apple to finish processing it.
+          bash ci/distribute-build.sh 2>&1 | tee "$RUNNER_TEMP/distribute.log"
+
       - name: Upload logs
         if: always()
         uses: actions/upload-artifact@v4
@@ -291,6 +302,7 @@ jobs:
             ${{ runner.temp }}/test.log
             ${{ runner.temp }}/archive.log
             ${{ runner.temp }}/export.log
+            ${{ runner.temp }}/distribute.log
           if-no-files-found: ignore
 
       - name: Remove API key

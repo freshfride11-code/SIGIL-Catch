@@ -63,28 +63,32 @@ final class RemoteMusicLibrary {
 
     /// Downloads the track off the frame path and keeps it on the device. A
     /// download that fails leaves the track out of the selection rather than
-    /// holding the game up, and the next launch tries again.
+    /// holding the game up, and the next launch tries again. Every extension
+    /// the app plays is tried, so an owner-supplied `.mp3` arrives as well.
     func downloadIfNeeded(_ resource: String) {
         guard !isCached(resource), !downloading.contains(resource),
               let baseURL, let anonKey else { return }
         downloading.insert(resource)
-        var request = URLRequest(
-            url: baseURL.appendingPathComponent("storage/v1/object/public/\(Self.bucket)/\(resource).m4a")
-        )
-        request.setValue(anonKey, forHTTPHeaderField: "apikey")
-        if anonKey.hasPrefix("ey") {
-            request.setValue("Bearer \(anonKey)", forHTTPHeaderField: "Authorization")
-        }
         Task { [weak self] in
             defer { self?.downloading.remove(resource) }
-            guard let (data, response) = try? await session.data(for: request),
-                  let http = response as? HTTPURLResponse,
-                  (200..<300).contains(http.statusCode),
-                  let self else { return }
-            try? data.write(
-                to: self.folder.appendingPathComponent("\(resource).m4a"),
-                options: .atomic
-            )
+            guard let self else { return }
+            for ext in GameAudio.audioExtensions {
+                var request = URLRequest(url: baseURL.appendingPathComponent(
+                    "storage/v1/object/public/\(Self.bucket)/\(resource).\(ext)"
+                ))
+                request.setValue(anonKey, forHTTPHeaderField: "apikey")
+                if anonKey.hasPrefix("ey") {
+                    request.setValue("Bearer \(anonKey)", forHTTPHeaderField: "Authorization")
+                }
+                guard let (data, response) = try? await session.data(for: request),
+                      let http = response as? HTTPURLResponse,
+                      (200..<300).contains(http.statusCode) else { continue }
+                try? data.write(
+                    to: self.folder.appendingPathComponent("\(resource).\(ext)"),
+                    options: .atomic
+                )
+                return
+            }
         }
     }
 }

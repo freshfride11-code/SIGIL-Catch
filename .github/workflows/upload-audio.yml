@@ -63,16 +63,23 @@ jobs:
           BASE="${SUPABASE_URL%/}"
 
           uploaded=0
-          for file in "SIGIL Catch/Resources/Audio/"*.m4a; do
+          shopt -s nullglob
+          for file in "SIGIL Catch/Resources/Audio/"*.m4a "SIGIL Catch/Resources/Audio/"*.mp3; do
             name="$(basename "$file")"
             case "$name" in
               sfx_*) continue ;;
+            esac
+            # The content type follows the file: a song the owner supplied is
+            # often an .mp3, and Storage keeps its type with it.
+            case "$name" in
+              *.mp3) TYPE="audio/mpeg" ;;
+              *) TYPE="audio/mp4" ;;
             esac
             code=$(curl -sS -o "$RUNNER_TEMP/upload.json" -w '%{http_code}' -X POST \
               "$BASE/storage/v1/object/game-audio/$name" \
               -H "Authorization: Bearer $SERVICE_KEY" \
               -H "x-upsert: true" \
-              -H "Content-Type: audio/mp4" \
+              -H "Content-Type: $TYPE" \
               --data-binary @"$file")
             echo "Uploaded $name ($code)"
             if [ "${code:0:1}" != "2" ]; then

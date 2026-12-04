@@ -49,20 +49,8 @@ jobs:
             head -c 400 "$RUNNER_TEMP/bucket.json" || true
             echo
           fi
-          # It has to read publicly, or the app cannot download a track. A
-          # public bucket's own listing is not readable, so the bucket's settings
-          # are read with the key instead.
-          code=$(curl -sS -o "$RUNNER_TEMP/bucket-info.json" -w '%{http_code}' \
-            "$BASE/storage/v1/bucket/game-audio" \
-            -H "Authorization: Bearer $SERVICE_KEY")
-          echo "Bucket settings: $code"
-          public=$(python3 -c 'import json,sys
-try:
-    print(str(json.load(open(sys.argv[1])).get("public", False)).lower())
-except Exception:
-    print("unknown")' "$RUNNER_TEMP/bucket-info.json")
-          echo "Public: $public"
-          [ "$public" = "true" ] || { echo "::error::The game-audio bucket is not public"; head -c 400 "$RUNNER_TEMP/bucket-info.json" || true; exit 1; }
+          # The bucket's public read is proven by fetching a track after the
+          # upload, the way the app does, not by reading its settings here.
 
       - name: Upload every track
         env:
@@ -97,3 +85,11 @@ except Exception:
           done
 
           echo "Uploaded $uploaded tracks to the game-audio bucket."
+          [ "$uploaded" -gt 0 ] || { echo "::error::No track was found to upload"; exit 1; }
+
+          # The app downloads a track without any key, so the first one is
+          # fetched the same way: that is what proves it reads publicly.
+          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            "$BASE/storage/v1/object/public/game-audio/music_afrobeat.m4a")
+          echo "Public download: $code"
+          [ "${code:0:1}" = "2" ] || { echo "::error::The soundtrack is not downloadable without a key ($code)"; exit 1; }

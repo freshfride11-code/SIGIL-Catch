@@ -70,6 +70,11 @@ final class GameAudio {
     private var lastPlayedArrangement: MusicArrangement?
     private var needsNewArrangement = false
     private var wantsMusicToPlay = false
+    /// Called once the bundled audio is decoded: a run waits for the music and
+    /// starts with it, so it never plays to silence.
+    var onLoaded: (() -> Void)?
+    /// True once the bundled audio is ready to play.
+    var isLoaded: Bool { !arrangements.isEmpty }
 
     /// Tempo of the selected music, or the fallback loop before the first run starts.
     var beatsPerMinute: Double { (arrangement ?? .layeredLoop).beatsPerMinute }
@@ -155,6 +160,7 @@ final class GameAudio {
                 self?.effectBuffers = loaded.effects
                 self?.selectPendingArrangement()
                 self?.startSelectedMusicIfReady()
+                self?.onLoaded?()
             }
         }
     }

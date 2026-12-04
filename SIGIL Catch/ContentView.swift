@@ -177,7 +177,7 @@ struct ContentView: View {
 
     private var startPrompt: some View {
         ArcadeLabel(
-            "Hold to start!",
+            game.audioReady ? "Hold to start!" : "Loading music…",
             size: 38,
             letterColors: ArcadePalette.rainbow,
             outline: 4,

@@ -1,5 +1,6 @@
 import StoreKit
 import SwiftUI
+import UIKit
 
 struct GameSettingsView: View {
     @ObservedObject var game: GameSession
@@ -129,6 +130,17 @@ struct GameSettingsView: View {
                             }
                             .buttonStyle(.plain)
                             rowDivider
+                            Button(action: contactApple) {
+                                SettingsLinkRow(
+                                    title: "Message Apple Support",
+                                    subtitle: "Copies this build's details to send",
+                                    symbol: "paperplane.fill",
+                                    tint: ArcadePalette.cyan,
+                                    trailing: "COPY"
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            rowDivider
                             Button(action: game.restoreDefaultSettings) {
                                 SettingsLinkRow(
                                     title: "Restore defaults",
@@ -152,6 +164,17 @@ struct GameSettingsView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .preferredColorScheme(.dark)
+    }
+
+    /// Puts the prepared message, with this build's details, on the clipboard
+    /// and opens Apple's developer support, so asking for help carries the
+    /// evidence rather than a fresh description of it.
+    private func contactApple() {
+        game.playSettingsFeedback()
+        UIPasteboard.general.string = SupportMessage.text
+        if let url = SupportMessage.contactURL {
+            openURL(url)
+        }
     }
 
     /// Opens the App Store's write-review page when the app's id is on file, so

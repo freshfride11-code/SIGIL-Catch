@@ -34,6 +34,7 @@ final class GameAudio {
         case uploadedTrackThree = "uploaded_track_3"
         case uploadedTrackFour = "uploaded_track_4"
         case uploadedTrackFive = "uploaded_track_5"
+        case uploadedTrackSix = "uploaded_track_6"
 
         var resourceName: String { "music_" + rawValue }
 
@@ -294,7 +295,7 @@ final class GameAudio {
         case .melody: mix.melody
         case .drums: mix.drums
         case .bass: mix.bass
-        case .song, .songInstrumental, .afrobeat, .uploadedTrack, .uploadedTrackTwo, .uploadedTrackThree, .uploadedTrackFour, .uploadedTrackFive: 1
+        case .song, .songInstrumental, .afrobeat, .uploadedTrack, .uploadedTrackTwo, .uploadedTrackThree, .uploadedTrackFour, .uploadedTrackFive, .uploadedTrackSix: 1
         case .songVocals: mix.vocals
         }
     }
@@ -364,7 +365,7 @@ final class GameAudio {
             switch arrangement {
             case .layeredLoop: maximumDuration = loopSeconds
             case .afrobeat: maximumDuration = maximumAfrobeatSeconds
-            case .uploadedTrackTwo, .uploadedTrackThree, .uploadedTrackFour, .uploadedTrackFive: maximumDuration = maximumExtendedSongSeconds
+            case .uploadedTrackTwo, .uploadedTrackThree, .uploadedTrackFour, .uploadedTrackFive, .uploadedTrackSix: maximumDuration = maximumExtendedSongSeconds
             default: maximumDuration = maximumSongSeconds
             }
             let exactFrames = AVAudioFrameCount(

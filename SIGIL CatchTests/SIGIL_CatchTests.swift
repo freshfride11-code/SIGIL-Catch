@@ -400,6 +400,16 @@ struct SIGIL_CatchTests {
         #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 4) - 329.63) < 0.05)
     }
 
+    @Test func sixthUploadedTrackPreservesItsEFlatMajorRecordingAndMatchesTheCatchTune() {
+        #expect(MusicArrangement.uploadedTrackSix.beatsPerMinute == 112.35)
+        #expect(MusicArrangement.uploadedTrackSix.catchToneSemitones == 3)
+        #expect(MusicArrangement.uploadedTrackSix.resourceNames == ["music_uploaded_track_6"])
+        #expect(MusicArrangement.withIdentifier("uploaded_track_6") == .uploadedTrackSix)
+        #expect(GameAudio.maximumExtendedSongSeconds >= 170.51)
+        // C-major pentatonic shifted up three semitones becomes E-flat major.
+        #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 3) - 311.13) < 0.05)
+    }
+
     @Test func aDroppedInSongIsPreferredOverTheLayeredLoop() {
         let loop: Set = ["music_melody", "music_drums", "music_bass"]
         #expect(MusicArrangement.preferred(available: loop) == .layeredLoop)
@@ -409,6 +419,7 @@ struct SIGIL_CatchTests {
         #expect(MusicArrangement.preferred(available: loop.union(["music_uploaded_track_3"])) == .uploadedTrackThree)
         #expect(MusicArrangement.preferred(available: loop.union(["music_uploaded_track_4"])) == .uploadedTrackFour)
         #expect(MusicArrangement.preferred(available: loop.union(["music_uploaded_track_5"])) == .uploadedTrackFive)
+        #expect(MusicArrangement.preferred(available: loop.union(["music_uploaded_track_6"])) == .uploadedTrackSix)
         #expect(MusicArrangement.preferred(available: loop.union(["music_song", "music_song_instrumental", "music_song_vocals"])) == .songStems)
         // Half a pair of stems falls back to the full mix, or to the loop.
         #expect(MusicArrangement.preferred(available: loop.union(["music_song", "music_song_vocals"])) == .song)
@@ -417,8 +428,8 @@ struct SIGIL_CatchTests {
     }
 
     @Test func soundtrackCatalogShufflesEveryCompleteSongAndUsesLayeredFallback() {
-        let bundled = Set(["music_song_instrumental", "music_song_vocals", "music_afrobeat", "music_uploaded_track", "music_uploaded_track_2", "music_uploaded_track_3", "music_uploaded_track_4", "music_uploaded_track_5", "music_melody", "music_drums", "music_bass"])
-        #expect(MusicArrangement.playable(available: bundled) == [.songStems, .afrobeat, .uploadedTrack, .uploadedTrackTwo, .uploadedTrackThree, .uploadedTrackFour, .uploadedTrackFive])
+        let bundled = Set(["music_song_instrumental", "music_song_vocals", "music_afrobeat", "music_uploaded_track", "music_uploaded_track_2", "music_uploaded_track_3", "music_uploaded_track_4", "music_uploaded_track_5", "music_uploaded_track_6", "music_melody", "music_drums", "music_bass"])
+        #expect(MusicArrangement.playable(available: bundled) == [.songStems, .afrobeat, .uploadedTrack, .uploadedTrackTwo, .uploadedTrackThree, .uploadedTrackFour, .uploadedTrackFive, .uploadedTrackSix])
         #expect(MusicArrangement.playable(available: ["music_melody", "music_drums", "music_bass"]) == [.layeredLoop])
     }
 

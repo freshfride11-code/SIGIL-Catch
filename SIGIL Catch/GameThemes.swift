@@ -251,10 +251,10 @@ final class ThemeArt {
     private var backgroundOrder: [Int] = []
     private var pending: Set<String> = []
 
-    /// Looks kept decoded: the one on screen and everything a run can reach
-    /// while it is still on screen. Dropping one too early is what makes its
-    /// tiles draw as plain rectangles.
-    private static let cachedThemes = 5
+    /// Looks kept decoded: every look a run can show. The art is decoded at
+    /// launch, so nothing is ever painted inside a frame and no look is ever
+    /// dropped from under the run that is about to reach it.
+    private static let cachedThemes = GameThemes.all.count
     private static let cachedBackdrops = 3
 
     /// Art is painted here, off the frame path. The priority is the point: a
@@ -299,6 +299,14 @@ final class ThemeArt {
     /// Decodes a look's art ahead of time, so reaching it does not hitch.
     func preload(theme: Int) {
         prefetch(theme: theme)
+    }
+
+    /// Paints the art of every look as the app opens, so a run starts with all
+    /// of it decoded and no frame ever waits on a tile.
+    func prefetchAll() {
+        for theme in GameThemes.all.indices {
+            prefetch(theme: theme)
+        }
     }
 
     func prefetch(theme: Int) {

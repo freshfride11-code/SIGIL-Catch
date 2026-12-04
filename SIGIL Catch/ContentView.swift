@@ -141,6 +141,8 @@ struct ContentView: View {
             // Decode the opening looks before the first run needs them.
             ThemeArt.shared.prefetch(theme: 0)
             ThemeArt.shared.prefetch(theme: 1)
+            // And every look behind those, so no run ever paints a tile itself.
+            ThemeArt.shared.prefetchAll()
         }
         .onChange(of: game.phase) { oldPhase, phase in
             if oldPhase == .ready, phase == .running, !hasCompletedFirstLaunchTutorial {

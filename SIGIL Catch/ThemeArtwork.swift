@@ -1390,7 +1390,6 @@ enum DrawnTheme: String, CaseIterable, Equatable {
             (0.74, UIColor(hex: 0x150A2C)),
             (1, UIColor(hex: 0x03020A))
         ])
-        ArtDraw.mottle(context, size: size, noise: noise, scale: 5, alpha: 0.16)
         // Nebulae, each a soft bloom of one colour.
         ArtDraw.radial(
             context,
@@ -2194,15 +2193,11 @@ private enum ArtDraw {
         ))
     }
 
-    /// Soft, cloud-like variation over the whole scene: what keeps a large flat
-    /// gradient from reading as a printed panel.
+    /// Dropped: the soft cloud wash read as a faint smudge floating on the
+    /// backdrop rather than as part of it, so every look is painted clean.
+    /// `mottleTile` stays for the tiles that use it as a surface.
     static func mottle(_ context: CGContext, size: CGSize, noise: NoiseSet, scale: Float, alpha: CGFloat) {
-        guard let tile = mottleTile(noise: noise, scale: scale) else { return }
-        context.saveGState()
-        context.setBlendMode(.softLight)
-        context.setAlpha(alpha)
-        context.draw(tile, in: CGRect(origin: .zero, size: size), byTiling: true)
-        context.restoreGState()
+        _ = size
     }
 
     private static func mottleTile(noise: NoiseSet, scale: Float) -> CGImage? {

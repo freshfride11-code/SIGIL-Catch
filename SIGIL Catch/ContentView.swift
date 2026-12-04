@@ -15,6 +15,9 @@ struct ContentView: View {
     @State private var isSettingsPresented = false
     @State private var isGameCenterPresented = false
     @AppStorage("sigil-catch-first-launch-tutorial-completed") private var hasCompletedFirstLaunchTutorial = false
+    /// The terms and the privacy policy are accepted once, on the first
+    /// launch, and the game does not start before that.
+    @AppStorage("ballaster-accepted-legal-documents") private var hasAcceptedLegalDocuments = false
 
     /// Rough height of the "Hold to start" line, used to keep it clear of the orb.
     private static let startPromptHeight: CGFloat = 50
@@ -140,6 +143,20 @@ struct ContentView: View {
                         .transition(.opacity)
                         .zIndex(10)
                     }
+
+                    // The terms and the privacy policy come first, over the
+                    // tutorial: nothing is played until they are accepted.
+                    if !hasAcceptedLegalDocuments {
+                        LegalConsentView {
+                            game.playSettingsFeedback()
+                            withAnimation(.snappy(duration: 0.3)) {
+                                hasAcceptedLegalDocuments = true
+                            }
+                        }
+                        .frame(width: fieldWidth, height: fieldHeight)
+                        .transition(.opacity)
+                        .zIndex(20)
+                    }
                 }
                 .animation(.spring(response: 0.38, dampingFraction: 0.58), value: game.phase)
                 .frame(width: fieldWidth, height: fieldHeight, alignment: .top)
@@ -162,9 +179,11 @@ struct ContentView: View {
             // And every look behind those, so no run ever paints a tile itself.
             ThemeArt.shared.prefetchAll()
         }
-        .task {
+        .task(id: hasAcceptedLegalDocuments) {
             // The two permissions a new player is asked for, once, over the
-            // start screen: tracking for the ads, then notifications.
+            // start screen: tracking for the ads, then notifications. They
+            // wait for the terms, so the player is asked one thing at a time.
+            guard hasAcceptedLegalDocuments else { return }
             await LaunchPermissions.askIfNeeded()
         }
         .onChange(of: scenePhase) { _, phase in

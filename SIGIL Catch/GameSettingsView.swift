@@ -118,6 +118,18 @@ struct GameSettingsView: View {
                             }
                             .buttonStyle(.plain)
                             rowDivider
+                            NavigationLink {
+                                LegalReaderView()
+                            } label: {
+                                SettingsLinkRow(
+                                    title: "Terms & privacy",
+                                    subtitle: "The terms and privacy policy",
+                                    symbol: "doc.text.fill",
+                                    tint: ArcadePalette.violet
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            rowDivider
                             Button(action: rateGame) {
                                 SettingsLinkRow(
                                     title: "Rate Ballaster!",

@@ -48,9 +48,11 @@ enum GameThemes {
     }
 
     /// Canonical order. The first eight keep the unlock thresholds they have
-    /// always had (every ten Perfect catches); the drawn looks follow them at
-    /// 80 to 130. Which look fills each milestone is shuffled per run (see
-    /// `lookOrder`), but the milestones themselves never move.
+    /// always had (every ten Perfect catches); the drawn looks follow them, two
+    /// to a decade, from 80 to 190. Which look fills each milestone is shuffled
+    /// per run (see `lookOrder`), but the milestones themselves never move, so
+    /// every new look joins the rotation immediately without moving a single
+    /// threshold.
     static let all: [GameTheme] = [
         GameTheme(
             key: "neon_jelly", name: "NEON JELLY", unlockPerfects: 0,
@@ -141,6 +143,48 @@ enum GameThemes {
             laneLine: UIColor(red: 0.35, green: 0.22, blue: 0.14, alpha: 0.20),
             accent: UIColor(hex: 0xFFE0B0),
             art: .drawn(.paper)
+        ),
+        GameTheme(
+            key: "cosmos", name: "STARFALL!", unlockPerfects: 140,
+            tileColors: palette(0xFF8FC8, 0x8FB4FF, 0xB6FFE0, 0xFFE98A),
+            laneLine: UIColor(red: 0.72, green: 0.68, blue: 1, alpha: 0.18),
+            accent: UIColor(hex: 0xB9A6FF),
+            art: .drawn(.cosmos)
+        ),
+        GameTheme(
+            key: "alpine", name: "ALPINE DAWN!", unlockPerfects: 150,
+            tileColors: palette(0xFF9BC8, 0x8FD8FF, 0xB6FFE4, 0xFFF0A8),
+            laneLine: UIColor(red: 0.85, green: 0.94, blue: 1, alpha: 0.22),
+            accent: UIColor(hex: 0xD6F4FF),
+            art: .drawn(.alpine)
+        ),
+        GameTheme(
+            key: "zen", name: "ZEN GARDEN!", unlockPerfects: 160,
+            tileColors: palette(0xFF8E7A, 0x7FBCE0, 0x93D69A, 0xF7D98A),
+            laneLine: UIColor(red: 0.35, green: 0.25, blue: 0.20, alpha: 0.22),
+            accent: UIColor(hex: 0xFFC9D6),
+            art: .drawn(.zen)
+        ),
+        GameTheme(
+            key: "storm", name: "THUNDERHEAD!", unlockPerfects: 170,
+            tileColors: palette(0xFF6B7A, 0x6FA8FF, 0x8CF0C0, 0xFFE066),
+            laneLine: UIColor(red: 0.75, green: 0.85, blue: 1, alpha: 0.16),
+            accent: UIColor(hex: 0xA8D8FF),
+            art: .drawn(.storm)
+        ),
+        GameTheme(
+            key: "city", name: "NIGHT CITY!", unlockPerfects: 180,
+            tileColors: palette(0xFF5C8A, 0x4FD8FF, 0x7CFF9E, 0xFFD24A),
+            laneLine: UIColor(red: 0.95, green: 0.55, blue: 0.95, alpha: 0.18),
+            accent: UIColor(hex: 0xFF6FD8),
+            art: .drawn(.city)
+        ),
+        GameTheme(
+            key: "cave", name: "CRYSTAL CAVE!", unlockPerfects: 190,
+            tileColors: palette(0xFF6FA8, 0x5FE8FF, 0x8CFFC0, 0xFFE47A),
+            laneLine: UIColor(red: 0.55, green: 0.95, blue: 1, alpha: 0.18),
+            accent: UIColor(hex: 0x66F2E0),
+            art: .drawn(.cave)
         ),
     ]
 

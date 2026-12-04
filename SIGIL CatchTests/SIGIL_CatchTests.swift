@@ -716,7 +716,7 @@ struct SIGIL_CatchTests {
         #expect(unlocks.first == 0)
         #expect(unlocks == unlocks.sorted())
         #expect(Set(unlocks).count == unlocks.count)
-        #expect(GameThemes.all.count == 14)
+        #expect(GameThemes.all.count == 20)
         #expect(GameThemes.perfectsPerThemeChange == 10)
         #expect(GameThemes.index(forPerfectCatches: 0) == 0)
         #expect(GameThemes.index(forPerfectCatches: 9) == 0)

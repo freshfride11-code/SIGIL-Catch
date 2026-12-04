@@ -16,10 +16,22 @@ a real material. To add a textured theme: add a tile function and a background f
 
 ## Themes drawn in code
 
-Half the looks need no texture at all: `SIGIL Catch/ThemeArtwork.swift` draws them with Core
-Graphics when they are first needed (`DrawnTheme`: deep sea, volcano, circuit, grove, desert,
-paper). They are rendered into the same frame as the generated art — 270 x 360 of tile inside 36 px
-of shadow padding, and a 780 x 1688 backdrop — so the field draws both kinds identically and this
-script does not have to be re-run for them. To add one, add a case to `DrawnTheme`, give it a
-corner radius, a tile motif and a backdrop, then list it in `GameThemes.all` with
-`art: .drawn(.yourCase)`.
+Most looks need no texture at all: `SIGIL Catch/ThemeArtwork.swift` draws them when they are first
+needed (`DrawnTheme`: deep sea, eruption, neon circuit, enchanted, dune dusk, paper craft, starfall,
+alpine dawn, zen garden, thunderhead, night city, crystal cave). They are rendered into the same
+frame as the generated art — 270 x 360 of tile inside 36 px of shadow padding, and a 780 x 1688
+backdrop — so the field draws both kinds identically and this script does not have to be re-run for
+them.
+
+To add one:
+
+1. add a case to `DrawnTheme` and give it a tile material in `material(rgb:noise:element:)`, built
+   through `TileShader` (a height field plus the colour at each point: bumps become highlights and
+   shade) — `TileShader.swift` has the shader, and the existing materials show the patterns for
+   craters, facets, strata, bubbles and neon tubes;
+2. give it a backdrop in `backgroundImage()`'s switch, painted with the `ArtDraw` helpers (gradient,
+   radial glow, tiled noise, grain, vignette) plus whatever the scene needs;
+3. list it in `GameThemes.all` with `art: .drawn(.yourCase)`, its four element colours, an accent
+   and a lane-line colour. The unlock thresholds are the milestone slots, not the looks, so a new
+   look joins the per-run shuffle without moving any existing threshold.
+

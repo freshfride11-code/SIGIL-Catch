@@ -18,6 +18,12 @@ enum DrawnTheme: String, CaseIterable, Equatable {
     case grove
     case desert
     case paper
+    case cosmos
+    case alpine
+    case zen
+    case storm
+    case city
+    case cave
 
     /// 3x of a 90 x 120 pt tile, plus the shadow padding (PAD in the art script).
     static let tileSize = CGSize(width: CGFloat(TileShader.width), height: CGFloat(TileShader.height))
@@ -53,6 +59,12 @@ enum DrawnTheme: String, CaseIterable, Equatable {
         case .grove: return Self.toadstoolMaterial(rgb: rgb, noise: noise)
         case .desert: return Self.sandstoneMaterial(rgb: rgb, noise: noise)
         case .paper: return Self.paperMaterial(rgb: rgb, noise: noise)
+        case .cosmos: return Self.moonstoneMaterial(rgb: rgb, noise: noise)
+        case .alpine: return Self.glacierMaterial(rgb: rgb, noise: noise)
+        case .zen: return Self.pebbleMaterial(rgb: rgb, noise: noise)
+        case .storm: return Self.slateMaterial(rgb: rgb, noise: noise)
+        case .city: return Self.signMaterial(rgb: rgb, noise: noise)
+        case .cave: return Self.crystalMaterial(rgb: rgb, noise: noise)
         }
     }
 
@@ -456,6 +468,394 @@ enum DrawnTheme: String, CaseIterable, Equatable {
         return (surface, material)
     }
 
+    // MARK: Moonstone (starfall)
+
+    /// A cratered stone: dust grain, dished craters with raised lips, and flecks
+    /// of crystal that catch the light like a starfield.
+    private static func moonstoneMaterial(
+        rgb: (r: Float, g: Float, b: Float),
+        noise: NoiseSet
+    ) -> (TileShader.Surface, TileShader.Material) {
+        let craters: [(x: Float, y: Float, radius: Float)] = [
+            (0.28, 0.30, 34), (0.66, 0.22, 22), (0.48, 0.60, 28),
+            (0.22, 0.78, 18), (0.76, 0.72, 24)
+        ]
+        let surface = TileShader.Surface(
+            corner: 34, relief: 1.15, ambient: 0.50, diffuse: 0.62,
+            specular: 0.26, shininess: 20,
+            shadowAlpha: 0.50, shadowRadius: 8, shadowY: 9
+        )
+        let material: TileShader.Material = { _, _, u, v, depth in
+            let dome = pow(smoothstep(0, 140, depth), 0.60)
+            let dust = noise.fbm(u * 4, v * 4, octaves: 3)
+            let grit = noise.fbm(u * 18, v * 18, octaves: 1)
+
+            var bowl: Float = 0
+            var lip: Float = 0
+            for crater in craters {
+                let dx = (u - crater.x) * 270
+                let dy = (v - crater.y) * 360
+                let distance = sqrt(dx * dx + dy * dy)
+                bowl = max(bowl, 1 - smoothstep(crater.radius * 0.45, crater.radius, distance))
+                lip = max(lip, exp(-pow((distance - crater.radius * 0.95) / (crater.radius * 0.22), 2)))
+            }
+
+            let height = dome * 22 + dust * 4 + grit * 1.2 - bowl * 9 + lip * 5
+
+            let deep = (r: rgb.r * 0.56, g: rgb.g * 0.58, b: rgb.b * 0.70)
+            let pale = (
+                r: min(1, rgb.r * 1.05 + 0.14),
+                g: min(1, rgb.g * 1.05 + 0.14),
+                b: min(1, rgb.b * 1.05 + 0.18)
+            )
+            let lit = pow(dome, 0.7)
+            var red = mix(deep.r, pale.r, lit) + dust * 0.02
+            var green = mix(deep.g, pale.g, lit) + dust * 0.02
+            var blue = mix(deep.b, pale.b, lit) + dust * 0.03
+
+            // Flecks of crystal across the stone.
+            let fleck = max(0, noise.fbm(u * 26, v * 26, octaves: 1) - 0.55) * 2.2
+            red += fleck * 0.26
+            green += fleck * 0.26
+            blue += fleck * 0.34
+
+            // The lips of the craters catch a pale edge; the bowls go dark.
+            red = mix(red, min(1, red * 1.30 + 0.10), lip * 0.5) * (1 - bowl * 0.28)
+            green = mix(green, min(1, green * 1.30 + 0.10), lip * 0.5) * (1 - bowl * 0.28)
+            blue = mix(blue, min(1, blue * 1.30 + 0.12), lip * 0.5) * (1 - bowl * 0.26)
+
+            let rim = 1 - smoothstep(0, 18, depth)
+            red = mix(red, red * 0.62, rim)
+            green = mix(green, green * 0.62, rim)
+            blue = mix(blue, blue * 0.66, rim)
+
+            return TileShader.Sample(
+                height: height,
+                red: min(1, red), green: min(1, green), blue: min(1, blue),
+                alpha: 1
+            )
+        }
+        return (surface, material)
+    }
+
+    // MARK: Glacier (alpine dawn)
+
+    /// Packed snow over ice: a soft dome, sugar grain, long frozen facets and a
+    /// scatter of crystals that sparkle where they face the light.
+    private static func glacierMaterial(
+        rgb: (r: Float, g: Float, b: Float),
+        noise: NoiseSet
+    ) -> (TileShader.Surface, TileShader.Material) {
+        let surface = TileShader.Surface(
+            corner: 46, relief: 0.85, ambient: 0.74, diffuse: 0.40,
+            specular: 0.85, shininess: 64,
+            shadowAlpha: 0.34, shadowRadius: 10, shadowY: 8
+        )
+        let material: TileShader.Material = { _, _, u, v, depth in
+            let dome = pow(smoothstep(0, 160, depth), 0.50)
+            let sugar = noise.fbm(u * 12, v * 12, octaves: 2)
+            let wave = noise.fbm(u * 2.2, v * 2.2, octaves: 2)
+
+            // Long facets where the melt has frozen again.
+            let facet = abs(sin((u * 3.1 + v * 1.4 + wave * 0.8) * .pi))
+            let ridge = pow(1 - facet, 2.5) * 7
+            let sparkle = max(0, noise.fbm(u * 30, v * 30, octaves: 1) - 0.60) * 3
+
+            let height = dome * 28 + sugar * 1.8 + ridge + sparkle * 0.5
+
+            let shade = pow(dome, 0.6)
+            var red = mix(rgb.r * 0.62, min(1, rgb.r * 1.10 + 0.30), shade)
+            var green = mix(rgb.g * 0.68, min(1, rgb.g * 1.10 + 0.28), shade)
+            var blue = mix(rgb.b * 0.80, min(1, rgb.b * 1.08 + 0.26), shade)
+            red += sugar * 0.014
+            green += sugar * 0.014
+            blue += sugar * 0.016
+
+            // Facet edges read as brighter ice; crystals spark near white.
+            red = mix(red, 1, min(1, ridge * 0.05))
+            green = mix(green, 1, min(1, ridge * 0.05))
+            blue = mix(blue, 1, min(1, ridge * 0.05))
+            let glint = min(1, sparkle * 0.7)
+            red += glint * 0.55
+            green += glint * 0.58
+            blue += glint * 0.65
+
+            let rim = 1 - smoothstep(0, 16, depth)
+            red = mix(red, red * 0.72, rim)
+            green = mix(green, green * 0.74, rim)
+            blue = mix(blue, blue * 0.82, rim)
+
+            return TileShader.Sample(
+                height: height,
+                red: min(1, red), green: min(1, green), blue: min(1, blue),
+                alpha: 1
+            )
+        }
+        return (surface, material)
+    }
+
+    // MARK: Pebble (zen garden)
+
+    /// A river stone: a deep, soft dome, a fine speckle, a band of mineral
+    /// running through it and one shallow hollow worn into the side.
+    private static func pebbleMaterial(
+        rgb: (r: Float, g: Float, b: Float),
+        noise: NoiseSet
+    ) -> (TileShader.Surface, TileShader.Material) {
+        let surface = TileShader.Surface(
+            corner: 78, relief: 0.75, ambient: 0.62, diffuse: 0.46,
+            specular: 0.55, shininess: 46,
+            shadowAlpha: 0.40, shadowRadius: 9, shadowY: 9
+        )
+        let material: TileShader.Material = { _, _, u, v, depth in
+            let dome = pow(smoothstep(0, 190, depth), 0.42)
+            let speckle = noise.fbm(u * 16, v * 16, octaves: 2)
+            let warp = noise.fbm(u * 2.4, v * 2.4, octaves: 3)
+
+            // A band of another mineral running across the stone.
+            let band = pow(abs(sin((v * 3.2 + u * 1.1 + warp * 0.7) * .pi)), 6)
+
+            // One shallow hollow, worn into the side.
+            let hx = (u - 0.34) * 270
+            let hy = (v - 0.62) * 360
+            let hollow = 1 - smoothstep(18, 52, sqrt(hx * hx + hy * hy))
+
+            let height = dome * 40 + speckle * 1.1 - hollow * 5
+
+            let shade = pow(dome, 0.55)
+            var red = mix(rgb.r * 0.48, min(1, rgb.r * 1.10 + 0.12), shade)
+            var green = mix(rgb.g * 0.48, min(1, rgb.g * 1.10 + 0.12), shade)
+            var blue = mix(rgb.b * 0.50, min(1, rgb.b * 1.10 + 0.14), shade)
+            red += speckle * 0.018
+            green += speckle * 0.017
+            blue += speckle * 0.016
+
+            // The mineral band is paler and slightly cooler.
+            red = mix(red, min(1, red * 0.86 + 0.22), band * 0.7)
+            green = mix(green, min(1, green * 0.88 + 0.22), band * 0.7)
+            blue = mix(blue, min(1, blue * 0.94 + 0.24), band * 0.7)
+
+            // A polished sheen along the top of the dome.
+            let sheen = pow(shade, 3) * 0.05
+            red += sheen
+            green += sheen
+            blue += sheen
+
+            let rim = 1 - smoothstep(0, 22, depth)
+            red = mix(red, red * 0.68, rim)
+            green = mix(green, green * 0.68, rim)
+            blue = mix(blue, blue * 0.70, rim)
+
+            return TileShader.Sample(
+                height: height,
+                red: min(1, red), green: min(1, green), blue: min(1, blue),
+                alpha: 1
+            )
+        }
+        return (surface, material)
+    }
+
+    // MARK: Slate (thunderhead)
+
+    /// Wet slate: thin plates stacked in layers, chipped at the corners, with
+    /// beads of rain sitting proud of the surface and catching the light.
+    private static func slateMaterial(
+        rgb: (r: Float, g: Float, b: Float),
+        noise: NoiseSet
+    ) -> (TileShader.Surface, TileShader.Material) {
+        let beads: [(x: Float, y: Float, radius: Float)] = [
+            (0.30, 0.26, 9), (0.52, 0.20, 6), (0.70, 0.30, 7.5), (0.40, 0.44, 5)
+        ]
+        let surface = TileShader.Surface(
+            corner: 16, relief: 1.25, ambient: 0.44, diffuse: 0.62,
+            specular: 0.60, shininess: 30,
+            shadowAlpha: 0.52, shadowRadius: 7, shadowY: 9
+        )
+        let material: TileShader.Material = { _, _, u, v, depth in
+            let warp = noise.fbm(u * 2.6, v * 2.6, octaves: 3)
+            let grain = noise.fbm(u * 14, v * 14, octaves: 2)
+
+            // Stacked plates: a step every so often, each with a lit lip.
+            let layered = v * 6.4 + warp * 0.9
+            let shelf = layered - layered.rounded(.down)
+            let plateLip = exp(-pow(shelf / 0.09, 2))
+            let plateShadow = exp(-pow((shelf - 0.96) / 0.08, 2))
+
+            // Chipped corners.
+            let chip = max(0, noise.fbm(u * 3.4, v * 3.4, octaves: 2) - 0.30) * 12
+
+            var beadHeight: Float = 0
+            var beadLight: Float = 0
+            for bead in beads {
+                let dx = (u - bead.x) * 270
+                let dy = (v - bead.y) * 360
+                let distance = sqrt(dx * dx + dy * dy)
+                let dome = 1 - smoothstep(bead.radius * 0.2, bead.radius, distance)
+                beadHeight += dome * 4
+                beadLight = max(beadLight, dome)
+            }
+
+            let height = pow(smoothstep(0, 40, depth), 0.6) * 12
+                + plateLip * 2.4 - plateShadow * 1.6
+                + grain * 1.4 - chip * 0.5 + beadHeight
+
+            let deep = (r: rgb.r * 0.34, g: rgb.g * 0.38, b: rgb.b * 0.48)
+            var red = deep.r + grain * 0.02
+            var green = deep.g + grain * 0.024
+            var blue = deep.b + grain * 0.03
+
+            // Each plate catches a thin line of light along its lip.
+            red += plateLip * 0.16
+            green += plateLip * 0.19
+            blue += plateLip * 0.24
+
+            // The beads sit wet and bright.
+            red += beadLight * 0.20
+            green += beadLight * 0.24
+            blue += beadLight * 0.32
+
+            let rim = 1 - smoothstep(0, 14, depth)
+            red = mix(red, 0.04, rim * 0.7)
+            green = mix(green, 0.05, rim * 0.7)
+            blue = mix(blue, 0.07, rim * 0.7)
+
+            return TileShader.Sample(
+                height: height,
+                red: min(1, red), green: min(1, green), blue: min(1, blue),
+                alpha: 1
+            )
+        }
+        return (surface, material)
+    }
+
+    // MARK: Signboard (night city)
+
+    /// A lit sign: a glossy panel with a tube of neon running round its face, a
+    /// soft bloom behind the tube, and the shadow of a window grid under it.
+    private static func signMaterial(
+        rgb: (r: Float, g: Float, b: Float),
+        noise: NoiseSet
+    ) -> (TileShader.Surface, TileShader.Material) {
+        let surface = TileShader.Surface(
+            corner: 28, relief: 0.70, ambient: 0.52, diffuse: 0.48,
+            specular: 0.95, shininess: 96,
+            shadowAlpha: 0.50, shadowRadius: 8, shadowY: 9
+        )
+        let material: TileShader.Material = { x, y, u, v, depth in
+            let bevel = pow(smoothstep(0, 34, depth), 0.7)
+            let grain = noise.fbm(u * 6, v * 6, octaves: 2)
+
+            // The neon tube: a line running just inside the panel's edge.
+            let edge = TileShader.roundedRectDistance(x, y, 270, 360, 28)
+            let tube = exp(-pow((edge + 30) / 3.0, 2))
+            let bloom = exp(-pow((edge + 30) / 13, 2)) * 0.55
+
+            // A quiet grid of unlit windows under the glass.
+            var window: Float = 0
+            for row in 0..<7 {
+                for column in 0..<4 {
+                    let wx = 52 + Float(column) * 56
+                    let wy = 64 + Float(row) * 38
+                    let dx = abs(x - wx)
+                    let dy = abs(y - wy)
+                    let inside = (1 - smoothstep(13, 17, dx)) * (1 - smoothstep(8, 11, dy))
+                    window = max(window, inside * 0.5)
+                }
+            }
+
+            let height = bevel * 9 + grain * 1.0 + tube * 3.4 + window * 0.8
+
+            var red = rgb.r * 0.13 + grain * 0.010
+            var green = rgb.g * 0.13 + grain * 0.012
+            var blue = rgb.b * 0.20 + grain * 0.016
+            red += window * 0.06
+            green += window * 0.07
+            blue += window * 0.09
+
+            // Neon: a white-hot core inside a coloured bloom.
+            red += rgb.r * (tube * 1.5 + bloom * 0.9) + tube * 0.35
+            green += rgb.g * (tube * 1.5 + bloom * 0.9) + tube * 0.35
+            blue += rgb.b * (tube * 1.5 + bloom * 0.9) + tube * 0.38
+
+            let rim = 1 - smoothstep(0, 12, depth)
+            red = mix(red, 0.03, rim * 0.6)
+            green = mix(green, 0.02, rim * 0.6)
+            blue = mix(blue, 0.05, rim * 0.6)
+
+            return TileShader.Sample(
+                height: height,
+                red: min(1, red), green: min(1, green), blue: min(1, blue),
+                alpha: 1
+            )
+        }
+        return (surface, material)
+    }
+
+    // MARK: Crystal (crystal cave)
+
+    /// A cut crystal: intersecting facets raised into sharp ridges, a chamfer at
+    /// the edge, and a glow that comes from inside the stone.
+    private static func crystalMaterial(
+        rgb: (r: Float, g: Float, b: Float),
+        noise: NoiseSet
+    ) -> (TileShader.Surface, TileShader.Material) {
+        let surface = TileShader.Surface(
+            corner: 12, relief: 1.5, ambient: 0.40, diffuse: 0.72,
+            specular: 1.0, shininess: 90,
+            shadowAlpha: 0.46, shadowRadius: 8, shadowY: 9
+        )
+        let material: TileShader.Material = { _, _, u, v, depth in
+            let chamfer = pow(smoothstep(0, 30, depth), 0.8) * 20
+            let grain = noise.fbm(u * 7, v * 7, octaves: 2)
+
+            // Two families of facets crossing the stone.
+            let first = abs(sin((u * 2.6 + v * 1.1) * .pi))
+            let second = abs(sin((u * -1.4 + v * 3.0) * .pi))
+            let ridgeA = pow(1 - first, 3) * 24
+            let ridgeB = pow(1 - second, 3) * 20
+
+            // A glow from deep inside, brightest at the heart.
+            let dx = (u - 0.5) * 270
+            let dy = (v - 0.5) * 360
+            let core = max(0, 1 - sqrt(dx * dx + dy * dy) / 230)
+            let inner = pow(core, 1.8)
+
+            let height = chamfer + ridgeA + ridgeB + grain * 1.2
+
+            let deep = (r: rgb.r * 0.30, g: rgb.g * 0.34, b: rgb.b * 0.45)
+            let bright = (
+                r: min(1, rgb.r * 1.15 + 0.18),
+                g: min(1, rgb.g * 1.15 + 0.18),
+                b: min(1, rgb.b * 1.15 + 0.20)
+            )
+            var red = mix(deep.r, bright.r, inner)
+            var green = mix(deep.g, bright.g, inner)
+            var blue = mix(deep.b, bright.b, inner)
+
+            // Facet ridges read as pale, hard edges.
+            let ridge = min(1, (ridgeA + ridgeB) / 30)
+            red = mix(red, 0.92, ridge * 0.55)
+            green = mix(green, 0.96, ridge * 0.55)
+            blue = mix(blue, 1.0, ridge * 0.55)
+
+            red += inner * 0.16
+            green += inner * 0.20
+            blue += inner * 0.24
+
+            let rim = 1 - smoothstep(0, 12, depth)
+            red = mix(red, red * 0.55, rim)
+            green = mix(green, green * 0.58, rim)
+            blue = mix(blue, blue * 0.66, rim)
+
+            return TileShader.Sample(
+                height: height,
+                red: min(1, red), green: min(1, green), blue: min(1, blue),
+                alpha: 1
+            )
+        }
+        return (surface, material)
+    }
+
     // MARK: Backdrop art
 
     /// The scene behind the field, at the generated backgrounds' size.
@@ -474,6 +874,12 @@ enum DrawnTheme: String, CaseIterable, Equatable {
             case .grove: Self.drawGrove(context, size: Self.backgroundSize, noise: noise, rng: &rng)
             case .desert: Self.drawDesert(context, size: Self.backgroundSize, noise: noise, rng: &rng)
             case .paper: Self.drawPaper(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .cosmos: Self.drawCosmos(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .alpine: Self.drawAlpine(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .zen: Self.drawZen(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .storm: Self.drawStorm(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .city: Self.drawCity(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .cave: Self.drawCave(context, size: Self.backgroundSize, noise: noise, rng: &rng)
             }
         }
     }
@@ -970,6 +1376,634 @@ enum DrawnTheme: String, CaseIterable, Equatable {
         }
         ArtDraw.vignette(context, size: size, color: UIColor(hex: 0x5A3B28), strength: 0.34)
         ArtDraw.grain(context, size: size, alpha: 0.05)
+    }
+
+    private static func drawCosmos(
+        _ context: CGContext,
+        size: CGSize,
+        noise: NoiseSet,
+        rng: inout SeedableRandomNumberGenerator
+    ) {
+        ArtDraw.vertical(context, rect: CGRect(origin: .zero, size: size), stops: [
+            (0, UIColor(hex: 0x05030F)),
+            (0.42, UIColor(hex: 0x0A0822)),
+            (0.74, UIColor(hex: 0x150A2C)),
+            (1, UIColor(hex: 0x03020A))
+        ])
+        ArtDraw.mottle(context, size: size, noise: noise, scale: 5, alpha: 0.16)
+        // Nebulae, each a soft bloom of one colour.
+        ArtDraw.radial(
+            context,
+            center: CGPoint(x: size.width * 0.24, y: size.height * 0.26),
+            radius: size.height * 0.44,
+            inner: UIColor(hex: 0x7B3CFF).withAlphaComponent(0.26),
+            outer: UIColor(hex: 0x7B3CFF).withAlphaComponent(0)
+        )
+        ArtDraw.radial(
+            context,
+            center: CGPoint(x: size.width * 0.80, y: size.height * 0.46),
+            radius: size.height * 0.40,
+            inner: UIColor(hex: 0xFF3C9A).withAlphaComponent(0.20),
+            outer: UIColor(hex: 0xFF3C9A).withAlphaComponent(0)
+        )
+        ArtDraw.radial(
+            context,
+            center: CGPoint(x: size.width * 0.50, y: size.height * 0.76),
+            radius: size.height * 0.36,
+            inner: UIColor(hex: 0x2FB4FF).withAlphaComponent(0.18),
+            outer: UIColor(hex: 0x2FB4FF).withAlphaComponent(0)
+        )
+        // The band of the galaxy: a dense drift of faint stars.
+        for _ in 0..<440 {
+            let along = CGFloat.random(in: 0...1, using: &rng)
+            let spread = CGFloat.random(in: -0.10...0.10, using: &rng)
+            let x = size.width * (along * 1.15 - 0.08)
+            let y = size.height * (0.20 + along * 0.62 + spread)
+            let radius = CGFloat.random(in: 0.5...1.6, using: &rng)
+            context.setFillColor(
+                UIColor.white.withAlphaComponent(CGFloat.random(in: 0.10...0.55, using: &rng)).cgColor
+            )
+            context.fillEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+        }
+        // The brighter stars, each with its own halo.
+        for _ in 0..<26 {
+            let x = CGFloat.random(in: 0...size.width, using: &rng)
+            let y = CGFloat.random(in: 0...size.height * 0.9, using: &rng)
+            let radius = CGFloat.random(in: 1.2...2.6, using: &rng)
+            let tint = [
+                UIColor(hex: 0xFFFFFF), UIColor(hex: 0xC8D8FF),
+                UIColor(hex: 0xFFE4B8), UIColor(hex: 0xFFC8F0)
+            ][Int.random(in: 0..<4, using: &rng)]
+            ArtDraw.glowDot(
+                context,
+                center: CGPoint(x: x, y: y),
+                radius: radius * 9,
+                color: tint.withAlphaComponent(0.45)
+            )
+            context.setFillColor(tint.withAlphaComponent(0.95).cgColor)
+            context.fillEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+        }
+        // A ringed planet, low and to one side.
+        let planet = CGPoint(x: size.width * 0.74, y: size.height * 0.28)
+        let planetRadius = size.width * 0.21
+        ArtDraw.glowDot(
+            context,
+            center: planet,
+            radius: planetRadius * 2.4,
+            color: UIColor(hex: 0x9C6BFF).withAlphaComponent(0.30)
+        )
+        context.saveGState()
+        context.addEllipse(in: CGRect(
+            x: planet.x - planetRadius,
+            y: planet.y - planetRadius,
+            width: planetRadius * 2,
+            height: planetRadius * 2
+        ))
+        context.clip()
+        if let sphere = ArtDraw.gradient(
+            colors: [UIColor(hex: 0xD3B4FF), UIColor(hex: 0x6B3FB0), UIColor(hex: 0x1B0B33)],
+            locations: [0, 0.55, 1]
+        ) {
+            context.drawRadialGradient(
+                sphere,
+                startCenter: CGPoint(x: planet.x - planetRadius * 0.34, y: planet.y - planetRadius * 0.38),
+                startRadius: 0,
+                endCenter: planet,
+                endRadius: planetRadius * 1.3,
+                options: [.drawsAfterEndLocation]
+            )
+        }
+        // Weather bands across the planet.
+        for index in 0..<5 {
+            let y = planet.y - planetRadius + planetRadius * 2 * CGFloat(index) / 4.5
+            context.saveGState()
+            context.translateBy(x: planet.x, y: y)
+            context.rotate(by: 0.10)
+            context.setFillColor(UIColor(hex: 0x3C1B72).withAlphaComponent(0.16).cgColor)
+            context.fill(CGRect(
+                x: -planetRadius,
+                y: -planetRadius * 0.06,
+                width: planetRadius * 2,
+                height: planetRadius * CGFloat.random(in: 0.05...0.12, using: &rng)
+            ))
+            context.restoreGState()
+        }
+        context.restoreGState()
+        // Its rings, tipped over the face.
+        context.saveGState()
+        context.translateBy(x: planet.x, y: planet.y)
+        context.rotate(by: -0.34)
+        context.setStrokeColor(UIColor(hex: 0xD8C0FF).withAlphaComponent(0.34).cgColor)
+        context.setLineWidth(planetRadius * 0.11)
+        context.strokeEllipse(in: CGRect(
+            x: -planetRadius * 1.65, y: -planetRadius * 0.42,
+            width: planetRadius * 3.3, height: planetRadius * 0.84
+        ))
+        context.setStrokeColor(UIColor(hex: 0xFFE4FF).withAlphaComponent(0.22).cgColor)
+        context.setLineWidth(planetRadius * 0.04)
+        context.strokeEllipse(in: CGRect(
+            x: -planetRadius * 1.92, y: -planetRadius * 0.56,
+            width: planetRadius * 3.84, height: planetRadius * 1.12
+        ))
+        context.restoreGState()
+        // A pair of shooting stars.
+        for _ in 0..<2 {
+            let startX = CGFloat.random(in: size.width * 0.10...size.width * 0.80, using: &rng)
+            let startY = CGFloat.random(in: size.height * 0.05...size.height * 0.35, using: &rng)
+            let length = CGFloat.random(in: 90...180, using: &rng)
+            let tip = CGPoint(x: startX + length, y: startY + length * 0.45)
+            context.beginPath()
+            context.move(to: CGPoint(x: startX, y: startY))
+            context.addLine(to: tip)
+            context.setStrokeColor(UIColor.white.withAlphaComponent(0.5).cgColor)
+            context.setLineWidth(2)
+            context.strokePath()
+            ArtDraw.glowDot(context, center: tip, radius: 20, color: UIColor.white.withAlphaComponent(0.5))
+        }
+        ArtDraw.vignette(context, size: size, color: UIColor(hex: 0x02010A), strength: 0.70)
+        ArtDraw.grain(context, size: size, alpha: 0.05)
+    }
+
+    private static func drawAlpine(
+        _ context: CGContext,
+        size: CGSize,
+        noise: NoiseSet,
+        rng: inout SeedableRandomNumberGenerator
+    ) {
+        ArtDraw.vertical(context, rect: CGRect(origin: .zero, size: size), stops: [
+            (0, UIColor(hex: 0x1E2C55)),
+            (0.26, UIColor(hex: 0x5A6E9E)),
+            (0.48, UIColor(hex: 0xB7AEC4)),
+            (0.62, UIColor(hex: 0xF2D6B6)),
+            (0.78, UIColor(hex: 0xD9C2CC)),
+            (1, UIColor(hex: 0xA9B2C8))
+        ])
+        ArtDraw.mottle(context, size: size, noise: noise, scale: 4, alpha: 0.12)
+        // The low sun, just clearing the ridge.
+        ArtDraw.glowDot(
+            context,
+            center: CGPoint(x: size.width * 0.60, y: size.height * 0.62),
+            radius: size.height * 0.36,
+            color: UIColor(hex: 0xFFE0B0).withAlphaComponent(0.45)
+        )
+        let sunRadius = size.width * 0.055
+        context.setFillColor(UIColor(hex: 0xFFF4DE).withAlphaComponent(0.96).cgColor)
+        context.fillEllipse(in: CGRect(
+            x: size.width * 0.60 - sunRadius,
+            y: size.height * 0.62 - sunRadius,
+            width: sunRadius * 2,
+            height: sunRadius * 2
+        ))
+        // Two ranges, the far one paler and lower.
+        drawRange(
+            context, size: size, base: size.height * 0.62, peak: size.height * 0.26,
+            color: UIColor(hex: 0x8C93B6), snow: UIColor(hex: 0xE4E9F6), rng: &rng
+        )
+        drawRange(
+            context, size: size, base: size.height * 0.79, peak: size.height * 0.30,
+            color: UIColor(hex: 0x4C5478), snow: UIColor(hex: 0xF2F6FF), rng: &rng
+        )
+        // Mist lying in the valley.
+        ArtDraw.linear(
+            context,
+            from: CGPoint(x: size.width / 2, y: size.height * 0.60),
+            to: CGPoint(x: size.width / 2, y: size.height * 0.76),
+            stops: [
+                (0, UIColor.white.withAlphaComponent(0)),
+                (0.5, UIColor.white.withAlphaComponent(0.18)),
+                (1, UIColor.white.withAlphaComponent(0))
+            ]
+        )
+        // Snowfall.
+        for _ in 0..<220 {
+            let x = CGFloat.random(in: 0...size.width, using: &rng)
+            let y = CGFloat.random(in: 0...size.height, using: &rng)
+            let radius = CGFloat.random(in: 0.9...2.6, using: &rng)
+            context.setFillColor(UIColor.white.withAlphaComponent(CGFloat.random(in: 0.25...0.80, using: &rng)).cgColor)
+            context.fillEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+        }
+        ArtDraw.vignette(context, size: size, color: UIColor(hex: 0x2A3358), strength: 0.45)
+        ArtDraw.grain(context, size: size, alpha: 0.05)
+    }
+
+    /// One jagged range, with snow lying on the peaks that stand highest.
+    private static func drawRange(
+        _ context: CGContext,
+        size: CGSize,
+        base: CGFloat,
+        peak: CGFloat,
+        color: UIColor,
+        snow: UIColor,
+        rng: inout SeedableRandomNumberGenerator
+    ) {
+        let ridge = CGMutablePath()
+        ridge.move(to: CGPoint(x: -20, y: size.height + 20))
+        ridge.addLine(to: CGPoint(x: -20, y: base))
+        var x: CGFloat = -20
+        var peaks: [CGPoint] = []
+        while x < size.width + 40 {
+            x += CGFloat.random(in: 70...150, using: &rng)
+            let y = base - CGFloat.random(in: 0...peak, using: &rng)
+            peaks.append(CGPoint(x: x, y: y))
+            ridge.addLine(to: CGPoint(x: x, y: y))
+        }
+        ridge.addLine(to: CGPoint(x: size.width + 20, y: size.height + 20))
+        ridge.closeSubpath()
+        context.addPath(ridge)
+        context.setFillColor(color.cgColor)
+        context.fillPath()
+
+        // Snow on everything above the halfway mark.
+        for peakPoint in peaks where peakPoint.y < base - peak * 0.35 {
+            let width = CGFloat.random(in: 34...70, using: &rng)
+            let height = CGFloat.random(in: 18...40, using: &rng)
+            let cap = CGMutablePath()
+            cap.move(to: CGPoint(x: peakPoint.x, y: peakPoint.y - 4))
+            cap.addLine(to: CGPoint(x: peakPoint.x + width, y: peakPoint.y + height))
+            cap.addQuadCurve(
+                to: CGPoint(x: peakPoint.x - width, y: peakPoint.y + height),
+                control: CGPoint(x: peakPoint.x, y: peakPoint.y + height * 1.5)
+            )
+            cap.closeSubpath()
+            context.addPath(cap)
+            context.setFillColor(snow.withAlphaComponent(0.88).cgColor)
+            context.fillPath()
+        }
+    }
+
+    private static func drawZen(
+        _ context: CGContext,
+        size: CGSize,
+        noise: NoiseSet,
+        rng: inout SeedableRandomNumberGenerator
+    ) {
+        ArtDraw.vertical(context, rect: CGRect(origin: .zero, size: size), stops: [
+            (0, UIColor(hex: 0xF7E7CB)),
+            (0.50, UIColor(hex: 0xEFDAB8)),
+            (1, UIColor(hex: 0xDCC29C))
+        ])
+        ArtDraw.mottle(context, size: size, noise: noise, scale: 2.2, alpha: 0.10)
+        ArtDraw.glowDot(
+            context,
+            center: CGPoint(x: size.width * 0.86, y: size.height * 0.10),
+            radius: size.height * 0.34,
+            color: UIColor(hex: 0xFFF6E2).withAlphaComponent(0.55)
+        )
+
+        // The raked sand: grooves running around a stone at one side.
+        let stoneCenter = CGPoint(x: size.width * 0.62, y: size.height * 0.52)
+        for index in 0..<34 {
+            let radius = 70 + CGFloat(index) * 33
+            context.addArc(
+                center: stoneCenter,
+                radius: radius,
+                startAngle: -2.45,
+                endAngle: 3.65,
+                clockwise: false
+            )
+            context.setStrokeColor(
+                UIColor(hex: 0x9C7A57).withAlphaComponent(index.isMultiple(of: 3) ? 0.14 : 0.075).cgColor
+            )
+            context.setLineWidth(4)
+            context.strokePath()
+            // The lit lip of each groove.
+            context.addArc(
+                center: stoneCenter,
+                radius: radius + 4,
+                startAngle: -2.45,
+                endAngle: 3.65,
+                clockwise: false
+            )
+            context.setStrokeColor(UIColor.white.withAlphaComponent(0.16).cgColor)
+            context.setLineWidth(2)
+            context.strokePath()
+        }
+
+        // A few dark stones, each sitting in its own shadow.
+        let stones: [(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat)] = [
+            (0.62, 0.52, 0.26, 0.17), (0.30, 0.30, 0.16, 0.11),
+            (0.24, 0.72, 0.20, 0.13), (0.78, 0.80, 0.13, 0.09)
+        ]
+        for stone in stones {
+            let rect = CGRect(
+                x: size.width * stone.x - size.width * stone.width / 2,
+                y: size.height * stone.y - size.width * stone.height / 2,
+                width: size.width * stone.width,
+                height: size.width * stone.height
+            )
+            context.saveGState()
+            context.setShadow(
+                offset: CGSize(width: 4, height: 10),
+                blur: 16,
+                color: UIColor(hex: 0x6B4A32).withAlphaComponent(0.45).cgColor
+            )
+            context.setFillColor(UIColor(hex: 0x3E3A38).cgColor)
+            context.fillEllipse(in: rect)
+            context.restoreGState()
+            // A soft top light on the stone.
+            context.saveGState()
+            context.addEllipse(in: rect)
+            context.clip()
+            if let dome = ArtDraw.gradient(
+                colors: [UIColor(hex: 0x9C9892), UIColor(hex: 0x35322F)],
+                locations: [0, 1]
+            ) {
+                context.drawRadialGradient(
+                    dome,
+                    startCenter: CGPoint(x: rect.midX - rect.width * 0.18, y: rect.midY - rect.height * 0.30),
+                    startRadius: 0,
+                    endCenter: CGPoint(x: rect.midX, y: rect.midY),
+                    endRadius: rect.width * 0.65,
+                    options: [.drawsAfterEndLocation]
+                )
+            }
+            context.restoreGState()
+        }
+
+        // Blossom, drifted across the sand.
+        for _ in 0..<48 {
+            let x = CGFloat.random(in: 0...size.width, using: &rng)
+            let y = CGFloat.random(in: 0...size.height, using: &rng)
+            let petal = CGFloat.random(in: 6...13, using: &rng)
+            context.saveGState()
+            context.translateBy(x: x, y: y)
+            context.rotate(by: CGFloat.random(in: 0...(2 * .pi), using: &rng))
+            context.setFillColor(
+                UIColor(hex: 0xFFC0D2).withAlphaComponent(CGFloat.random(in: 0.55...0.95, using: &rng)).cgColor
+            )
+            context.fillEllipse(in: CGRect(x: -petal, y: -petal * 0.55, width: petal * 2, height: petal * 1.1))
+            context.restoreGState()
+        }
+        ArtDraw.vignette(context, size: size, color: UIColor(hex: 0x6B4A32), strength: 0.26)
+        ArtDraw.grain(context, size: size, alpha: 0.05)
+    }
+
+    private static func drawStorm(
+        _ context: CGContext,
+        size: CGSize,
+        noise: NoiseSet,
+        rng: inout SeedableRandomNumberGenerator
+    ) {
+        ArtDraw.vertical(context, rect: CGRect(origin: .zero, size: size), stops: [
+            (0, UIColor(hex: 0x121A29)),
+            (0.34, UIColor(hex: 0x22304A)),
+            (0.70, UIColor(hex: 0x3A4B66)),
+            (1, UIColor(hex: 0x1B2534))
+        ])
+        ArtDraw.mottle(context, size: size, noise: noise, scale: 4.5, alpha: 0.18)
+        // Heavy cloud stacked across the top.
+        for _ in 0..<16 {
+            let x = CGFloat.random(in: -60...(size.width + 60), using: &rng)
+            let y = CGFloat.random(in: 0...size.height * 0.42, using: &rng)
+            let radius = CGFloat.random(in: 110...280, using: &rng)
+            ArtDraw.glowDot(
+                context,
+                center: CGPoint(x: x, y: y),
+                radius: radius,
+                color: UIColor(hex: 0x0B1220).withAlphaComponent(CGFloat.random(in: 0.30...0.55, using: &rng))
+            )
+        }
+        // A break in the cloud, where the light comes through.
+        ArtDraw.radial(
+            context,
+            center: CGPoint(x: size.width * 0.64, y: size.height * 0.30),
+            radius: size.height * 0.30,
+            inner: UIColor(hex: 0x9FB8D8).withAlphaComponent(0.26),
+            outer: UIColor(hex: 0x9FB8D8).withAlphaComponent(0)
+        )
+        // Rain, falling at a slant.
+        for _ in 0..<300 {
+            let x = CGFloat.random(in: -40...(size.width + 40), using: &rng)
+            let y = CGFloat.random(in: 0...size.height, using: &rng)
+            let length = CGFloat.random(in: 18...54, using: &rng)
+            context.beginPath()
+            context.move(to: CGPoint(x: x, y: y))
+            context.addLine(to: CGPoint(x: x - length * 0.30, y: y + length))
+            context.setStrokeColor(
+                UIColor(hex: 0xC8DCF6).withAlphaComponent(CGFloat.random(in: 0.06...0.20, using: &rng)).cgColor
+            )
+            context.setLineWidth(CGFloat.random(in: 1...2.4, using: &rng))
+            context.strokePath()
+        }
+        // Lightning: a jagged bolt down from the cloud, lit three times over.
+        let bolt = CGMutablePath()
+        var boltX = size.width * 0.66
+        var boltY = size.height * 0.04
+        bolt.move(to: CGPoint(x: boltX, y: boltY))
+        while boltY < size.height * 0.52 {
+            boltX += CGFloat.random(in: -34...34, using: &rng)
+            boltY += CGFloat.random(in: 40...80, using: &rng)
+            bolt.addLine(to: CGPoint(x: boltX, y: boltY))
+        }
+        for (width, alpha) in [(CGFloat(14), CGFloat(0.10)), (CGFloat(6), CGFloat(0.34)), (CGFloat(2), CGFloat(0.95))] {
+            context.addPath(bolt)
+            context.setLineJoin(.round)
+            context.setStrokeColor(UIColor(hex: 0xEAF6FF).withAlphaComponent(alpha).cgColor)
+            context.setLineWidth(width)
+            context.strokePath()
+        }
+        ArtDraw.glowDot(
+            context,
+            center: CGPoint(x: boltX, y: boltY),
+            radius: size.width * 0.42,
+            color: UIColor(hex: 0xCFE8FF).withAlphaComponent(0.22)
+        )
+        ArtDraw.vignette(context, size: size, color: UIColor(hex: 0x05080F), strength: 0.62)
+        ArtDraw.grain(context, size: size, alpha: 0.055)
+    }
+
+    private static func drawCity(
+        _ context: CGContext,
+        size: CGSize,
+        noise: NoiseSet,
+        rng: inout SeedableRandomNumberGenerator
+    ) {
+        ArtDraw.vertical(context, rect: CGRect(origin: .zero, size: size), stops: [
+            (0, UIColor(hex: 0x160A2E)),
+            (0.34, UIColor(hex: 0x37124C)),
+            (0.60, UIColor(hex: 0x7A1F63)),
+            (0.78, UIColor(hex: 0xC2476B)),
+            (1, UIColor(hex: 0x2A0B22))
+        ])
+        ArtDraw.mottle(context, size: size, noise: noise, scale: 6, alpha: 0.12)
+        // Stars in the last of the evening.
+        for _ in 0..<90 {
+            let x = CGFloat.random(in: 0...size.width, using: &rng)
+            let y = CGFloat.random(in: 0...size.height * 0.30, using: &rng)
+            let radius = CGFloat.random(in: 0.6...1.9, using: &rng)
+            context.setFillColor(UIColor.white.withAlphaComponent(CGFloat.random(in: 0.20...0.85, using: &rng)).cgColor)
+            context.fillEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+        }
+        // The moon.
+        let moonRadius = size.width * 0.062
+        ArtDraw.glowDot(
+            context,
+            center: CGPoint(x: size.width * 0.78, y: size.height * 0.16),
+            radius: moonRadius * 5,
+            color: UIColor(hex: 0xFFF0DA).withAlphaComponent(0.42)
+        )
+        context.setFillColor(UIColor(hex: 0xFFF6E8).withAlphaComponent(0.96).cgColor)
+        context.fillEllipse(in: CGRect(
+            x: size.width * 0.78 - moonRadius, y: size.height * 0.16 - moonRadius,
+            width: moonRadius * 2, height: moonRadius * 2
+        ))
+
+        // Two layers of skyline, with lit windows on the near one.
+        for layer in 0..<2 {
+            let base = size.height * (layer == 0 ? 0.70 : 0.80)
+            let tallest = size.height * (layer == 0 ? 0.16 : 0.26)
+            let color = UIColor(hex: layer == 0 ? 0x2C1140 : 0x0F0419)
+            let windowColor = layer == 0 ? UIColor(hex: 0xFFD79A) : UIColor(hex: 0xCBEAFF)
+            var x: CGFloat = -30
+            while x < size.width + 30 {
+                let width = CGFloat.random(in: 42...96, using: &rng)
+                let height = CGFloat.random(in: tallest * 0.35...tallest, using: &rng)
+                let rect = CGRect(x: x, y: base - height, width: width, height: height + size.height * 0.4)
+                context.setFillColor(color.withAlphaComponent(layer == 0 ? 0.92 : 0.98).cgColor)
+                context.fill(rect)
+
+                // Windows.
+                let columns = Int(max(1, width / 16))
+                let rows = Int(max(1, height / 20))
+                for row in 0..<rows {
+                    for column in 0..<columns {
+                        guard CGFloat.random(in: 0...1, using: &rng) < 0.45 else { continue }
+                        let wx = rect.minX + 6 + CGFloat(column) * (width - 12) / CGFloat(columns)
+                        let wy = rect.minY + 8 + CGFloat(row) * (height - 12) / CGFloat(rows)
+                        context.setFillColor(
+                            windowColor.withAlphaComponent(CGFloat.random(in: 0.35...0.95, using: &rng)).cgColor
+                        )
+                        context.fill(CGRect(x: wx, y: wy, width: 5, height: 7))
+                    }
+                }
+                // A rooftop edge catching the last light.
+                context.setFillColor(UIColor(hex: 0xFF9ABE).withAlphaComponent(0.22).cgColor)
+                context.fill(CGRect(x: x, y: base - height, width: width, height: 2))
+                x += width + CGFloat.random(in: 6...18, using: &rng)
+            }
+        }
+        // Neon signs hanging over the street.
+        for _ in 0..<5 {
+            let x = CGFloat.random(in: size.width * 0.08...size.width * 0.92, using: &rng)
+            let y = CGFloat.random(in: size.height * 0.52...size.height * 0.74, using: &rng)
+            let color = [UIColor(hex: 0xFF3CA8), UIColor(hex: 0x3CE8FF), UIColor(hex: 0xFFD24A)][
+                Int.random(in: 0..<3, using: &rng)
+            ]
+            ArtDraw.glowDot(context, center: CGPoint(x: x, y: y), radius: 54, color: color.withAlphaComponent(0.45))
+            context.setFillColor(color.withAlphaComponent(0.95).cgColor)
+            context.fill(CGRect(x: x - 26, y: y - 4, width: 52, height: 8))
+        }
+        // Warm haze off the street.
+        ArtDraw.radial(
+            context,
+            center: CGPoint(x: size.width * 0.5, y: size.height * 0.82),
+            radius: size.height * 0.30,
+            inner: UIColor(hex: 0xFF7E6B).withAlphaComponent(0.20),
+            outer: UIColor(hex: 0xFF7E6B).withAlphaComponent(0)
+        )
+        ArtDraw.vignette(context, size: size, color: UIColor(hex: 0x0A0314), strength: 0.55)
+        ArtDraw.grain(context, size: size, alpha: 0.05)
+    }
+
+    private static func drawCave(
+        _ context: CGContext,
+        size: CGSize,
+        noise: NoiseSet,
+        rng: inout SeedableRandomNumberGenerator
+    ) {
+        ArtDraw.vertical(context, rect: CGRect(origin: .zero, size: size), stops: [
+            (0, UIColor(hex: 0x0C0720)),
+            (0.45, UIColor(hex: 0x171034)),
+            (1, UIColor(hex: 0x05020E))
+        ])
+        ArtDraw.mottle(context, size: size, noise: noise, scale: 3, alpha: 0.14)
+        // The light the crystals throw off.
+        ArtDraw.radial(
+            context,
+            center: CGPoint(x: size.width * 0.50, y: size.height * 0.44),
+            radius: size.height * 0.46,
+            inner: UIColor(hex: 0x4FE8FF).withAlphaComponent(0.20),
+            outer: UIColor(hex: 0x4FE8FF).withAlphaComponent(0)
+        )
+        ArtDraw.radial(
+            context,
+            center: CGPoint(x: size.width * 0.22, y: size.height * 0.72),
+            radius: size.height * 0.32,
+            inner: UIColor(hex: 0xB44CFF).withAlphaComponent(0.18),
+            outer: UIColor(hex: 0xB44CFF).withAlphaComponent(0)
+        )
+        // Stalactites hanging from the roof.
+        for index in 0..<9 {
+            let x = size.width * (CGFloat(index) / 8) + CGFloat.random(in: -26...26, using: &rng)
+            let width = size.width * CGFloat.random(in: 0.05...0.12, using: &rng)
+            let height = size.height * CGFloat.random(in: 0.08...0.20, using: &rng)
+            let tooth = CGMutablePath()
+            tooth.move(to: CGPoint(x: x - width, y: -20))
+            tooth.addLine(to: CGPoint(x: x + width, y: -20))
+            tooth.addLine(to: CGPoint(x: x + CGFloat.random(in: -14...14, using: &rng), y: height))
+            tooth.closeSubpath()
+            context.addPath(tooth)
+            context.setFillColor(UIColor(hex: 0x080316).withAlphaComponent(0.95).cgColor)
+            context.fillPath()
+        }
+        // Clusters of crystal, the brightest thing in the cave.
+        let clusters: [(x: CGFloat, y: CGFloat, scale: CGFloat)] = [
+            (0.18, 0.30, 1.0), (0.82, 0.26, 0.8), (0.34, 0.86, 1.2),
+            (0.72, 0.90, 0.9), (0.50, 0.14, 0.7), (0.92, 0.62, 0.6),
+            (0.08, 0.62, 0.7)
+        ]
+        let tints = [UIColor(hex: 0x5FE8FF), UIColor(hex: 0xB45CFF), UIColor(hex: 0x8CFFC0)]
+        for (index, cluster) in clusters.enumerated() {
+            let tint = tints[index % tints.count]
+            let origin = CGPoint(x: size.width * cluster.x, y: size.height * cluster.y)
+            ArtDraw.glowDot(
+                context,
+                center: origin,
+                radius: size.width * 0.20 * cluster.scale,
+                color: tint.withAlphaComponent(0.30)
+            )
+            for _ in 0..<4 {
+                let shardWidth = CGFloat.random(in: 18...40, using: &rng) * cluster.scale
+                let shardHeight = CGFloat.random(in: 60...150, using: &rng) * cluster.scale
+                let centre = CGPoint(
+                    x: origin.x + CGFloat.random(in: -46...46, using: &rng) * cluster.scale,
+                    y: origin.y + CGFloat.random(in: -26...26, using: &rng) * cluster.scale
+                )
+                let rotation = CGFloat.random(in: -0.9...0.9, using: &rng)
+                let shard = crystalPath(center: centre, width: shardWidth, height: shardHeight, rotation: rotation)
+                context.addPath(shard)
+                context.setFillColor(tint.withAlphaComponent(0.42).cgColor)
+                context.fillPath()
+                context.addPath(shard)
+                context.setStrokeColor(tint.mixed(with: .white, amount: 0.65).withAlphaComponent(0.85).cgColor)
+                context.setLineWidth(1.8)
+                context.strokePath()
+            }
+        }
+        // Dust floating in the light.
+        for _ in 0..<70 {
+            let x = CGFloat.random(in: 0...size.width, using: &rng)
+            let y = CGFloat.random(in: 0...size.height, using: &rng)
+            let radius = CGFloat.random(in: 0.6...2.0, using: &rng)
+            context.setFillColor(
+                UIColor(hex: 0xD8FBFF).withAlphaComponent(CGFloat.random(in: 0.15...0.60, using: &rng)).cgColor
+            )
+            context.fillEllipse(in: CGRect(x: x - radius, y: y - radius, width: radius * 2, height: radius * 2))
+        }
+        ArtDraw.vignette(context, size: size, color: UIColor(hex: 0x02010A), strength: 0.74)
+        ArtDraw.grain(context, size: size, alpha: 0.055)
+    }
+
+    /// A shard of crystal: a kite standing on one point.
+    private static func crystalPath(center: CGPoint, width: CGFloat, height: CGFloat, rotation: CGFloat) -> CGPath {
+        let path = CGMutablePath()
+        path.move(to: CGPoint(x: 0, y: -height * 0.5))
+        path.addLine(to: CGPoint(x: width * 0.5, y: -height * 0.08))
+        path.addLine(to: CGPoint(x: 0, y: height * 0.5))
+        path.addLine(to: CGPoint(x: -width * 0.5, y: -height * 0.08))
+        path.closeSubpath()
+        var transform = CGAffineTransform(translationX: center.x, y: center.y).rotated(by: rotation)
+        return path.copy(using: &transform) ?? path
     }
 
     private static func circlePath(center: CGPoint, radius: CGFloat) -> CGPath {

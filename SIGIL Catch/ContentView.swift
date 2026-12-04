@@ -152,12 +152,16 @@ struct ContentView: View {
                     // The terms and the privacy policy come first, over the
                     // tutorial: nothing is played until they are accepted.
                     if !hasAcceptedLegalDocuments {
-                        LegalConsentView {
-                            game.playSettingsFeedback()
-                            withAnimation(.snappy(duration: 0.3)) {
-                                hasAcceptedLegalDocuments = true
-                            }
-                        }
+                        LegalConsentView(
+                            onAgree: {
+                                game.playSettingsFeedback()
+                                withAnimation(.snappy(duration: 0.3)) {
+                                    hasAcceptedLegalDocuments = true
+                                }
+                            },
+                            topInset: insets.top,
+                            bottomInset: insets.bottom
+                        )
                         .frame(width: fieldWidth, height: fieldHeight)
                         .transition(.opacity)
                         .zIndex(20)

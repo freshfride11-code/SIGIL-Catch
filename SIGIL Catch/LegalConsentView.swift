@@ -6,28 +6,32 @@ import SwiftUI
 /// be read again at any time.
 struct LegalConsentView: View {
     let onAgree: () -> Void
+    /// The screen's safe area, handed over by the caller: this view is drawn
+    /// to the very top of the screen, under the status bar, so the title and
+    /// the button are placed clear of it here instead.
+    var topInset: CGFloat = 0
+    var bottomInset: CGFloat = 0
     @State private var document: LegalDocument = .terms
 
     var body: some View {
         ZStack {
             LegalBackdrop()
 
-            VStack(spacing: 14) {
-                ArcadeLabel(
-                    "BALLASTER",
-                    size: 40,
-                    letterColors: ArcadePalette.rainbow,
-                    outline: 4,
-                    depth: 5,
-                    glow: ArcadePalette.pink.opacity(0.45),
-                    tracking: 1.5
-                )
-                .accessibilityAddTraits(.isHeader)
+            VStack(spacing: 12) {
+                // The name is the widest thing on the screen: on a narrow
+                // phone it steps down rather than running off the edge.
+                ViewThatFits(in: .horizontal) {
+                    title(size: 40)
+                    title(size: 34)
+                    title(size: 28)
+                }
+                .frame(maxWidth: .infinity)
 
                 Text(verbatim: "Before your first run, read and accept the terms and the privacy policy.")
-                    .font(GameFonts.display(15))
+                    .font(GameFonts.display(14))
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.82))
+                    .fixedSize(horizontal: false, vertical: true)
 
                 LegalTabPicker(document: $document)
 
@@ -54,11 +58,24 @@ struct LegalConsentView: View {
                     .foregroundStyle(.white.opacity(0.6))
             }
             .padding(.horizontal, 20)
-            .padding(.top, 26)
-            .padding(.bottom, 18)
-            // The words keep a column a phone can read on a wide screen.
+            .padding(.top, topInset + 14)
+            .padding(.bottom, bottomInset + 12)
             .frame(maxWidth: 560)
+            .frame(maxHeight: .infinity)
         }
+    }
+
+    private func title(size: CGFloat) -> some View {
+        ArcadeLabel(
+            "BALLASTER",
+            size: size,
+            letterColors: ArcadePalette.rainbow,
+            outline: max(2.5, size * 0.1),
+            depth: max(3, size * 0.12),
+            glow: ArcadePalette.pink.opacity(0.45),
+            tracking: 1.5
+        )
+        .accessibilityAddTraits(.isHeader)
     }
 }
 
@@ -123,7 +140,7 @@ private struct LegalTextPane: View {
     var body: some View {
         ScrollView(showsIndicators: true) {
             Text(verbatim: document.text)
-                .font(.system(size: 13))
+                .font(.system(size: 14))
                 .lineSpacing(4)
                 .foregroundStyle(.white.opacity(0.88))
                 .frame(maxWidth: .infinity, alignment: .leading)

@@ -1,8 +1,8 @@
 # Builds SIGIL Catch (scheme "Ballaster") and uploads it to TestFlight.
-# Every push to main publishes a build, so a fix reaches testers without
-# leaving the app; run it by hand from GitHub (Actions > "TestFlight" > Run
-# workflow) when you want a specific build number, and tick skip_tests there
-# to archive without the unit tests.
+# Nothing is published by a push to main: macOS minutes are billed at ten times
+# Linux, so code reaches main cheaply and a build is made on purpose — run it
+# from GitHub (Actions > "TestFlight" > Run workflow), or push a v* tag.
+# Tick run_tests to have the unit tests gate the archive.
 #
 # Needs three repository secrets (Settings > Secrets and variables > Actions):
 #   ASC_KEY_ID     - App Store Connect API key id (10 characters)
@@ -35,9 +35,8 @@ on:
         type: boolean
         required: false
         default: false
+  # A tag is an explicit request for a build; a branch push is not.
   push:
-    branches:
-      - main
     tags:
       - "v*"
 

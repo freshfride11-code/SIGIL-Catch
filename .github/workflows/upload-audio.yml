@@ -11,7 +11,13 @@
 name: Upload soundtrack
 
 on:
+  # Run by hand, and whenever the soundtrack changes, so a new or replaced
+  # track is uploaded without anyone having to start the workflow.
   workflow_dispatch:
+  push:
+    paths:
+      - "SIGIL Catch/Resources/Audio/**"
+      - ".github/workflows/upload-audio.yml"
 
 concurrency:
   group: upload-soundtrack

@@ -379,6 +379,8 @@ struct MusicMix: Equatable {
 ///   129 BPM in G minor, with the same long-track cap to preserve its full length.
 /// - `uploadedTrackFour`: one full-mix song in `music_uploaded_track_4`; about
 ///   96 BPM in A major, with the long-track cap to preserve its full length.
+/// - `uploadedTrackFive`: one full-mix song in `music_uploaded_track_5`; about
+///   117 BPM in E major, with an extended cap to preserve its full length.
 /// - `layeredLoop`: the original 30 s loop split into melody, drums and bass.
 /// Each file may be .m4a, .mp3 or .wav. Add future songs here with their asset,
 /// tempo and key so the run-start shuffle can include them automatically.
@@ -390,6 +392,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     case uploadedTrackTwo
     case uploadedTrackThree
     case uploadedTrackFour
+    case uploadedTrackFive
     case layeredLoop
 
     var resourceNames: [String] {
@@ -401,6 +404,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         case .uploadedTrackTwo: ["music_uploaded_track_2"]
         case .uploadedTrackThree: ["music_uploaded_track_3"]
         case .uploadedTrackFour: ["music_uploaded_track_4"]
+        case .uploadedTrackFive: ["music_uploaded_track_5"]
         case .layeredLoop: ["music_melody", "music_drums", "music_bass"]
         }
     }
@@ -417,6 +421,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         case .uploadedTrackTwo: return "uploaded_track_2"
         case .uploadedTrackThree: return "uploaded_track_3"
         case .uploadedTrackFour: return "uploaded_track_4"
+        case .uploadedTrackFive: return "uploaded_track_5"
         case .layeredLoop: return "layered_loop"
         }
     }
@@ -434,6 +439,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         case .uploadedTrackTwo: 143.6
         case .uploadedTrackThree: 129.2
         case .uploadedTrackFour: 95.7
+        case .uploadedTrackFive: 117.45
         case .layeredLoop: 128
         }
     }
@@ -450,6 +456,8 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         case .uploadedTrackThree: -2
         // The C-major pentatonic shifted down three semitones is A major pentatonic.
         case .uploadedTrackFour: -3
+        // Four semitones up gives E-major pentatonic, relative major of C-sharp minor.
+        case .uploadedTrackFive: 4
         case .layeredLoop: 0
         }
     }

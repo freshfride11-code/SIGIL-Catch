@@ -56,6 +56,15 @@ final class GameCanvasView: UIView {
         point.x - fieldOriginX
     }
 
+    /// The first touch that can steer the orb: a finger, the Apple Pencil, or a
+    /// click and drag from a trackpad, which an iPad delivers as an indirect
+    /// pointer event.
+    private func steeringTouch(in touches: Set<UITouch>) -> UITouch? {
+        touches.first { touch in
+            touch.type == .direct || touch.type == .pencil || touch.type == .indirectPointer
+        }
+    }
+
     override func didMoveToWindow() {
         super.didMoveToWindow()
         if window == nil {
@@ -66,7 +75,61 @@ final class GameCanvasView: UIView {
             link.preferredFrameRateRange = session.phase == .running ? Self.playRate : Self.idleRate
             link.add(to: .main, forMode: .common)
             displayLink = link
+            // An iPad with a keyboard steers with the arrow keys, so the field
+            // takes the keys while it is on screen.
+            becomeFirstResponder()
         }
+    }
+
+    // MARK: Keyboard
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override var keyCommands: [UIKeyCommand]? {
+        [
+            UIKeyCommand(
+                input: UIKeyCommand.inputLeftArrow,
+                modifierFlags: [],
+                action: #selector(steerLeft)
+            ),
+            UIKeyCommand(
+                input: UIKeyCommand.inputRightArrow,
+                modifierFlags: [],
+                action: #selector(steerRight)
+            ),
+            // A keyboard starts the next run without reaching for the screen.
+            UIKeyCommand(
+                input: " ",
+                modifierFlags: [],
+                action: #selector(startRun),
+                discoverabilityTitle: "Start a run"
+            )
+        ]
+    }
+
+    @objc private func startRun() {
+        let size = fieldSize
+        let middle = size.width / 2
+        if session.phase == .running {
+            session.moveTouch(x: middle, size: size)
+        } else {
+            session.beginTouch(
+                x: middle,
+                size: size,
+                now: ProcessInfo.processInfo.systemUptime
+            )
+        }
+        setNeedsDisplay()
+    }
+
+    @objc private func steerLeft() {
+        session.steer(byLanes: -1, size: fieldSize)
+        setNeedsDisplay()
+    }
+
+    @objc private func steerRight() {
+        session.steer(byLanes: 1, size: fieldSize)
+        setNeedsDisplay()
     }
 
     override func draw(_ rect: CGRect) {
@@ -107,7 +170,7 @@ final class GameCanvasView: UIView {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard activeTouch == nil, let touch = touches.first(where: { $0.type == .direct }) else { return }
+        guard activeTouch == nil, let touch = steeringTouch(in: touches) else { return }
         activeTouch = touch
         let point = touch.location(in: self)
         session.beginTouch(

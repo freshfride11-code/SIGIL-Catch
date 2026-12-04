@@ -181,6 +181,41 @@ struct SIGIL_CatchTests {
         #expect(1 / secondsPerTile < 2)
     }
 
+    @Test func aTallerFieldKeepsTheSamePaceInSeconds() {
+        // An iPhone's field and an iPhone Duo's inner display: the tiles are
+        // half as tall again, and the speed grows with them, so a run keeps
+        // the timing the song asks for.
+        let phone = CGSize(width: 390, height: 852)
+        let duo = CGSize(width: 939, height: 1335)
+        func secondsPerTile(_ size: CGSize, caught: Int) -> CGFloat {
+            let tileHeight = GameRules.tileHeight(
+                laneWidth: size.width / 4,
+                screenHeight: size.height
+            )
+            let speed = GameRules.fallSpeed(
+                forTilesCaught: caught,
+                beatsPerMinute: GameRules.songBeatsPerMinute,
+                fieldHeight: size.height
+            )
+            return tileHeight * GameRules.spawnGapMultiplier(
+                forTilesCaught: caught,
+                beatsPerMinute: GameRules.songBeatsPerMinute
+            ) / speed
+        }
+        #expect(abs(secondsPerTile(phone, caught: 0) - secondsPerTile(duo, caught: 0)) < 0.12)
+        #expect(abs(secondsPerTile(phone, caught: 100) - secondsPerTile(duo, caught: 100)) < 0.05)
+    }
+
+    @Test func aWideScreenKeepsAPhoneWideField() {
+        #expect(GameRules.fieldWidth(for: 390) == 390)
+        #expect(GameRules.fieldWidth(for: 1024) == GameRules.maximumFieldWidth)
+        #expect(GameRules.fieldWidth(for: GameRules.maximumFieldWidth) == GameRules.maximumFieldWidth)
+        #expect(GameRules.fieldWidth(for: 0) == 0)
+        #expect(GameRules.fieldScale(forFieldHeight: GameRules.referenceFieldHeight) == 1)
+        #expect(GameRules.fieldScale(forFieldHeight: 2_000) == 2)
+        #expect(GameRules.fieldScale(forFieldHeight: 0) == 1)
+    }
+
     @Test func spawnSpacingTightensGraduallyToAFloor() {
         #expect(GameRules.spawnGapMultiplier(forTilesCaught: 0) == 2.0)
         #expect(GameRules.spawnGapMultiplier(forTilesCaught: 50) > 1.5)

@@ -422,6 +422,17 @@ final class GameSession: ObservableObject {
         targetBallX = min(max(x, radius), size.width - radius)
     }
 
+    /// Moves the orb a lane with the arrow keys, so an iPad with a keyboard
+    /// plays without reaching for the screen. The orb glides there the way it
+    /// does under a finger, so the run stays readable.
+    func steer(byLanes lanes: Int, size: CGSize) {
+        guard phase == .running, lanes != 0, size.width > 0 else { return }
+        let laneWidth = size.width / CGFloat(GameRules.laneCount)
+        let radius = ballRadius(in: size)
+        let next = targetBallX + CGFloat(lanes) * laneWidth
+        moveTouch(x: min(max(next, radius), max(radius, size.width - radius)), size: size)
+    }
+
     /// Called when the finger leaves the screen. Lifting no longer ends the run:
     /// the ball finishes gliding to where the finger last was and stays there,
     /// tiles keep falling, and the run ends only when a tile is missed.

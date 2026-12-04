@@ -37,7 +37,12 @@ struct ContentView: View {
             // under the notch and leaving a band above them. Every play
             // position is measured against this height.
             let fieldHeight = geometry.size.height + insets.top + insets.bottom
-            let fieldSize = CGSize(width: fieldWidth, height: fieldHeight)
+            // The canvas keeps a phone-width column in the middle on a wide
+            // screen, so the HUD keeps to the column rather than to the
+            // edges of an iPad's or an iPhone Duo's display.
+            let columnWidth = GameRules.fieldWidth(for: fieldWidth)
+            let columnInset = (fieldWidth - columnWidth) / 2
+            let fieldSize = CGSize(width: columnWidth, height: fieldHeight)
 
             ZStack(alignment: .top) {
                 ThemeBackground(themeIndex: game.themeIndex)
@@ -67,7 +72,7 @@ struct ContentView: View {
                                 Spacer(minLength: 0)
                                 settingsButton
                             }
-                            .padding(.horizontal, 18)
+                            .padding(.horizontal, columnInset + 18)
                             // Clear of the notch or the island, so the corner
                             // buttons sit the same on every screen.
                             .padding(.top, insets.top + 8)
@@ -92,7 +97,7 @@ struct ContentView: View {
                             tracking: 2
                         )
                         // Leave clear space for the corner buttons; big scores shrink to fit.
-                        .frame(maxWidth: max(140, fieldWidth - (gameCenter.isSignedIn ? 146 : 88)))
+                        .frame(maxWidth: max(140, columnWidth - (gameCenter.isSignedIn ? 146 : 88)))
                         // Digits roll up as the score climbs in 60s.
                         .contentTransition(.numericText(value: Double(game.score)))
                         .animation(.snappy(duration: 0.22), value: game.score)

@@ -281,14 +281,11 @@ enum GameRules {
     // MARK: Game-over framing
 
     /// What the player was close to, so the next run has a target: the points
-    /// between them and their best, or the Perfects left before the next look.
-    static func nearMissHint(score: Int, bestScore: Int, perfectCatches: Int, order: [Int]? = nil) -> String? {
-        if bestScore > 0, score < bestScore {
-            return "\((bestScore - score).formatted()) SHORT OF YOUR BEST"
-        }
-        guard let next = GameThemes.nextUnlock(afterPerfectCatches: perfectCatches, order: order) else { return nil }
-        let noun = next.perfects == 1 ? "PERFECT" : "PERFECTS"
-        return "\(next.perfects) \(noun) TO \(next.name)"
+    /// between them and their best. Nothing else — a run that just ended is a
+    /// score to chase, not a reminder of how much is still locked away.
+    static func nearMissHint(score: Int, bestScore: Int) -> String? {
+        guard bestScore > 0, score < bestScore else { return nil }
+        return "\((bestScore - score).formatted()) SHORT OF YOUR BEST"
     }
 
     // MARK: Sound pacing
@@ -311,8 +308,8 @@ enum GameRules {
     static let bassEntryCatches = 25
     static let fullMelodyCatches = 50
     /// When the music is a song split into instrumental and vocals, the singing
-    /// is there from the first tile, clear and unfiltered, while the instrumental
-    /// starts muffled and opens up as the run builds.
+    /// is there from the first tile. A song plays open from its start; only the
+    /// layered loop opens up as the run builds.
     static let vocalsEntryCatches = 0
     /// The bundled song ("Light It Up"): 132.5 BPM, A-flat major (4 semitones below C).
     static let songBeatsPerMinute: Double = 132.5
@@ -321,11 +318,12 @@ enum GameRules {
     static let openMelodyCutoff: Float = 20_000
     static let maximumMusicTempoRate: Float = 1.08
 
-    /// What the music should sound like after this many catches: the melody plays
-    /// from the start behind a low-pass filter that opens fully at 50, drums join
-    /// at 10 and bass at 25. The tempo rises with the fall speed, up to 8% faster.
-    /// It follows tiles caught rather than the score, so Perfect bonuses do not
-    /// rush the build-up.
+    /// What the layered loop should sound like after this many catches: the
+    /// melody plays from the start behind a low-pass filter that opens fully at
+    /// 50, drums join at 10 and bass at 25. A bundled song is a finished mix and
+    /// plays open from its first tile. The tempo rises with the fall speed, up
+    /// to 8% faster. It follows tiles caught rather than the score, so Perfect
+    /// bonuses do not rush the build-up.
     static func musicMix(forTilesCaught caught: Int) -> MusicMix {
         let caught = max(0, caught)
         let progress = min(1, Float(caught) / Float(fullMelodyCatches))
@@ -365,10 +363,9 @@ struct MusicMix: Equatable {
 /// Bundled soundtrack entries. Complete song entries are shuffled between runs;
 /// the layered loop is retained as a fallback when no complete song is bundled.
 /// - `songStems`: `music_song_instrumental` + `music_song_vocals` (e.g. a Suno
-///   two-stem export). The instrumental plays from the start behind the filter;
-///   the vocals join at `vocalsEntryCatches`.
-/// - `song`: one full-mix file, `music_song`. It plays from the start, muffled at
-///   first and opening up as the run builds.
+///   two-stem export). Both stems play from the start; the vocals join at
+///   `vocalsEntryCatches`.
+/// - `song`: one full-mix file, `music_song`. It plays open from the start.
 /// - `afrobeat`: one continuous excerpt of the supplied song in `music_afrobeat`,
 ///   beginning at 0:34 and running to the recording's end.
 /// - `uploadedTrack`: one full-mix song in `music_uploaded_track`; its measured

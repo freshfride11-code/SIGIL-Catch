@@ -262,12 +262,7 @@ struct ContentView: View {
             scoreCard
                 .allowsHitTesting(false)
 
-            if let hint = GameRules.nearMissHint(
-                score: game.score,
-                bestScore: game.bestScore,
-                perfectCatches: game.perfectCatches,
-                order: game.lookOrder
-            ) {
+            if let hint = GameRules.nearMissHint(score: game.score, bestScore: game.bestScore) {
                 nearMissBadge(hint)
                     .allowsHitTesting(false)
             }

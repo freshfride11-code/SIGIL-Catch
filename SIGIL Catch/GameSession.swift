@@ -368,8 +368,12 @@ final class GameSession: ObservableObject {
             haptics.prepare()
         }
         lookOrder = GameThemes.lookOrder(seed: runSeed)
+        // The opening look and the two behind it. A run shuffles which look
+        // fills each milestone, so there is no telling which art is needed
+        // next and only a handful of Perfects before it is on screen.
         themeArt.preload(theme: 0)
         themeArt.preload(theme: lookOrder[1])
+        themeArt.preload(theme: lookOrder[2])
 
         // The track for this run: the cached recommendation when personalization
         // is on and it is loaded, otherwise the local random choice. Never waits.
@@ -771,8 +775,14 @@ final class GameSession: ObservableObject {
         themeChanges += 1
         themeFlashRemaining = 0.35
         themeArt.preload(theme: next)
-        let upcoming = GameThemes.index(forPerfectCatches: perfectCatches + GameThemes.perfectsPerThemeChange)
-        themeArt.preload(theme: lookOrder[upcoming % lookOrder.count])
+        // The two looks this run reaches next, painted while this one plays:
+        // its tiles are on screen the moment its milestone lands, so the art
+        // has to be ready before then, never during.
+        for step in 1...2 {
+            let perfects = perfectCatches + GameThemes.perfectsPerThemeChange * step
+            let slot = GameThemes.index(forPerfectCatches: perfects)
+            themeArt.preload(theme: lookOrder[slot % lookOrder.count])
+        }
         floatingLabels.append(FloatingLabel(
             text: GameThemes.all[next].name,
             x: playSize.width / 2,
@@ -1058,7 +1068,7 @@ final class GameSession: ObservableObject {
             width: max(1, laneWidth - 8),
             height: tileHeight
         )
-        if let image = themeArt.cachedTile(theme: tile.theme, element: tile.element.rawValue) {
+        if let image = themeArt.tile(theme: tile.theme, element: tile.element.rawValue) {
             let padding = GameThemes.tileArtPadding
             let artRect = rect.insetBy(dx: -rect.width * padding.width, dy: -rect.height * padding.height)
             UIGraphicsPushContext(context)

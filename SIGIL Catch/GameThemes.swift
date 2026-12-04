@@ -235,30 +235,12 @@ enum GameThemes {
     static func backgroundImageName(theme: Int) -> String {
         "bg_\(Self.theme(at: theme)?.key ?? all[0].key)"
     }
-
-    /// The next look still to be reached this run, and how many Perfects away it
-    /// is. Past the last look the rotation keeps going, so a hint always exists
-    /// once there is a next milestone to name. `order` names the looks this run
-    /// actually shows at each milestone.
-    static func nextUnlock(afterPerfectCatches perfectCatches: Int, order: [Int]? = nil) -> (name: String, perfects: Int)? {
-        let perfects = max(0, perfectCatches)
-        func lookName(slot: Int) -> String {
-            guard let order, !order.isEmpty else { return all[slot].name }
-            return all[order[slot % order.count]].name
-        }
-        if let next = all.indices.first(where: { all[$0].unlockPerfects > perfects }) {
-            return (lookName(slot: next), all[next].unlockPerfects - perfects)
-        }
-        guard let lastUnlock = all.last?.unlockPerfects else { return nil }
-        let remaining = perfectsPerThemeChange - (perfects - lastUnlock) % perfectsPerThemeChange
-        let slot = index(forPerfectCatches: perfects + remaining)
-        return (lookName(slot: slot), remaining)
-    }
 }
 
 /// Decoded art, a look at a time: tiles and a backdrop are large, so only the
-/// looks around the one on screen are kept, and the next look is prepared on a
-/// background queue so a theme change never stalls a frame.
+/// looks around the one on screen are kept — and every look on the way is
+/// painted in the background well before the run reaches it, so a tile never
+/// shows up as a bare rectangle and then fills its texture in.
 @MainActor
 final class ThemeArt {
     static let shared = ThemeArt()
@@ -269,12 +251,28 @@ final class ThemeArt {
     private var backgroundOrder: [Int] = []
     private var pending: Set<String> = []
 
-    /// Looks kept decoded: the one on screen, the one its tiles were dropped in,
-    /// and the one being prepared while the run goes on.
-    private static let cachedThemes = 3
+    /// Looks kept decoded: the one on screen and everything a run can reach
+    /// while it is still on screen. Dropping one too early is what makes its
+    /// tiles draw as plain rectangles.
+    private static let cachedThemes = 5
+    private static let cachedBackdrops = 3
+
+    /// Art is painted here, off the frame path. The priority is the point: a
+    /// run reaches its next look within a handful of Perfects, and work left at
+    /// `.utility` loses the CPU to the frames the game is drawing and lands
+    /// after the tiles it was painted for.
+    private static let queue = DispatchQueue(
+        label: "sigil-catch.theme-art",
+        qos: .userInitiated,
+        attributes: .concurrent
+    )
 
     init() {}
 
+    /// The tile, painted now when it is not decoded yet. A tile drawn without
+    /// its art is a bare rectangle that does not belong to the look on screen,
+    /// so the one moment it costs is worth paying rather than showing the
+    /// wrong thing; the prefetch below is what keeps it from ever being needed.
     func tile(theme: Int, element: Int) -> UIImage? {
         guard let themeData = GameThemes.theme(at: theme) else { return nil }
         let element = ((element % 4) + 4) % 4
@@ -292,15 +290,8 @@ final class ThemeArt {
         return image
     }
 
-    /// The tile only when it is already decoded. A frame never renders art: a
-    /// drawn tile is 147k shaded pixels, and waiting for them mid-run is what a
-    /// freeze feels like.
-    func cachedTile(theme: Int, element: Int) -> UIImage? {
-        let element = ((element % 4) + 4) % 4
-        return tiles[theme]?[element]
-    }
-
-    /// The backdrop only when it is already decoded, for the same reason.
+    /// The backdrop only when it is already decoded: it is a whole screen of
+    /// pixels, and painting it inside a frame is a freeze the player feels.
     func cachedBackground(theme: Int) -> UIImage? {
         backgrounds[theme]
     }
@@ -315,7 +306,7 @@ final class ThemeArt {
         if tiles[theme] == nil {
             let key = "tiles-\(theme)"
             if pending.insert(key).inserted {
-                DispatchQueue.global(qos: .utility).async {
+                Self.queue.async {
                     var rendered: [Int: UIImage] = [:]
                     for element in 0..<4 {
                         if let image = Self.renderTile(themeData, theme: theme, element: element) {
@@ -335,7 +326,7 @@ final class ThemeArt {
         if backgrounds[theme] == nil {
             let key = "backdrop-\(theme)"
             if pending.insert(key).inserted {
-                DispatchQueue.global(qos: .utility).async {
+                Self.queue.async {
                     let rendered = Self.renderBackground(themeData, theme: theme)
                     DispatchQueue.main.async { [weak self] in
                         guard let self else { return }
@@ -351,10 +342,10 @@ final class ThemeArt {
 
     private func store(tile image: UIImage, theme: Int, element: Int) {
         if tiles[theme] == nil {
+            tileOrder.removeAll { $0 == theme }
             tileOrder.append(theme)
             while tileOrder.count > Self.cachedThemes {
-                let stale = tileOrder.removeFirst()
-                if stale != theme { tiles.removeValue(forKey: stale) }
+                tiles.removeValue(forKey: tileOrder.removeFirst())
             }
         }
         tiles[theme, default: [:]][element] = image
@@ -362,10 +353,10 @@ final class ThemeArt {
 
     private func store(background image: UIImage, theme: Int) {
         if backgrounds[theme] == nil {
+            backgroundOrder.removeAll { $0 == theme }
             backgroundOrder.append(theme)
-            while backgroundOrder.count > 2 {
-                let stale = backgroundOrder.removeFirst()
-                if stale != theme { backgrounds.removeValue(forKey: stale) }
+            while backgroundOrder.count > Self.cachedBackdrops {
+                backgrounds.removeValue(forKey: backgroundOrder.removeFirst())
             }
         }
         backgrounds[theme] = image

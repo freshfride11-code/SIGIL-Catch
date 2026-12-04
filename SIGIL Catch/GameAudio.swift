@@ -203,7 +203,7 @@ final class GameAudio {
             player.stop()
         }
 
-        cutoff = targetMix.melodyCutoff
+        cutoff = melodyCutoff(for: targetMix, in: arrangement)
         melodyFilter.bands[0].frequency = cutoff
         tempo.rate = tempoRate(for: targetMix, in: arrangement)
         musicMixer.outputVolume = Self.musicVolume
@@ -269,7 +269,8 @@ final class GameAudio {
 
         // Open the filter smoothly (exponential glide, about 1 s).
         let glide = Float(1 - exp(-delta / 0.35))
-        cutoff = exp(log(cutoff) + (log(targetMix.melodyCutoff) - log(cutoff)) * glide)
+        let targetCutoff = arrangement.map { melodyCutoff(for: targetMix, in: $0) } ?? targetMix.melodyCutoff
+        cutoff = exp(log(cutoff) + (log(targetCutoff) - log(cutoff)) * glide)
         melodyFilter.bands[0].frequency = min(GameRules.openMelodyCutoff, cutoff)
         if let arrangement {
             tempo.rate += (tempoRate(for: targetMix, in: arrangement) - tempo.rate) * glide
@@ -279,6 +280,14 @@ final class GameAudio {
     private func tempoRate(for mix: MusicMix, in arrangement: MusicArrangement) -> Float {
         guard arrangement != .layeredLoop else { return mix.tempoRate }
         return 1 + (mix.tempoRate - 1) * Self.songTempoShare
+    }
+
+    /// The filter the music sits behind for this mix. A song is a finished mix,
+    /// not layers to build, so it plays open from its first moment instead of
+    /// starting muffled; only the layered loop keeps a closed filter that clears
+    /// as the run goes on.
+    private func melodyCutoff(for mix: MusicMix, in arrangement: MusicArrangement) -> Float {
+        arrangement.isStandaloneSong ? GameRules.openMelodyCutoff : mix.melodyCutoff
     }
 
     private func finishStoppingMusic() {

@@ -537,24 +537,13 @@ struct SIGIL_CatchTests {
         #expect(session.phase == .gameOver)
     }
 
-    @Test func theNextThemeHintCountsThePerfectsStillNeeded() {
-        #expect(GameThemes.nextUnlock(afterPerfectCatches: 0)?.perfects == 10)
-        #expect(GameThemes.nextUnlock(afterPerfectCatches: 0)?.name == GameThemes.all[1].name)
-        #expect(GameThemes.nextUnlock(afterPerfectCatches: 9)?.perfects == 1)
-        #expect(GameThemes.nextUnlock(afterPerfectCatches: 10)?.name == GameThemes.all[2].name)
-        // Past the last look the rotation keeps going rather than going quiet.
-        let lastUnlock = GameThemes.all[GameThemes.all.count - 1].unlockPerfects
-        let rotated = GameThemes.nextUnlock(afterPerfectCatches: lastUnlock)
-        #expect(rotated?.perfects == GameThemes.perfectsPerThemeChange)
-        #expect(rotated?.name == GameThemes.all[1].name)
-    }
-
-    @Test func theGameOverPanelSaysWhatWasNearlyReached() {
-        #expect(GameRules.nearMissHint(score: 600, bestScore: 900, perfectCatches: 0) == "300 SHORT OF YOUR BEST")
-        #expect(GameRules.nearMissHint(score: 900, bestScore: 900, perfectCatches: 7) == "3 PERFECTS TO \(GameThemes.all[1].name)")
-        #expect(GameRules.nearMissHint(score: 900, bestScore: 900, perfectCatches: 9) == "1 PERFECT TO \(GameThemes.all[1].name)")
-        // A brand-new best with no best to chase still points at the next look.
-        #expect(GameRules.nearMissHint(score: 120, bestScore: 0, perfectCatches: 0) == "10 PERFECTS TO \(GameThemes.all[1].name)")
+    @Test func theGameOverPanelOnlyEverHintsAtTheScoreToBeat() {
+        #expect(GameRules.nearMissHint(score: 600, bestScore: 900) == "300 SHORT OF YOUR BEST")
+        // Nothing to chase is no hint at all, not a countdown of what is still
+        // locked: the panel is about the run that just ended.
+        #expect(GameRules.nearMissHint(score: 900, bestScore: 900) == nil)
+        #expect(GameRules.nearMissHint(score: 120, bestScore: 0) == nil)
+        #expect(GameRules.nearMissHint(score: 1_500, bestScore: 900) == nil)
     }
 
     // MARK: Review prompt

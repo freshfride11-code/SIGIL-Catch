@@ -254,6 +254,10 @@ final class ThemeArt: ObservableObject {
     /// it: opening in two or three seconds is fine, a first run on bare tiles
     /// that fill in under the player is not.
     @Published private(set) var isPrepared = false
+    /// True once the opening look's tiles and backdrop are decoded. The start
+    /// prompt arrives as soon as it is, while the other looks keep decoding
+    /// behind it, so the game opens quickly and is still ready.
+    @Published private(set) var openingReady = false
     private var isCheckingAll = false
 
     /// Looks kept decoded: every look a run can show. The art is decoded at
@@ -306,21 +310,36 @@ final class ThemeArt: ObservableObject {
         prefetch(theme: theme)
     }
 
-    /// Paints the art of every look as the app opens, and marks the game ready
-    /// only when the last of it has landed, so a run never begins on a look
-    /// whose tiles and backdrop are still being painted.
+    /// Paints the art of every look as the app opens — the opening look first,
+    /// then the rest one at a time — and marks the game ready only when the
+    /// last of it has landed. The spacing keeps the decode from flooding the
+    /// frames that are already drawing, and keeps the prompt quick.
     func prefetchAll() {
-        for theme in GameThemes.all.indices {
-            prefetch(theme: theme)
+        prefetch(theme: 0)
+        prefetch(theme: 1)
+        Task { [weak self] in
+            for theme in GameThemes.all.indices.dropFirst(2) {
+                guard let self, !Task.isCancelled else { return }
+                self.prefetch(theme: theme)
+                try? await Task.sleep(for: .milliseconds(140))
+            }
         }
         guard !isPrepared, !isCheckingAll else { return }
         isCheckingAll = true
         Task { [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(80))
+                try? await Task.sleep(for: .milliseconds(40))
                 guard let self, !Task.isCancelled else { return }
-                let ready = GameThemes.all.indices.allSatisfy { self.tileReady(theme: $0) }
-                guard ready else { continue }
+                // The opening look first: the prompt comes as soon as it and
+                // its backdrop are painted, and the other looks are painted
+                // behind it, long before the run reaches them.
+                if !self.openingReady,
+                   self.tileReady(theme: 0),
+                   self.cachedBackground(theme: 0) != nil {
+                    self.openingReady = true
+                }
+                guard self.openingReady,
+                      GameThemes.all.indices.allSatisfy({ self.tileReady(theme: $0) }) else { continue }
                 self.isPrepared = true
                 self.isCheckingAll = false
                 return
@@ -332,6 +351,41 @@ final class ThemeArt: ObservableObject {
         tiles[theme]?.count == 4
     }
 
+    // MARK: Kept on the device
+
+    /// Where painted art is kept between launches. A look that has been painted
+    /// once is decoded from a small PNG next time instead of being painted
+    /// again, so the app opens faster on every launch after the first.
+    private static let cacheDirectory: URL = {
+        let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let directory = base.appendingPathComponent("sigil-catch-art", isDirectory: true)
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        return directory
+    }()
+
+    private static func tileCacheName(theme: Int, element: Int) -> String {
+        let key = GameThemes.theme(at: theme)?.key ?? "look"
+        return "tile-\(theme)-\(key)-\(element).png"
+    }
+
+    private static func backdropCacheName(theme: Int) -> String {
+        let key = GameThemes.theme(at: theme)?.key ?? "look"
+        return "backdrop-\(theme)-\(key).png"
+    }
+
+    private static func cachedArt(named name: String) -> UIImage? {
+        let url = cacheDirectory.appendingPathComponent(name)
+        guard let data = try? Data(contentsOf: url),
+              let image = UIImage(data: data) else { return nil }
+        return image.preparingForDisplay() ?? image
+    }
+
+    private static func keepArt(_ image: UIImage, named name: String) {
+        guard let data = image.pngData() else { return }
+        try? data.write(to: cacheDirectory.appendingPathComponent(name), options: .atomic)
+    }
+
     func prefetch(theme: Int) {
         guard let themeData = GameThemes.theme(at: theme) else { return }
         if tiles[theme] == nil {
@@ -340,8 +394,14 @@ final class ThemeArt: ObservableObject {
                 Self.queue.async {
                     var rendered: [Int: UIImage] = [:]
                     for element in 0..<4 {
-                        if let image = Self.renderTile(themeData, theme: theme, element: element) {
+                        // Once a look has been painted, its art is kept on the
+                        // device, so the next launch decodes a small PNG
+                        // instead of painting the pixels again.
+                        if let kept = Self.cachedArt(named: Self.tileCacheName(theme: theme, element: element)) {
+                            rendered[element] = kept
+                        } else if let image = Self.renderTile(themeData, theme: theme, element: element) {
                             rendered[element] = image
+                            Self.keepArt(image, named: Self.tileCacheName(theme: theme, element: element))
                         }
                     }
                     DispatchQueue.main.async { [weak self] in
@@ -358,7 +418,11 @@ final class ThemeArt: ObservableObject {
             let key = "backdrop-\(theme)"
             if pending.insert(key).inserted {
                 Self.queue.async {
-                    let rendered = Self.renderBackground(themeData, theme: theme)
+                    let kept = Self.cachedArt(named: Self.backdropCacheName(theme: theme))
+                    let rendered = kept ?? Self.renderBackground(themeData, theme: theme)
+                    if kept == nil, let rendered {
+                        Self.keepArt(rendered, named: Self.backdropCacheName(theme: theme))
+                    }
                     DispatchQueue.main.async { [weak self] in
                         guard let self else { return }
                         self.pending.remove(key)

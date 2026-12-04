@@ -109,9 +109,10 @@ final class GameSession: ObservableObject {
     /// then: it would begin to silence and join the music half a beat late.
     @Published private(set) var audioReady = false
 
-    /// True when the soundtrack and every look's art are decoded. The opening
-    /// screen waits for this, so a run starts with everything ready to play.
-    var launchReady: Bool { audioReady && themeArt.isPrepared }
+    /// True when the soundtrack and the opening look's art are decoded. The
+    /// opening screen waits for this and no more, so the game opens quickly
+    /// while the other looks finish painting behind it.
+    var launchReady: Bool { audioReady && themeArt.openingReady }
     private let recommender: any MusicRecommendationProviding
     /// The best score when this run started.
     private var bestAtRunStart = 0

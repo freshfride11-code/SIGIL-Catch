@@ -30,6 +30,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Make sure the bucket exists
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          BASE="${SUPABASE_URL%/}"
+          # The bucket the app downloads from, made here if it is not there yet.
+          # A bucket that already exists answers with an error, which is fine.
+          code=$(curl -sS -o "$RUNNER_TEMP/bucket.json" -w '%{http_code}' -X POST \
+            "$BASE/storage/v1/bucket" \
+            -H "Authorization: Bearer $SERVICE_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"id":"game-audio","name":"game-audio","public":true}')
+          echo "Bucket: $code"
+          if [ "${code:0:1}" != "2" ]; then
+            head -c 400 "$RUNNER_TEMP/bucket.json" || true
+            echo
+          fi
+          # It has to read publicly, or the app cannot download a track.
+          read=$(curl -sS -o /dev/null -w '%{http_code}' \
+            "$BASE/storage/v1/object/public/game-audio/")
+          echo "Public read: $read"
+          [ "${read:0:1}" = "2" ] || { echo "::error::The game-audio bucket is not publicly readable"; exit 1; }
+
       - name: Upload every track
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}

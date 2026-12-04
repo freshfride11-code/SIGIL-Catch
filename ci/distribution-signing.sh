@@ -118,18 +118,20 @@ chmod 600 "$RUNNER_TEMP/distribution.key"
 CERT_ID=$(json_field "$ANSWER" data.id)
 
 if [ -z "$CERT_ID" ]; then
-  OLD=$(head -c 2000 "$ANSWER" || true)
+  OLD=$(head -c 2000 "$ANSWER" 2>/dev/null || true)
   make_token
-  api GET '/certificates?filter%5BcertificateType%5DDISTRIBUTION&limit=1'
-  STALE=$(json_field "$ANSWER" data.0.id)
+  # The filter takes a value: filter[certificateType]=DISTRIBUTION, not the
+  # type appended to the key, which Apple answers with a 400.
+  api GET '/certificates?filter%5BcertificateType%5D=DISTRIBUTION&limit=200'
+  STALE=$(json_field "$RUNNER_TEMP/api.json" data.0.id)
   [ -n "$STALE" ] || die "No distribution certificate could be made. Apple said: $OLD"
-  say "Revoking the stale distribution certificate $STALE"
+  say "Revoking the current distribution certificate $STALE"
   api DELETE "/certificates/$STALE"
   make_token
   api POST /certificates \
     "{\"data\":{\"type\":\"certificates\",\"attributes\":{\"certificateType\":\"DISTRIBUTION\",\"csrContent\":$CSR_JSON}}}"
-  CERT_ID=$(json_field "$ANSWER" data.id)
-  [ -n "$CERT_ID" ] || die "No distribution certificate could be made. Apple said: $(head -c 400 "$ANSWER" 2>/dev/null)"
+  CERT_ID=$(json_field "$RUNNER_TEMP/api.json" data.id)
+  [ -n "$CERT_ID" ] || die "No distribution certificate could be made. Apple said: $(head -c 500 "$RUNNER_TEMP/api.json" 2>/dev/null)"
 fi
 
 CERT_CONTENT=$(json_field "$ANSWER" data.attributes.certificateContent)

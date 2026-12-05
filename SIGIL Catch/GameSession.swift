@@ -193,12 +193,12 @@ final class GameSession: ObservableObject {
     private(set) var interstitialsShown = 0
     private var lastInterstitialAt: TimeInterval?
 
-    /// A finished run is followed by the one full-screen ad only every third
+    /// A finished run is followed by the one full-screen ad on every second
     /// run, at least three minutes after the one before it, and after a few runs
     /// in all, so a new player is not met with an ad at once. The run just
     /// ended is over, so nothing is paused for it; an ad that stacks on the
     /// revive offer would be two full-screen ads in a row.
-    private static let interstitialRunGap = 3
+    private static let interstitialRunGap = 2
     private static let interstitialSecondsGap: TimeInterval = 180
     private static let maximumInterstitialsPerSession = 4
     private static let minimumRunsBeforeInterstitial = 3

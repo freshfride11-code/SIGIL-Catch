@@ -392,12 +392,9 @@ final class GameSession: ObservableObject {
             haptics.prepare()
         }
         lookOrder = GameThemes.lookOrder(seed: runSeed)
-        // The opening look and the two behind it. A run shuffles which look
-        // fills each milestone, so there is no telling which art is needed
-        // next and only a handful of Perfects before it is on screen.
-        themeArt.preload(theme: 0)
-        themeArt.preload(theme: lookOrder[1])
-        themeArt.preload(theme: lookOrder[2])
+        // The opening look and the looks a run reaches next. A run shuffles
+        // which look fills each milestone, so the window is set from its order.
+        themeArt.prefetch(around: 0, looks: lookOrder)
 
         // The track for this run: the cached recommendation when personalization
         // is on and it is loaded, otherwise the local random choice. Never waits.
@@ -885,15 +882,7 @@ final class GameSession: ObservableObject {
         themeIndex = next
         themeChanges += 1
         themeFlashRemaining = 0.35
-        themeArt.preload(theme: next)
-        // The two looks this run reaches next, painted while this one plays:
-        // its tiles are on screen the moment its milestone lands, so the art
-        // has to be ready before then, never during.
-        for step in 1...2 {
-            let perfects = perfectCatches + GameThemes.perfectsPerThemeChange * step
-            let slot = GameThemes.index(forPerfectCatches: perfects)
-            themeArt.preload(theme: lookOrder[slot % lookOrder.count])
-        }
+        themeArt.prefetch(around: slot, looks: lookOrder)
         floatingLabels.append(FloatingLabel(
             text: GameThemes.all[next].name,
             x: playSize.width / 2,

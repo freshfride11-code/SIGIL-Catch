@@ -24,6 +24,26 @@ enum DrawnTheme: String, CaseIterable, Equatable {
     case storm
     case city
     case cave
+    case glaze
+    case marble
+    case jade
+    case sakura
+    case carnival
+    case pixel
+    case bamboo
+    case mosaic
+    case amber
+    case lantern
+    case foundry
+    case sundae
+    case diner
+    case velvet
+    case copper
+    case honeycomb
+    case boardwalk
+    case stained
+    case skyIsland
+    case bubblegum
 
     /// 3x of a 90 x 120 pt tile, plus the shadow padding (PAD in the art script).
     static let tileSize = CGSize(width: CGFloat(TileShader.width), height: CGFloat(TileShader.height))
@@ -65,6 +85,26 @@ enum DrawnTheme: String, CaseIterable, Equatable {
         case .storm: return Self.slateMaterial(rgb: rgb, noise: noise)
         case .city: return Self.signMaterial(rgb: rgb, noise: noise)
         case .cave: return Self.crystalMaterial(rgb: rgb, noise: noise)
+        case .glaze: return Self.glazeMaterial(rgb: rgb, noise: noise)
+        case .marble: return Self.marbleMaterial(rgb: rgb, noise: noise)
+        case .jade: return Self.jadeMaterial(rgb: rgb, noise: noise)
+        case .sakura: return Self.sakuraMaterial(rgb: rgb, noise: noise)
+        case .carnival: return Self.carnivalMaterial(rgb: rgb, noise: noise)
+        case .pixel: return Self.pixelMaterial(rgb: rgb, noise: noise)
+        case .bamboo: return Self.bambooMaterial(rgb: rgb, noise: noise)
+        case .mosaic: return Self.mosaicMaterial(rgb: rgb, noise: noise)
+        case .amber: return Self.amberMaterial(rgb: rgb, noise: noise)
+        case .lantern: return Self.lanternMaterial(rgb: rgb, noise: noise)
+        case .foundry: return Self.foundryMaterial(rgb: rgb, noise: noise)
+        case .sundae: return Self.sundaeMaterial(rgb: rgb, noise: noise)
+        case .diner: return Self.dinerMaterial(rgb: rgb, noise: noise)
+        case .velvet: return Self.velvetMaterial(rgb: rgb, noise: noise)
+        case .copper: return Self.copperMaterial(rgb: rgb, noise: noise)
+        case .honeycomb: return Self.honeycombMaterial(rgb: rgb, noise: noise)
+        case .boardwalk: return Self.boardwalkMaterial(rgb: rgb, noise: noise)
+        case .stained: return Self.stainedMaterial(rgb: rgb, noise: noise)
+        case .skyIsland: return Self.skyIslandMaterial(rgb: rgb, noise: noise)
+        case .bubblegum: return Self.bubblegumMaterial(rgb: rgb, noise: noise)
         }
     }
 
@@ -880,6 +920,26 @@ enum DrawnTheme: String, CaseIterable, Equatable {
             case .storm: Self.drawStorm(context, size: Self.backgroundSize, noise: noise, rng: &rng)
             case .city: Self.drawCity(context, size: Self.backgroundSize, noise: noise, rng: &rng)
             case .cave: Self.drawCave(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .glaze: Self.drawGlaze(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .marble: Self.drawMarble(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .jade: Self.drawJade(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .sakura: Self.drawSakura(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .carnival: Self.drawCarnival(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .pixel: Self.drawPixel(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .bamboo: Self.drawBamboo(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .mosaic: Self.drawMosaic(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .amber: Self.drawAmber(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .lantern: Self.drawLantern(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .foundry: Self.drawFoundry(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .sundae: Self.drawSundae(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .diner: Self.drawDiner(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .velvet: Self.drawVelvet(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .copper: Self.drawCopper(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .honeycomb: Self.drawHoneycomb(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .boardwalk: Self.drawBoardwalk(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .stained: Self.drawStained(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .skyIsland: Self.drawSkyIsland(context, size: Self.backgroundSize, noise: noise, rng: &rng)
+            case .bubblegum: Self.drawBubblegum(context, size: Self.backgroundSize, noise: noise, rng: &rng)
             }
         }
     }
@@ -2005,7 +2065,7 @@ enum DrawnTheme: String, CaseIterable, Equatable {
         return path.copy(using: &transform) ?? path
     }
 
-    private static func circlePath(center: CGPoint, radius: CGFloat) -> CGPath {
+    static func circlePath(center: CGPoint, radius: CGFloat) -> CGPath {
         CGPath(
             ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2),
             transform: nil
@@ -2031,11 +2091,11 @@ enum DrawnTheme: String, CaseIterable, Equatable {
 
 // MARK: - Maths
 
-private func mix(_ a: Float, _ b: Float, _ t: Float) -> Float {
+func mix(_ a: Float, _ b: Float, _ t: Float) -> Float {
     a + (b - a) * min(max(t, 0), 1)
 }
 
-private func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {
+func smoothstep(_ edge0: Float, _ edge1: Float, _ x: Float) -> Float {
     guard edge1 > edge0 else { return x < edge1 ? 0 : 1 }
     let t = min(max((x - edge0) / (edge1 - edge0), 0), 1)
     return t * t * (3 - 2 * t)
@@ -2058,7 +2118,7 @@ private func segmentDistance(_ px: Float, _ py: Float, _ ax: Float, _ ay: Float,
 /// Tileable value noise, layered into fractal noise: the brownian grain the
 /// generated textures get from numpy. Smooth interpolation over a lattice of
 /// seeded values, several lattices deep.
-private struct NoiseSet {
+struct NoiseSet {
     private let layers: [NoiseLayer]
 
     init(seed: UInt64, cellCounts: [Int] = [3, 7, 15, 31, 63]) {
@@ -2116,7 +2176,7 @@ private struct NoiseLayer {
 
 /// Small drawing utilities shared by every drawn theme. Each is a plain Core
 /// Graphics call: the art is rendered once and then only ever drawn as an image.
-private enum ArtDraw {
+enum ArtDraw {
     static func gradient(colors: [UIColor], locations: [CGFloat]) -> CGGradient? {
         CGGradient(
             colorsSpace: CGColorSpaceCreateDeviceRGB(),

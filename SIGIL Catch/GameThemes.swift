@@ -51,8 +51,8 @@ enum GameThemes {
     }
 
     /// Canonical order. The first eight keep the unlock thresholds they have
-    /// always had (every ten Perfect catches); the drawn looks follow them, two
-    /// to a decade, from 80 to 190. Which look fills each milestone is shuffled
+    /// always had (every ten Perfect catches); the drawn looks follow them, one
+    /// every ten Perfects, from 80 to 390. Which look fills each milestone is shuffled
     /// per run (see `lookOrder`), but the milestones themselves never move, so
     /// every new look joins the rotation immediately without moving a single
     /// threshold.
@@ -189,11 +189,151 @@ enum GameThemes {
             accent: UIColor(hex: 0x66F2E0),
             art: .drawn(.cave)
         ),
+        GameTheme(
+            key: "glaze", name: "CRACKLE GLAZE!", unlockPerfects: 200,
+            tileColors: palette(0xFF6B5E, 0x3BC4F0, 0x4FD98A, 0xFFD84D),
+            laneLine: UIColor(red: 0.45, green: 0.95, blue: 0.85, alpha: 0.20),
+            accent: UIColor(hex: 0x7FFFE0),
+            art: .drawn(.glaze)
+        ),
+        GameTheme(
+            key: "marble", name: "MARBLE HALL!", unlockPerfects: 210,
+            tileColors: palette(0xE0445A, 0x3D7BE0, 0x2FB37A, 0xE8B931),
+            laneLine: UIColor(red: 0.25, green: 0.25, blue: 0.30, alpha: 0.25),
+            accent: UIColor(hex: 0xE9E3D6),
+            art: .drawn(.marble)
+        ),
+        GameTheme(
+            key: "jade", name: "JADE TEMPLE!", unlockPerfects: 220,
+            tileColors: palette(0xE8604B, 0x3BA7D6, 0x3DBE7A, 0xF1C75A),
+            laneLine: UIColor(red: 0.60, green: 1, blue: 0.80, alpha: 0.18),
+            accent: UIColor(hex: 0x8FFFC4),
+            art: .drawn(.jade)
+        ),
+        GameTheme(
+            key: "sakura", name: "SAKURA!", unlockPerfects: 230,
+            tileColors: palette(0xF0558A, 0x7BB8F5, 0x7FD9A6, 0xFFD36B),
+            laneLine: UIColor(red: 0.60, green: 0.25, blue: 0.35, alpha: 0.18),
+            accent: UIColor(hex: 0xFF9EC4),
+            art: .drawn(.sakura)
+        ),
+        GameTheme(
+            key: "carnival", name: "CARNIVAL!", unlockPerfects: 240,
+            tileColors: palette(0xFF3B47, 0x2D7DFF, 0x21C36B, 0xFFCC1F),
+            laneLine: UIColor(red: 1, green: 1, blue: 1, alpha: 0.20),
+            accent: UIColor(hex: 0xFFE14D),
+            art: .drawn(.carnival)
+        ),
+        GameTheme(
+            key: "pixel", name: "PIXEL ARCADE!", unlockPerfects: 250,
+            tileColors: palette(0xFF3F5E, 0x35C8FF, 0x4BE36E, 0xFFE03A),
+            laneLine: UIColor(red: 0.50, green: 0.60, blue: 1, alpha: 0.20),
+            accent: UIColor(hex: 0x6AF7FF),
+            art: .drawn(.pixel)
+        ),
+        GameTheme(
+            key: "bamboo", name: "BAMBOO GROVE!", unlockPerfects: 260,
+            tileColors: palette(0xE2623D, 0x4BA3C7, 0x7BC24E, 0xF2D35E),
+            laneLine: UIColor(red: 0.80, green: 1, blue: 0.80, alpha: 0.16),
+            accent: UIColor(hex: 0xB8F5A0),
+            art: .drawn(.bamboo)
+        ),
+        GameTheme(
+            key: "mosaic", name: "MOSAIC!", unlockPerfects: 270,
+            tileColors: palette(0xE8493C, 0x2F8FD8, 0x2DB38C, 0xF5B942),
+            laneLine: UIColor(red: 0.95, green: 0.80, blue: 0.60, alpha: 0.22),
+            accent: UIColor(hex: 0xFFC882),
+            art: .drawn(.mosaic)
+        ),
+        GameTheme(
+            key: "amber", name: "AMBER!", unlockPerfects: 280,
+            tileColors: palette(0xF0604A, 0x58B9E6, 0x7AD16B, 0xFFC93C),
+            laneLine: UIColor(red: 1, green: 0.80, blue: 0.40, alpha: 0.20),
+            accent: UIColor(hex: 0xFFD36A),
+            art: .drawn(.amber)
+        ),
+        GameTheme(
+            key: "lantern", name: "LANTERN NIGHT!", unlockPerfects: 290,
+            tileColors: palette(0xFF5E4D, 0x5CA8FF, 0x6BE08F, 0xFFD45A),
+            laneLine: UIColor(red: 1, green: 0.70, blue: 0.50, alpha: 0.16),
+            accent: UIColor(hex: 0xFFB36B),
+            art: .drawn(.lantern)
+        ),
+        GameTheme(
+            key: "foundry", name: "FOUNDRY!", unlockPerfects: 300,
+            tileColors: palette(0xFF5A3C, 0x3FB8E8, 0x4DD682, 0xFFD23A),
+            laneLine: UIColor(red: 0.70, green: 0.75, blue: 0.80, alpha: 0.18),
+            accent: UIColor(hex: 0xFF9A4D),
+            art: .drawn(.foundry)
+        ),
+        GameTheme(
+            key: "sundae", name: "SUNDAE!", unlockPerfects: 310,
+            tileColors: palette(0xFF6F91, 0x5CC8FF, 0x7EE0A0, 0xFFD166),
+            laneLine: UIColor(red: 0.90, green: 0.70, blue: 0.50, alpha: 0.14),
+            accent: UIColor(hex: 0xFF8FA8),
+            art: .drawn(.sundae)
+        ),
+        GameTheme(
+            key: "diner", name: "NEON DINER!", unlockPerfects: 320,
+            tileColors: palette(0xFF3E8A, 0x2EE0FF, 0x4DF28C, 0xFFE95C),
+            laneLine: UIColor(red: 1, green: 1, blue: 1, alpha: 0.18),
+            accent: UIColor(hex: 0xFF4FA0),
+            art: .drawn(.diner)
+        ),
+        GameTheme(
+            key: "velvet", name: "VELVET STAGE!", unlockPerfects: 330,
+            tileColors: palette(0xE03E4E, 0x4A8FE0, 0x3DB86C, 0xF5C451),
+            laneLine: UIColor(red: 0.95, green: 0.80, blue: 0.50, alpha: 0.18),
+            accent: UIColor(hex: 0xFFD46B),
+            art: .drawn(.velvet)
+        ),
+        GameTheme(
+            key: "copper", name: "PATINA!", unlockPerfects: 340,
+            tileColors: palette(0xE8664A, 0x3CC2C9, 0x64D08C, 0xF2C14E),
+            laneLine: UIColor(red: 0.90, green: 0.60, blue: 0.40, alpha: 0.20),
+            accent: UIColor(hex: 0x7FF2E4),
+            art: .drawn(.copper)
+        ),
+        GameTheme(
+            key: "honeycomb", name: "HONEYCOMB!", unlockPerfects: 350,
+            tileColors: palette(0xF2553F, 0x3AA0E6, 0x62D17A, 0xFFC630),
+            laneLine: UIColor(red: 1, green: 0.85, blue: 0.40, alpha: 0.20),
+            accent: UIColor(hex: 0xFFD95E),
+            art: .drawn(.honeycomb)
+        ),
+        GameTheme(
+            key: "boardwalk", name: "BOARDWALK!", unlockPerfects: 360,
+            tileColors: palette(0xFF6A5C, 0x3EB1FF, 0x52D394, 0xFFC94D),
+            laneLine: UIColor(red: 1, green: 0.90, blue: 0.70, alpha: 0.18),
+            accent: UIColor(hex: 0xFFB86B),
+            art: .drawn(.boardwalk)
+        ),
+        GameTheme(
+            key: "stained", name: "STAINED GLASS!", unlockPerfects: 370,
+            tileColors: palette(0xFF4D8D, 0x3DC8FF, 0x55E39A, 0xFFE25E),
+            laneLine: UIColor(red: 0.95, green: 0.90, blue: 1, alpha: 0.16),
+            accent: UIColor(hex: 0xF6C8FF),
+            art: .drawn(.stained)
+        ),
+        GameTheme(
+            key: "skyisle", name: "SKY ISLANDS!", unlockPerfects: 380,
+            tileColors: palette(0xFF7F7F, 0x5CB8FF, 0x6BE3A0, 0xFFD870),
+            laneLine: UIColor(red: 1, green: 1, blue: 1, alpha: 0.24),
+            accent: UIColor(hex: 0xBDEBFF),
+            art: .drawn(.skyIsland)
+        ),
+        GameTheme(
+            key: "bubblegum", name: "BUBBLEGUM!", unlockPerfects: 390,
+            tileColors: palette(0xFF4FA3, 0x52C9FF, 0x6EE7A5, 0xFFE15A),
+            laneLine: UIColor(red: 1, green: 0.70, blue: 0.90, alpha: 0.20),
+            accent: UIColor(hex: 0xFFA6DB),
+            art: .drawn(.bubblegum)
+        ),
     ]
 
-    /// The most looks the game shows: the twenty it carries, and six that a
+    /// The most looks the game shows: the forty it carries, and six that a
     /// server pack may add.
-    static let maximumThemes = 26
+    static let maximumThemes = 46
 
     /// Adds the looks the server sent after the ones in the app, so a new
     /// background and its tiles arrive without a new build. A look that is
@@ -285,11 +425,13 @@ final class ThemeArt: ObservableObject {
     @Published private(set) var openingReady = false
     private var isCheckingAll = false
 
-    /// Looks kept decoded: every look a run can show. The art is decoded at
-    /// launch, so nothing is ever painted inside a frame and no look is ever
-    /// dropped from under the run that is about to reach it.
-    private static var cachedThemes: Int { GameThemes.all.count }
+    /// Looks kept decoded: the ones a run can reach soon, plus the opening
+    /// look. Painted art is kept on the device, so a look dropped from memory is
+    /// decoded again from a small PNG rather than painted again.
+    private static let cachedThemes = 6
     private static let cachedBackdrops = 3
+    /// Looks ahead of the run's current look that stay decoded.
+    private static let lookahead = 2
 
     /// Art is painted here, off the frame path. The priority is the point: a
     /// run reaches its next look within a handful of Perfects, and work left at
@@ -335,20 +477,13 @@ final class ThemeArt: ObservableObject {
         prefetch(theme: theme)
     }
 
-    /// Paints the art of every look as the app opens — the opening look first,
-    /// then the rest one at a time — and marks the game ready only when the
-    /// last of it has landed. The spacing keeps the decode from flooding the
-    /// frames that are already drawing, and keeps the prompt quick.
+    /// Paints the opening look first, then the looks just behind it, and marks
+    /// the game ready when those have landed. Looks further on are decoded when
+    /// a run reaches the milestone before them (see `prefetch(around:)`), so the
+    /// launch does not decode every look the game carries.
     func prefetchAll() {
         prefetch(theme: 0)
         prefetch(theme: 1)
-        Task { [weak self] in
-            for theme in GameThemes.all.indices.dropFirst(2) {
-                guard let self, !Task.isCancelled else { return }
-                self.prefetch(theme: theme)
-                try? await Task.sleep(for: .milliseconds(140))
-            }
-        }
         guard !isPrepared, !isCheckingAll else { return }
         isCheckingAll = true
         Task { [weak self] in
@@ -356,19 +491,37 @@ final class ThemeArt: ObservableObject {
                 try? await Task.sleep(for: .milliseconds(40))
                 guard let self, !Task.isCancelled else { return }
                 // The opening look first: the prompt comes as soon as it and
-                // its backdrop are painted, and the other looks are painted
-                // behind it, long before the run reaches them.
+                // its backdrop are painted.
                 if !self.openingReady,
                    self.tileReady(theme: 0),
                    self.cachedBackground(theme: 0) != nil {
                     self.openingReady = true
                 }
-                guard self.openingReady,
-                      GameThemes.all.indices.allSatisfy({ self.tileReady(theme: $0) }) else { continue }
+                guard self.openingReady, self.tileReady(theme: 1) else { continue }
                 self.isPrepared = true
                 self.isCheckingAll = false
                 return
             }
+        }
+    }
+
+    /// Decodes the looks that a run can reach next, and lets go of looks it has
+    /// moved past. `looks` is the run's look order, `slot` its current milestone.
+    func prefetch(around slot: Int, looks: [Int]) {
+        guard !looks.isEmpty else { return }
+        var wanted: [Int] = [0]
+        for step in 0...Self.lookahead {
+            wanted.append(looks[(slot + step) % looks.count])
+        }
+        for theme in wanted { prefetch(theme: theme) }
+        let keep = Set(wanted)
+        for theme in Array(tiles.keys) where !keep.contains(theme) {
+            tiles.removeValue(forKey: theme)
+            tileOrder.removeAll { $0 == theme }
+        }
+        for theme in Array(backgrounds.keys) where !keep.contains(theme) {
+            backgrounds.removeValue(forKey: theme)
+            backgroundOrder.removeAll { $0 == theme }
         }
     }
 

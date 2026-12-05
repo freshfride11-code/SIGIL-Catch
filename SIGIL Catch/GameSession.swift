@@ -427,9 +427,10 @@ final class GameSession: ObservableObject {
             haptics.prepare()
         }
         lookOrder = GameThemes.lookOrder(seed: runSeed)
-        // The opening look and the looks a run reaches next. A run shuffles
-        // which look fills each milestone, so the window is set from its order.
-        themeArt.prefetch(around: 0, looks: lookOrder)
+        // The opening look and the looks this run can reach. A run shuffles
+        // which look fills each milestone, so its whole window is set from the
+        // order here, before play: no milestone goes to the disk for a look.
+        themeArt.prefetch(around: 0, looks: lookOrder, dropping: true)
 
         // The track for this run: the cached recommendation when personalization
         // is on and it is loaded, otherwise the local random choice. Never waits.
@@ -917,7 +918,9 @@ final class GameSession: ObservableObject {
         themeIndex = next
         themeChanges += 1
         themeFlashRemaining = 0.35
-        themeArt.prefetch(around: slot, looks: lookOrder)
+        // The looks this run can still reach are decoded from the run's window,
+        // so a theme change reads nothing off the device and paints no pixel.
+        themeArt.prefetch(around: slot, looks: lookOrder, dropping: false)
         floatingLabels.append(FloatingLabel(
             text: GameThemes.all[next].name,
             x: playSize.width / 2,

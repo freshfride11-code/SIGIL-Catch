@@ -428,10 +428,8 @@ final class ThemeArt: ObservableObject {
     /// Looks kept decoded: the ones a run can reach soon, plus the opening
     /// look. Painted art is kept on the device, so a look dropped from memory is
     /// decoded again from a small PNG rather than painted again.
-    private static let cachedThemes = 6
+    private static let cachedThemes = 8
     private static let cachedBackdrops = 3
-    /// Looks ahead of the run's current look that stay decoded.
-    private static let lookahead = 2
 
     /// Art is painted here, off the frame path. The priority is the point: a
     /// run reaches its next look within a handful of Perfects, and work left at
@@ -505,15 +503,20 @@ final class ThemeArt: ObservableObject {
         }
     }
 
-    /// Decodes the looks that a run can reach next, and lets go of looks it has
-    /// moved past. `looks` is the run's look order, `slot` its current milestone.
-    func prefetch(around slot: Int, looks: [Int]) {
+    /// Looks decoded ahead of the run's milestone: a run's theme changes are
+    /// covered before it starts, so a theme change never waits on the art.
+    private static let lookahead = 6    /// Decodes the looks that a run can reach next. `looks` is the run's look
+    /// order, `slot` its current milestone. `dropping` lets go of the looks the
+    /// run has moved past, and only then: during a run the art is never released
+    /// and read again, which is the work that made a theme change hitch.
+    func prefetch(around slot: Int, looks: [Int], dropping: Bool) {
         guard !looks.isEmpty else { return }
         var wanted: [Int] = [0]
         for step in 0...Self.lookahead {
             wanted.append(looks[(slot + step) % looks.count])
         }
         for theme in wanted { prefetch(theme: theme) }
+        guard dropping else { return }
         let keep = Set(wanted)
         for theme in Array(tiles.keys) where !keep.contains(theme) {
             tiles.removeValue(forKey: theme)

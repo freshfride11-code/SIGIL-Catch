@@ -187,6 +187,9 @@ struct ContentView: View {
             ThemeArt.shared.prefetch(theme: 1)
             // And every look behind those, so no run ever paints a tile itself.
             ThemeArt.shared.prefetchAll()
+            // A look added on the server arrives here, and is painted behind
+            // the ones on screen: a new background needs no new build.
+            GameThemes.add(await RemoteThemePack.fetch())
         }
         .task(id: hasAcceptedLegalDocuments) {
             // The two permissions a new player is asked for, once, over the

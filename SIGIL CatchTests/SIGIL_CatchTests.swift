@@ -835,6 +835,10 @@ struct SIGIL_CatchTests {
                 let tile = drawn.tileImage(color: theme.tileColors[0], element: 0)
                 #expect(tile.size == DrawnTheme.tileSize, "\(theme.key) tile is the wrong size")
                 #expect(tile.cgImage != nil, "\(theme.key) tile has no pixels")
+            case .remote:
+                // A look from the server is downloaded when it is reached, so
+                // its art is not in the app to check here.
+                continue
             }
         }
     }

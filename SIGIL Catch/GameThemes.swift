@@ -7,6 +7,9 @@ enum GameThemeArt: Equatable {
     case textured
     /// Drawn in code by `DrawnTheme` (ThemeArtwork.swift).
     case drawn(DrawnTheme)
+    /// Downloaded from the server by `RemoteThemePack`, so a look can arrive
+    /// without a new build.
+    case remote
 }
 
 /// A look for the play field: textured tiles plus a matching background.
@@ -53,7 +56,7 @@ enum GameThemes {
     /// per run (see `lookOrder`), but the milestones themselves never move, so
     /// every new look joins the rotation immediately without moving a single
     /// threshold.
-    static let all: [GameTheme] = [
+    static private(set) var all: [GameTheme] = [
         GameTheme(
             key: "neon_jelly", name: "NEON JELLY", unlockPerfects: 0,
             tileColors: palette(0xFF4F86, 0x3FB0FF, 0x36E07A, 0xFFC21A),
@@ -188,6 +191,28 @@ enum GameThemes {
         ),
     ]
 
+    /// The most looks the game shows: the twenty it carries, and six that a
+    /// server pack may add.
+    static let maximumThemes = 26
+
+    /// Adds the looks the server sent after the ones in the app, so a new
+    /// background and its tiles arrive without a new build. A look that is
+    /// already there is left alone, the thresholds of the looks in the app never
+    /// move, and anything past `maximumThemes` is dropped.
+    @MainActor
+    static func add(_ themes: [GameTheme]) {
+        var added = false
+        for theme in themes where all.count < maximumThemes {
+            guard !all.contains(where: { $0.key == theme.key }) else { continue }
+            all.append(theme)
+            added = true
+        }
+        guard added else { return }
+        // The new looks are painted behind the ones on screen, so a run that
+        // reaches one finds its art decoded rather than a bare tile.
+        ThemeArt.shared.reload()
+    }
+
     /// Perfects between each new background and matching tile palette.
     static let perfectsPerThemeChange = 10
 
@@ -263,7 +288,7 @@ final class ThemeArt: ObservableObject {
     /// Looks kept decoded: every look a run can show. The art is decoded at
     /// launch, so nothing is ever painted inside a frame and no look is ever
     /// dropped from under the run that is about to reach it.
-    private static let cachedThemes = GameThemes.all.count
+    private static var cachedThemes: Int { GameThemes.all.count }
     private static let cachedBackdrops = 3
 
     /// Art is painted here, off the frame path. The priority is the point: a
@@ -457,6 +482,14 @@ final class ThemeArt: ObservableObject {
         backgrounds[theme] = image
     }
 
+    /// Decodes the looks that just arrived from the server, after the ones in
+    /// the app were already decoded. The opening look is on screen by then, so
+    /// the start prompt is not taken back for them.
+    func reload() {
+        isPrepared = false
+        prefetchAll()
+    }
+
     // MARK: Rendering
 
     private nonisolated static func renderTile(_ theme: GameTheme, theme index: Int, element: Int) -> UIImage? {
@@ -469,6 +502,11 @@ final class ThemeArt: ObservableObject {
         case .drawn(let drawn):
             let color = theme.tileColors.indices.contains(element) ? theme.tileColors[element] : UIColor.white
             return drawn.tileImage(color: color, element: element)
+        case .remote:
+            // A look from the server: its art is downloaded once and kept on
+            // the device, and until it lands the tile is left out rather than
+            // painted bare.
+            return RemoteThemePack.tile(themeKey: theme.key, element: element)
         }
     }
 
@@ -479,6 +517,8 @@ final class ThemeArt: ObservableObject {
             return image.preparingForDisplay() ?? image
         case .drawn(let drawn):
             return drawn.backgroundImage()
+        case .remote:
+            return RemoteThemePack.background(themeKey: theme.key)
         }
     }
 }

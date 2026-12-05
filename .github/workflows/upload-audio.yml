@@ -17,6 +17,7 @@ on:
   push:
     paths:
       - "SIGIL Catch/Resources/Audio/**"
+      - "assets/themes/**"
       - ".github/workflows/upload-audio.yml"
 
 concurrency:
@@ -100,3 +101,45 @@ jobs:
             "$BASE/storage/v1/object/public/game-audio/music_afrobeat.m4a")
           echo "Public download: $code"
           [ "${code:0:1}" = "2" ] || { echo "::error::The soundtrack is not downloadable without a key ($code)"; exit 1; }
+
+      - name: Upload the theme pack
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$SUPABASE_URL" ] || { echo "::error::Repository secret SUPABASE_URL is not set"; exit 1; }
+          [ -n "$SERVICE_KEY" ] || { echo "::error::Repository secret SUPABASE_SERVICE_ROLE_KEY is not set"; exit 1; }
+          BASE="${SUPABASE_URL%/}"
+
+          shopt -s nullglob
+          files=(assets/themes/*)
+          if [ "${#files[@]}" -eq 0 ]; then
+            echo "No theme pack to upload"
+            exit 0
+          fi
+          for file in "${files[@]}"; do
+            [ -f "$file" ] || continue
+            name="$(basename "$file")"
+            # The look's name and art keep their own types: the game reads the
+            # list as JSON and the art as an image.
+            case "$name" in
+              *.json) TYPE="application/json" ;;
+              *.png) TYPE="image/png" ;;
+              *) TYPE="image/jpeg" ;;
+            esac
+            code=$(curl -sS -o "$RUNNER_TEMP/theme.json" -w '%{http_code}' -X POST \
+              "$BASE/storage/v1/object/game-audio/themes/$name" \
+              -H "Authorization: Bearer $SERVICE_KEY" \
+              -H "x-upsert: true" \
+              -H "Content-Type: $TYPE" \
+              --data-binary @"$file")
+            echo "Uploaded $name ($code)"
+            if [ "${code:0:1}" != "2" ]; then
+              echo "::error::Uploading $name failed with $code"
+              head -c 600 "$RUNNER_TEMP/theme.json" || true
+              echo
+              exit 1
+            fi
+          done
+          echo "Uploaded ${#files[@]} theme file(s): the game loads them at its next launch."

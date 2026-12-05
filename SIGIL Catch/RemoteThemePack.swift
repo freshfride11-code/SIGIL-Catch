@@ -32,14 +32,23 @@ enum RemoteThemePack {
 
     // MARK: Loading
 
-    /// Reads the pack from the server. A pack that cannot be read leaves the
-    /// looks in the app alone: nothing is ever taken out of a run by it.
+    /// Reads the pack from the server, then downloads each look's art before the
+    /// look joins the rotation, so a look never appears in a run before its art
+    /// is on the device. A look whose art cannot be downloaded is left out
+    /// rather than painted bare, and a pack that cannot be read leaves the
+    /// looks in the app alone.
     static func fetch() async -> [GameTheme] {
         guard let data = await download(manifestName),
               let remote = try? JSONDecoder().decode([RemoteTheme].self, from: data) else {
             return []
         }
-        return remote.prefix(maximumThemes).compactMap(theme(from:))
+        var themes: [GameTheme] = []
+        for entry in remote.prefix(maximumThemes) {
+            guard let theme = theme(from: entry) else { continue }
+            guard await prefetch(themeKey: theme.key) else { continue }
+            themes.append(theme)
+        }
+        return themes
     }
 
     private static func theme(from remote: RemoteTheme) -> GameTheme? {
@@ -70,11 +79,11 @@ enum RemoteThemePack {
     /// tile is left out of the rotation until it lands rather than painted bare.
     nonisolated static func tile(themeKey: String, element: Int) -> UIImage? {
         let picked = ((element % elements.count) + elements.count) % elements.count
-        return image(named: "\(themeKey)_\(elements[picked])", kind: "tile")
+        return image(named: "\(themeKey)_\(elements[picked])")
     }
 
     nonisolated static func background(themeKey: String) -> UIImage? {
-        image(named: "\(themeKey)_bg", kind: "backdrop")
+        image(named: "\(themeKey)_bg")
     }
 
     /// Where downloaded art is kept between launches, so a look is fetched once.
@@ -94,35 +103,16 @@ enum RemoteThemePack {
         return nil
     }
 
-    private static func image(named name: String, kind: String) -> UIImage? {
-        if let url = cachedURL(named: name),
-           let image = UIImage(contentsOfFile: url.path) {
-            return image.preparingForDisplay() ?? image
-        }
-        guard let data = downloadSync("themes/\(name).jpg")
-            ?? downloadSync("themes/\(name).png") else { return nil }
-        try? data.write(to: cacheDirectory.appendingPathComponent("\(name).jpg"), options: .atomic)
-        return UIImage(data: data)
+    private static func image(named name: String) -> UIImage? {
+        // A look is painted only from the device: the art was downloaded before
+        // the look joined the rotation, so painting never waits on the network
+        // and a run never hitches as it reaches a new look.
+        guard let url = cachedURL(named: name),
+              let image = UIImage(contentsOfFile: url.path) else { return nil }
+        return image.preparingForDisplay() ?? image
     }
 
     // MARK: Requests
-
-    /// Downloads one file off the frame path, so a theme that is not on the
-    /// device yet never holds up the run waiting for it.
-    private static func downloadSync(_ path: String) -> Data? {
-        guard let request = request(for: path) else { return nil }
-        let semaphore = DispatchSemaphore(value: 0)
-        var result: Data?
-        URLSession.shared.dataTask(with: request) { data, response, _ in
-            if let http = response as? HTTPURLResponse,
-               (200..<300).contains(http.statusCode) {
-                result = data
-            }
-            semaphore.signal()
-        }.resume()
-        _ = semaphore.wait(timeout: .now() + 8)
-        return result
-    }
 
     private static func download(_ path: String) async -> Data? {
         guard let request = request(for: path) else { return nil }
@@ -130,6 +120,36 @@ enum RemoteThemePack {
               let http = response as? HTTPURLResponse,
               (200..<300).contains(http.statusCode) else { return nil }
         return data
+    }
+
+    /// Downloads the look's backdrop and four tiles, so every image is on the
+    /// device before the look can appear. The five files are fetched together,
+    /// one look at a time, so a pack of looks never floods the network.
+    nonisolated static func prefetch(themeKey: String) async -> Bool {
+        await withTaskGroup(of: Bool.self) { group in
+            for name in fileNames(themeKey: themeKey) {
+                group.addTask { await keep(named: name) }
+            }
+            var ready = true
+            for await kept in group {
+                ready = kept && ready
+            }
+            return ready
+        }
+    }
+
+    private static func fileNames(themeKey: String) -> [String] {
+        var names = ["\(themeKey)_bg"]
+        for element in elements {
+            names.append("\(themeKey)_\(element)")
+        }
+        return names
+    }
+
+    private static func keep(named name: String) async -> Bool {
+        if cachedURL(named: name) != nil { return true }
+        guard let data = await download("themes/\(name).jpg") else { return false }
+        return (try? data.write(to: cacheDirectory.appendingPathComponent("\(name).jpg"), options: .atomic)) != nil
     }
 
     private static func request(for path: String) -> URLRequest? {

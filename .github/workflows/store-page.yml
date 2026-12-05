@@ -44,7 +44,7 @@ jobs:
             -H "Authorization: Bearer $SERVICE_KEY" \
             -H "x-upsert: true" \
             -H "Content-Type: text/html; charset=utf-8" \
-            --data-binary @docs/privacy.html)
+            --data-binary @docs/ballaster/privacy/index.html)
           echo "Uploaded the privacy policy ($code)"
           if [ "${code:0:1}" != "2" ]; then
             head -c 800 "$RUNNER_TEMP/upload.json" || true

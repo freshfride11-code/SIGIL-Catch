@@ -25,7 +25,9 @@
     display: block; margin-top: 16px; padding: 18px; text-align: center; border-radius: 16px;
     border: 2px dashed #7a52c7; background: #2a1545; color: #ded2f5; font-weight: 600;
   }
-  .pick input { display: none; }
+  .pick input {
+    position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0;
+  }
   button {
     margin-top: 14px; width: 100%; padding: 15px; border: 0; border-radius: 999px;
     background: #a5f04a; color: #170a2b; font: inherit; font-weight: 700; letter-spacing: 1.2px;
@@ -62,12 +64,14 @@
   <button class="ghost" id="refresh">Refresh the list</button>
 
   <h2>Send a file</h2>
-  <label class="pick" for="file">
-    Tap to choose a song or a look
-    <input id="file" type="file" accept="audio/*,image/*,.json" multiple>
+  <label class="pick">
+    <span id="choose">Tap to choose a song or a look</span>
+    <!-- No filter on the picker: a file in Files is greyed out by an
+         accept list on some iPhones, and the page checks the name instead. -->
+    <input id="file" type="file" multiple>
   </label>
   <button id="upload" disabled>Send</button>
-  <div class="status" id="status"></div>
+  <div class="status" id="status">Ready</div>
 
   <p class="note">
     A song can have any name: an mp3 or m4a is filed as <code>music_&lt;name&gt;</code> and the game uses it on the next launch.
@@ -87,8 +91,11 @@ for (const name of Object.keys(fields)) {
   fields[name].value = store.getItem('ballaster.' + name) || '';
 }
 
+// The project URL as Supabase shows it, but a URL copied from the REST or the
+// Storage section ends in the path that is added here again, so it is trimmed.
 function connection() {
-  const url = (fields.url.value || '').trim().replace(/\/+$/, '');
+  let url = (fields.url.value || '').trim().replace(/\/+$/, '');
+  url = url.replace(/\/(rest|storage)\/v1.*$/i, '');
   const key = (fields.key.value || '').trim();
   return url && key ? { url, key } : null;
 }
@@ -142,8 +149,14 @@ fields.url.onchange = fields.key.onchange = () => {
 };
 
 files.onchange = () => {
-  upload.disabled = files.files.length === 0;
-  setStatus(files.files.length + ' file(s) ready', true);
+  // What the picker handed over, so a file it greys out or hands back
+  // empty is visible before Send is pressed.
+  const names = Array.from(files.files).map(file => file.name);
+  upload.disabled = names.length === 0;
+  document.getElementById('choose').textContent = names.length
+    ? names.join(', ') + ' — press Send'
+    : 'Tap to choose a song or a look';
+  setStatus(names.length ? names.length + ' file(s) chosen' : 'No file chosen', names.length > 0);
 };
 
 function type(name) {
@@ -184,18 +197,41 @@ upload.onclick = async () => {
       continue;
     }
     setStatus('Sending ' + file.name + '…', true);
-    const response = await fetch(connection.url + '/storage/v1/object/game-audio/' + encodeURI(name), {
-      method: 'POST',
-      headers: {
-        apikey: connection.key,
-        Authorization: 'Bearer ' + connection.key,
-        'x-upsert': 'true',
-        'Content-Type': type(file.name)
-      },
-      body: file
-    }).catch(() => null);
-    if (response && response.ok) { sent += 1; }
-    else { setStatus('Could not send ' + file.name + ' — the bucket refused it', false); }
+    // The file is read off the phone first, so a file the picker handed over
+    // but cannot open says so, rather than the send failing as "no answer".
+    let bytes;
+    try {
+      bytes = await file.arrayBuffer();
+    } catch (error) {
+      setStatus('Could not read ' + file.name + ' on the phone: ' + error.message, false);
+      continue;
+    }
+    let response = null;
+    try {
+      response = await fetch(connection.url + '/storage/v1/object/game-audio/' + encodeURI(name), {
+        method: 'POST',
+        headers: {
+          apikey: connection.key,
+          Authorization: 'Bearer ' + connection.key,
+          'x-upsert': 'true',
+          'Content-Type': type(file.name)
+        },
+        body: bytes
+      });
+    } catch (error) {
+      setStatus('Could not reach ' + connection.url + ' from the phone: ' + error.message, false);
+      continue;
+    }
+    if (response.ok) { sent += 1; }
+    else {
+      // What the bucket answered, so a refusal says why rather than "refused".
+      const answer = await response.text().catch(() => '');
+      setStatus(
+        'Could not send ' + file.name + ' (' + response.status + ')' +
+        (answer ? ': ' + answer.slice(0, 200) : ''),
+        false
+      );
+    }
   }
   files.value = '';
   upload.disabled = true;

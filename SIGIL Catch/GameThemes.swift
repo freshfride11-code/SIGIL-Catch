@@ -443,17 +443,14 @@ final class ThemeArt: ObservableObject {
 
     init() {}
 
-    /// The tile, painted now when it is not decoded yet. A tile drawn without
-    /// its art is a bare rectangle that does not belong to the look on screen,
-    /// so the one moment it costs is worth paying rather than showing the
-    /// wrong thing; the prefetch below is what keeps it from ever being needed.
+    /// The tile of a look, only when it is already decoded: painting its art
+    /// inside a frame is the work the player feels as a hitch, so a tile that
+    /// is not decoded yet draws as a plain tile and its art lands behind it.
     func tile(theme: Int, element: Int) -> UIImage? {
-        guard let themeData = GameThemes.theme(at: theme) else { return nil }
         let element = ((element % 4) + 4) % 4
         if let cached = tiles[theme]?[element] { return cached }
-        guard let image = Self.renderTile(themeData, theme: theme, element: element) else { return nil }
-        store(tile: image, theme: theme, element: element)
-        return image
+        prefetch(theme: theme)
+        return nil
     }
 
     func background(theme: Int) -> UIImage? {

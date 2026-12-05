@@ -1,0 +1,97 @@
+# Fills the App Store page for Ballaster through the App Store Connect API:
+# the privacy policy (uploaded to Storage here), the app's name and subtitle,
+# its category, its 13+ age rating, and the support link together with the
+# store text. Run it by hand: Actions > "Fill the App Store page" > Run
+# workflow. Only the screenshots and the Submit for Review tap are left after.
+#
+# Needs four repository secrets (Settings > Secrets and variables > Actions):
+#   ASC_KEY_ID  ASC_ISSUER_ID  ASC_KEY_P8   - the App Store Connect API key
+#                                            (Users and Access > Integrations),
+#                                            which needs an Admin role
+#   SUPABASE_URL  SUPABASE_SERVICE_ROLE_KEY - the Storage bucket the privacy
+#                                            policy is published in
+name: Fill the App Store page
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: store-page
+  cancel-in-progress: false
+
+jobs:
+  page:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BUNDLE_IDENTIFIER: "com.allentackie.ballastergame"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish the privacy policy
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$SUPABASE_URL" ] || { echo "::error::Repository secret SUPABASE_URL is not set"; exit 1; }
+          [ -n "$SERVICE_KEY" ] || { echo "::error::Repository secret SUPABASE_SERVICE_ROLE_KEY is not set"; exit 1; }
+          BASE="${SUPABASE_URL%/}"
+          # The page is served from the same public bucket as the soundtrack,
+          # so the App Store can open it with no key and no account.
+          code=$(curl -sS -o "$RUNNER_TEMP/upload.json" -w '%{http_code}' -X POST \
+            "$BASE/storage/v1/object/game-audio/legal/privacy.html" \
+            -H "Authorization: Bearer $SERVICE_KEY" \
+            -H "x-upsert: true" \
+            -H "Content-Type: text/html; charset=utf-8" \
+            --data-binary @docs/privacy.html)
+          echo "Uploaded the privacy policy ($code)"
+          if [ "${code:0:1}" != "2" ]; then
+            head -c 800 "$RUNNER_TEMP/upload.json" || true
+            exit 1
+          fi
+          PRIVACY_URL="$BASE/storage/v1/object/public/game-audio/legal/privacy.html"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' "$PRIVACY_URL")
+          echo "Reading it without a key: $code"
+          if [ "${code:0:1}" != "2" ]; then
+            echo "::error::The privacy policy is not readable without a key ($code)"
+            exit 1
+          fi
+          echo "Privacy policy: $PRIVACY_URL"
+          echo "PRIVACY_URL=$PRIVACY_URL" >> "$GITHUB_ENV"
+          echo "SUPPORT_URL=$PRIVACY_URL" >> "$GITHUB_ENV"
+
+      - name: Install the API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          [ -n "$ASC_KEY_ID" ] || { echo "::error::Repository secret ASC_KEY_ID is not set"; exit 1; }
+          [ -n "$ASC_KEY_P8" ] || { echo "::error::Repository secret ASC_KEY_P8 is not set"; exit 1; }
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Fill the page
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          PRIVACY_URL: ${{ env.PRIVACY_URL }}
+          SUPPORT_URL: ${{ env.SUPPORT_URL }}
+        run: |
+          set -o pipefail
+          bash ci/store-page.sh 2>&1 | tee "$RUNNER_TEMP/page.log"
+
+      - name: Upload the log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: store-page-log
+          path: ${{ runner.temp }}/page.log
+          if-no-files-found: ignore
+
+      - name: Remove the API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

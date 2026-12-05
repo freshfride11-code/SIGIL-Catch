@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Ballaster — send a song</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; padding: 22px 18px 48px;
+    background: linear-gradient(160deg, #1e0c3a, #130828 55%, #2a0c36);
+    color: #f4ecff; font: 16px/1.55 -apple-system, system-ui, sans-serif;
+  }
+  main { max-width: 560px; margin: 0 auto; }
+  h1 { margin: 0 0 2px; font-size: 30px; letter-spacing: 1.5px; color: #ffd633; }
+  p.lead { margin: 0 0 22px; color: #b9a8d8; }
+  h2 { margin: 30px 0 10px; font-size: 17px; letter-spacing: 1.4px; color: #a5f04a; text-transform: uppercase; }
+  label { display: block; margin: 14px 0 6px; font-size: 13px; letter-spacing: 1px; color: #b9a8d8; text-transform: uppercase; }
+  input[type="url"], input[type="password"], input[type="text"] {
+    width: 100%; padding: 13px 14px; border-radius: 12px; border: 1px solid #4a2f72;
+    background: #241338; color: #f4ecff; font: inherit;
+  }
+  .pick {
+    display: block; margin-top: 16px; padding: 18px; text-align: center; border-radius: 16px;
+    border: 2px dashed #7a52c7; background: #2a1545; color: #ded2f5; font-weight: 600;
+  }
+  .pick input { display: none; }
+  button {
+    margin-top: 14px; width: 100%; padding: 15px; border: 0; border-radius: 999px;
+    background: #a5f04a; color: #170a2b; font: inherit; font-weight: 700; letter-spacing: 1.2px;
+  }
+  button.ghost { background: #3a2160; color: #ded2f5; }
+  button:disabled { opacity: .5; }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li {
+    display: flex; justify-content: space-between; gap: 12px; padding: 11px 0;
+    border-bottom: 1px solid #34204f; font-size: 14px; word-break: break-all;
+  }
+  li span:last-child { color: #8f7bab; white-space: nowrap; }
+  .note { margin-top: 12px; font-size: 13px; color: #a08cc0; }
+  .status { margin-top: 14px; font-size: 14px; min-height: 1.5em; }
+  .ok { color: #a5f04a; }
+  .bad { color: #ff6b6b; }
+  code { background: #241338; padding: 1px 5px; border-radius: 4px; font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>BALLASTERS</h1>
+  <p class="lead">Send a song or a look to the game. What you send is downloaded by the game and kept on the device.</p>
+
+  <h2>Connection</h2>
+  <label for="url">Project URL</label>
+  <input id="url" type="url" inputmode="url" autocomplete="off" placeholder="https://abcdefgh.supabase.co">
+  <label for="key">Anon public key</label>
+  <input id="key" type="password" autocomplete="off" placeholder="eyJ…">
+  <button class="ghost" id="save">Save on this device</button>
+
+  <h2>What is there</h2>
+  <ul id="tracks"><li><span>Not connected yet</span><span></span></li></ul>
+  <button class="ghost" id="refresh">Refresh the list</button>
+
+  <h2>Send a file</h2>
+  <label class="pick" for="file">
+    Tap to choose a song or a look
+    <input id="file" type="file" accept="audio/*,image/*,.json" multiple>
+  </label>
+  <button id="upload" disabled>Send</button>
+  <div class="status" id="status"></div>
+
+  <p class="note">
+    A song keeps its name: <code>music_&lt;name&gt;.mp3</code> or <code>.m4a</code>, and the game uses it on the next launch.
+    A look is <code>themes/&lt;key&gt;_bg.jpg</code> with <code>themes/&lt;key&gt;_fire.jpg</code>, <code>_water</code>,
+    <code>_leaf</code> and <code>_lightning</code>, listed in <code>themes/themes.json</code>.
+  </p>
+</main>
+<script>
+const store = window.localStorage;
+const fields = { url: document.getElementById('url'), key: document.getElementById('key') };
+const tracks = document.getElementById('tracks');
+const status = document.getElementById('status');
+const files = document.getElementById('file');
+const upload = document.getElementById('upload');
+
+for (const name of Object.keys(fields)) {
+  fields[name].value = store.getItem('ballaster.' + name) || '';
+}
+
+function connection() {
+  const url = (fields.url.value || '').trim().replace(/\/+$/, '');
+  const key = (fields.key.value || '').trim();
+  return url && key ? { url, key } : null;
+}
+
+function setStatus(text, ok) {
+  status.textContent = text;
+  status.className = 'status ' + (ok ? 'ok' : 'bad');
+}
+
+function size(bytes) {
+  if (!bytes) return '';
+  return bytes > 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.round(bytes / 1024) + ' KB';
+}
+
+async function refresh() {
+  const connection = thisConnection();
+  if (!connection) { tracks.innerHTML = '<li><span>Enter the project URL and the key first</span><span></span></li>'; return; }
+  const response = await fetch(connection.url + '/storage/v1/object/list/game-audio', {
+    method: 'POST',
+    headers: {
+      apikey: connection.key,
+      Authorization: 'Bearer ' + connection.key,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({ prefix: '', limit: 100, sortBy: { column: 'name', order: 'asc' } })
+  }).catch(() => null);
+  if (!response || !response.ok) {
+    tracks.innerHTML = '<li><span>Could not read the bucket — check the URL and the key</span><span></span></li>';
+    return;
+  }
+  const items = (await response.json()).filter(item => item.name && !item.name.endsWith('/'));
+  tracks.innerHTML = items.length
+    ? items.map(item => '<li><span>' + item.name.replace(/[<>&]/g, '') + '</span><span>' + size(item.metadata && item.metadata.size) + '</span></li>').join('')
+    : '<li><span>No songs or looks yet</span><span></span></li>';
+}
+
+// Called before refresh runs, so the name of the function is bound early.
+const thisConnection = connection;
+
+document.getElementById('save').onclick = () => {
+  store.setItem('ballaster.url', (fields.url.value || '').trim());
+  store.setItem('ballaster.key', (fields.key.value || '').trim());
+  setStatus('Saved on this device', true);
+  refresh();
+};
+document.getElementById('refresh').onclick = refresh;
+fields.url.onchange = fields.key.onchange = () => {
+  store.setItem('ballaster.url', (fields.url.value || '').trim());
+  store.setItem('ballaster.key', (fields.key.value || '').trim());
+  refresh();
+};
+
+files.onchange = () => {
+  upload.disabled = files.files.length === 0;
+  setStatus(files.files.length + ' file(s) ready', true);
+};
+
+function type(name) {
+  if (name.endsWith('.json')) return 'application/json';
+  if (name.endsWith('.png')) return 'image/png';
+  if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
+  if (name.endsWith('.mp3')) return 'audio/mpeg';
+  return 'audio/mp4';
+}
+
+// A name the game knows: a song, or a look's art, so a file dropped on the
+// page is filed where the game reads it and nowhere else. A look's art is picked
+// from the Files app by its own name, so it is filed under themes/ here.
+function placed(name) {
+  if (/^music_[a-z0-9_-]+\.(mp3|m4a|wav)$/i.test(name)) return name;
+  if (/^themes\.json$/i.test(name)) return 'themes/themes.json';
+  if (/^themes\/themes\.json$/i.test(name)) return name;
+  if (/^[a-z0-9_-]+_(bg|fire|water|leaf|lightning)\.(jpg|jpeg|png)$/i.test(name)) return 'themes/' + name;
+  if (/^themes\/[a-z0-9_-]+_(bg|fire|water|leaf|lightning)\.(jpg|jpeg|png)$/i.test(name)) return name;
+  return null;
+}
+
+upload.onclick = async () => {
+  const connection = thisConnection();
+  if (!connection) { setStatus('Enter the project URL and the key first', false); return; }
+  const chosen = Array.from(files.files);
+  let sent = 0;
+  for (const file of chosen) {
+    const name = placed(file.name);
+    if (!name) {
+      setStatus('Skipped ' + file.name + ' — it is not a song name or a look name', false);
+      continue;
+    }
+    setStatus('Sending ' + file.name + '…', true);
+    const response = await fetch(connection.url + '/storage/v1/object/game-audio/' + encodeURI(name), {
+      method: 'POST',
+      headers: {
+        apikey: connection.key,
+        Authorization: 'Bearer ' + connection.key,
+        'x-upsert': 'true',
+        'Content-Type': type(file.name)
+      },
+      body: file
+    }).catch(() => null);
+    if (response && response.ok) { sent += 1; }
+    else { setStatus('Could not send ' + file.name + ' — the bucket refused it', false); }
+  }
+  files.value = '';
+  upload.disabled = true;
+  setStatus(sent + ' file(s) sent. The game loads them at its next launch.', sent > 0);
+  refresh();
+};
+
+if (connection()) refresh();
+</script>
+</body>
+</html>

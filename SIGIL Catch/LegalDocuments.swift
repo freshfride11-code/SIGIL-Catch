@@ -118,6 +118,8 @@ enum LegalDocument: String, CaseIterable, Identifiable {
 
     This privacy policy applies to the Ballaster app for mobile devices, together with any related services operated by Allen Tackie (collectively, the "Application"). Allen Tackie is hereby referred to as the "Service Provider".
 
+    This policy is published at https://ceshcom.com/ballaster/privacy. That address is temporary, while the game's permanent site is being set up, and it may change: the policy itself and the link in the App Store move together when it does.
+
     Information Collection and Use
     The Application sends a random installation identifier, a coarse region code (never your precise location), which music track is playing and the app version to the Service Provider's music recommendation service, so that the next run can follow the music you play. No name, no account, no email address, no score and nothing about your device model is sent. The settings you change, your best score and the looks you have unlocked are kept on your device.
 

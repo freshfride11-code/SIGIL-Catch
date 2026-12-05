@@ -152,6 +152,20 @@ struct ContentView: View {
                         .zIndex(10)
                     }
 
+                    // A score the run just passed. A hundred thousand is a
+                    // banner over the field, while a bigger one holds the run
+                    // for a breather and the field comes back clear.
+                    if let milestone = game.celebration {
+                        ScoreCelebrationView(
+                            milestone: milestone,
+                            remaining: game.celebrationRemaining,
+                            onDismiss: game.dismissCelebration
+                        )
+                        .frame(width: fieldWidth, height: fieldHeight)
+                        .transition(.opacity)
+                        .zIndex(15)
+                    }
+
                     // The terms and the privacy policy come first, over the
                     // tutorial: nothing is played until they are accepted.
                     if !hasAcceptedLegalDocuments {
@@ -559,6 +573,152 @@ struct ContentView: View {
         .accessibilityLabel("Leaderboard")
         .accessibilityHint("Opens the Game Center best score leaderboard")
         .transition(.scale.combined(with: .opacity))
+    }
+}
+
+/// The celebration a score earns. A hundred thousand is a banner over the field
+/// and the run carries on; every bigger one holds the run and dims the field for
+/// a breather, so the run never ends on a tile that fell behind the popup.
+private struct ScoreCelebrationView: View {
+    let milestone: ScoreMilestone
+    let remaining: Double
+    let onDismiss: () -> Void
+    @State private var clapping = false
+
+    var body: some View {
+        ZStack {
+            if milestone.holdsTheRun {
+                ArcadePalette.ink.opacity(0.62)
+                    .ignoresSafeArea()
+            }
+
+            VStack(spacing: 12) {
+                clap
+
+                ArcadeLabel(
+                    milestone.headline,
+                    size: milestone.holdsTheRun ? 58 : 36,
+                    letterColors: ArcadePalette.rainbow,
+                    outline: 4,
+                    depth: 6,
+                    glow: milestone.accent.opacity(0.6),
+                    tracking: 1.5
+                )
+                .rotationEffect(.degrees(clapping ? 2 : -2))
+
+                Text(verbatim: milestone.title)
+                    .font(GameFonts.display(milestone.holdsTheRun ? 22 : 17))
+                    .tracking(1.2)
+                    .foregroundStyle(milestone.accent)
+                    .multilineTextAlignment(.center)
+
+                Text(verbatim: milestone.subtitle)
+                    .font(GameFonts.display(milestone.holdsTheRun ? 15 : 13))
+                    .foregroundStyle(.white.opacity(0.82))
+                    .multilineTextAlignment(.center)
+
+                if milestone.holdsTheRun {
+                    countdown
+                        .padding(.top, 6)
+                }
+            }
+            .padding(.horizontal, 24)
+            .padding(.vertical, 22)
+            .frame(maxWidth: 420)
+            .background {
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .fill(LinearGradient(
+                        colors: [
+                            Color(red: 0.16, green: 0.07, blue: 0.30),
+                            Color(red: 0.08, green: 0.035, blue: 0.18)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: 30, style: .continuous)
+                    .stroke(milestone.accent.opacity(0.85), lineWidth: 2.5)
+            }
+            .compositingGroup()
+            .shadow(color: ArcadePalette.ink.opacity(0.6), radius: 26, x: 0, y: 14)
+            .frame(maxHeight: .infinity, alignment: milestone.holdsTheRun ? .center : .top)
+            .padding(.top, milestone.holdsTheRun ? 0 : 96)
+            // A banner over a run that carries on leaves the field alone; the
+            // celebration that holds the run takes the tap to come back early.
+            .allowsHitTesting(milestone.holdsTheRun)
+        }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onDismiss)
+        .onAppear {
+            clapping = false
+            withAnimation { clapping = true }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(milestone.title) \(milestone.subtitle)")
+        .accessibilityAddTraits(.isStaticText)
+    }
+
+    /// The claps the celebration throws, one ring after another, over a hand
+    /// that keeps clapping and a shadow of the burst under it.
+    private var clap: some View {
+        ZStack {
+            ForEach(0..<milestone.claps, id: \.self) { ring in
+                Circle()
+                    .stroke(milestone.accent.opacity(0.5), lineWidth: 3)
+                    .frame(width: 92, height: 92)
+                    .scaleEffect(clapping ? 2.0 + CGFloat(ring) * 0.4 : 0.55)
+                    .opacity(clapping ? 0 : 0.85)
+                    .animation(
+                        .easeOut(duration: 1.1)
+                            .repeatForever(autoreverses: false)
+                            .delay(Double(ring) * 0.16),
+                        value: clapping
+                    )
+            }
+
+            Circle()
+                .fill(milestone.accent.opacity(0.22))
+                .frame(width: 116, height: 116)
+                .blur(radius: 2)
+
+            Image(systemName: "hands.clap.fill")
+                .font(.system(size: milestone.holdsTheRun ? 54 : 38, weight: .black))
+                .foregroundStyle(.white)
+                .rotationEffect(.degrees(clapping ? -14 : 12))
+                .scaleEffect(clapping ? 1.12 : 0.94)
+                .animation(
+                    .easeInOut(duration: 0.34).repeatForever(autoreverses: true),
+                    value: clapping
+                )
+        }
+        .frame(height: milestone.holdsTheRun ? 130 : 96)
+        .accessibilityHidden(true)
+    }
+
+    /// The breather's countdown, so the player sees how long the field is held.
+    private var countdown: some View {
+        VStack(spacing: 7) {
+            Capsule()
+                .fill(Color.white.opacity(0.18))
+                .frame(width: 210, height: 8)
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(milestone.accent)
+                        .frame(
+                            width: 210 * min(1, max(0, remaining / milestone.breatherSeconds)),
+                            height: 8
+                        )
+                }
+
+            Text(verbatim: remaining > 0.6
+                ? "Back in \(Int(remaining.rounded()))"
+                : "Back in a moment")
+                .font(GameFonts.display(13))
+                .tracking(1.1)
+                .foregroundStyle(.white.opacity(0.78))
+        }
+        .accessibilityLabel("Back in \(Int(max(0, remaining).rounded())) seconds")
     }
 }
 

@@ -189,6 +189,12 @@ final class GameSession: ObservableObject {
     @Published private(set) var revivesUsed = false
     /// Whether this run has been counted in `runsPlayed`; a revived run counts once.
     private var runCounted = false
+    /// The milestone the run just passed, while its celebration is on screen.
+    @Published private(set) var celebration: ScoreMilestone?
+    /// Seconds left of the celebration's breather on the field.
+    @Published private(set) var celebrationRemaining: Double = 0
+    /// Milestones this run has already celebrated, so one is never shown twice.
+    private var celebratedMilestones: Set<ScoreMilestone> = []
     /// Interstitials shown this session, so a session is not a wall of ads.
     private(set) var interstitialsShown = 0
     private var lastInterstitialAt: TimeInterval?
@@ -223,6 +229,40 @@ final class GameSession: ObservableObject {
     func noteInterstitialShown(at now: TimeInterval) {
         interstitialsShown += 1
         lastInterstitialAt = now
+    }
+
+    /// Celebrates a score the run just passed. The field is cleared for a
+    /// breather, so the run carries on from a clear field rather than through
+    /// tiles left behind by the popup, and the clap is played with it.
+    private func startCelebrationIfNeeded() {
+        guard phase == .running, celebration == nil else { return }
+        let passed = ScoreMilestone.allCases.filter {
+            score >= $0.rawValue && !celebratedMilestones.contains($0)
+        }
+        guard let milestone = passed.last else { return }
+        for reached in passed { celebratedMilestones.insert(reached) }
+        celebration = milestone
+        celebrationRemaining = milestone.breatherSeconds
+        if milestone.holdsTheRun {
+            tiles.removeAll(keepingCapacity: true)
+            distanceToNextSpawn = 0
+        }
+        if soundEnabled {
+            audio.play(.comboUp, volume: 0.8)
+        }
+        if hapticsEnabled {
+            haptics.play(.themeChange)
+        }
+    }
+
+    /// Ends a celebration the player tapped through, so the run comes back at
+    /// once with the field already clear.
+    func dismissCelebration() {
+        guard celebration != nil else { return }
+        celebration = nil
+        celebrationRemaining = 0
+        distanceToNextSpawn = 0
+        lastFrameTime = ProcessInfo.processInfo.systemUptime
     }
 
     /// True when the game-over panel may offer a revive: the run is over and
@@ -393,6 +433,9 @@ final class GameSession: ObservableObject {
         musicMixCatches = -1
         revivesUsed = false
         runCounted = false
+        celebration = nil
+        celebrationRemaining = 0
+        celebratedMilestones.removeAll()
         combo.reset()
         multiplier = 1
         perfectStreak = 0
@@ -489,6 +532,26 @@ final class GameSession: ObservableObject {
         updateVisualEffects(delta: CGFloat(dt))
         audio.update(delta: dt)
 
+        // A celebration holds the run for its breather: the field is empty and
+        // nothing falls, so no tile behind the popup can end the run it
+        // celebrates. A hundred thousand is a banner over a run that carries on.
+        if let current = celebration, current.holdsTheRun {
+            celebrationRemaining -= dt
+            if celebrationRemaining <= 0 {
+                celebration = nil
+                celebrationRemaining = 0
+                distanceToNextSpawn = 0
+            }
+            return
+        }
+        if celebration != nil {
+            celebrationRemaining -= dt
+            if celebrationRemaining <= 0 {
+                celebration = nil
+                celebrationRemaining = 0
+            }
+        }
+
         guard phase == .running else { return }
 
         let delta = CGFloat(dt)
@@ -564,6 +627,9 @@ final class GameSession: ObservableObject {
             musicMixCatches = tilesCaught
             audio.setMusicMix(currentMusicMix)
         }
+        // A score the run just passed is celebrated here, after the catch that
+        // crossed it, so the celebration lands on the moment it earned.
+        startCelebrationIfNeeded()
         noteArrangementForRun()
     }
 

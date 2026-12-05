@@ -70,7 +70,7 @@
   <div class="status" id="status"></div>
 
   <p class="note">
-    A song keeps its name: <code>music_&lt;name&gt;.mp3</code> or <code>.m4a</code>, and the game uses it on the next launch.
+    A song can have any name: an mp3 or m4a is filed as <code>music_&lt;name&gt;</code> and the game uses it on the next launch.
     A look is <code>themes/&lt;key&gt;_bg.jpg</code> with <code>themes/&lt;key&gt;_fire.jpg</code>, <code>_water</code>,
     <code>_leaf</code> and <code>_lightning</code>, listed in <code>themes/themes.json</code>.
   </p>
@@ -155,10 +155,16 @@ function type(name) {
 }
 
 // A name the game knows: a song, or a look's art, so a file dropped on the
-// page is filed where the game reads it and nowhere else. A look's art is picked
-// from the Files app by its own name, so it is filed under themes/ here.
+// page is filed where the game reads it and nowhere else. A song under any
+// name (a recording, a download, an mp3 or m4a) is filed as music_<name>, so
+// the game finds it; a look's art keeps its own name and goes under themes/.
 function placed(name) {
   if (/^music_[a-z0-9_-]+\.(mp3|m4a|wav)$/i.test(name)) return name;
+  if (/\.(mp3|m4a|wav|aac|caf)$/i.test(name)) {
+    const base = name.replace(/\.(mp3|m4a|wav|aac|caf)$/i, '')
+      .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
+    return base ? 'music_' + base + '.' + name.split('.').pop().toLowerCase() : null;
+  }
   if (/^themes\.json$/i.test(name)) return 'themes/themes.json';
   if (/^themes\/themes\.json$/i.test(name)) return name;
   if (/^[a-z0-9_-]+_(bg|fire|water|leaf|lightning)\.(jpg|jpeg|png)$/i.test(name)) return 'themes/' + name;

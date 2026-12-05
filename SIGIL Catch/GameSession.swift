@@ -189,6 +189,41 @@ final class GameSession: ObservableObject {
     @Published private(set) var revivesUsed = false
     /// Whether this run has been counted in `runsPlayed`; a revived run counts once.
     private var runCounted = false
+    /// Interstitials shown this session, so a session is not a wall of ads.
+    private(set) var interstitialsShown = 0
+    private var lastInterstitialAt: TimeInterval?
+
+    /// A finished run is followed by the one full-screen ad only every third
+    /// run, at least three minutes after the one before it, and after a few runs
+    /// in all, so a new player is not met with an ad at once. The run just
+    /// ended is over, so nothing is paused for it; an ad that stacks on the
+    /// revive offer would be two full-screen ads in a row.
+    private static let interstitialRunGap = 3
+    private static let interstitialSecondsGap: TimeInterval = 180
+    private static let maximumInterstitialsPerSession = 4
+    private static let minimumRunsBeforeInterstitial = 3
+
+    /// True when the run that just ended may be followed by the interstitial.
+    /// Never on a run that sets a record, and never while the rating prompt is
+    /// about to open, so only one thing is put in front of the player.
+    func shouldShowInterstitial(at now: TimeInterval) -> Bool {
+        guard phase == .gameOver, !canRevive, !isNewBest, !reviewPromptPending else {
+            return false
+        }
+        guard runsPlayed >= Self.minimumRunsBeforeInterstitial,
+              interstitialsShown < Self.maximumInterstitialsPerSession,
+              runsPlayed.isMultiple(of: Self.interstitialRunGap) else { return false }
+        if let lastInterstitialAt, now - lastInterstitialAt < Self.interstitialSecondsGap {
+            return false
+        }
+        return true
+    }
+
+    /// Records the interstitial the panel showed, which paces the next one.
+    func noteInterstitialShown(at now: TimeInterval) {
+        interstitialsShown += 1
+        lastInterstitialAt = now
+    }
 
     /// True when the game-over panel may offer a revive: the run is over and
     /// none has been used. Whether an ad is ready never changes this.

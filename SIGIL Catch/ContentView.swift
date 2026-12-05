@@ -5,6 +5,9 @@ struct ContentView: View {
     @StateObject private var game = GameSession()
     @StateObject private var gameCenter = GameCenterService()
     @StateObject private var ads = RewardedAdService()
+    /// The one full-screen ad between runs, loaded as the app opens so it is
+    /// ready when a run ends.
+    @StateObject private var interstitial = InterstitialAdService()
     /// Observed so the opening screen follows the art decoding, and turns into
     /// "Hold to start" only once every look is painted.
     @ObservedObject private var art = ThemeArt.shared
@@ -182,6 +185,8 @@ struct ContentView: View {
             // One ad is loaded in the background, so the game-over panel can
             // offer a revive without waiting on the network.
             ads.start()
+            // And one full-screen ad is loaded for the end of a run.
+            interstitial.start()
             // Decode the opening looks before the first run needs them.
             ThemeArt.shared.prefetch(theme: 0)
             ThemeArt.shared.prefetch(theme: 1)
@@ -211,6 +216,19 @@ struct ContentView: View {
             }
             guard phase == .gameOver else { return }
             gameCenter.submit(score: game.score)
+            // The one full-screen ad sits on the game-over panel after the run,
+            // never during it and never over the revive offer. It is paced by
+            // the runs played and the time since the last one.
+            let now = ProcessInfo.processInfo.systemUptime
+            guard game.shouldShowInterstitial(at: now) else { return }
+            Task { @MainActor in
+                // Let the panel land first, so the ad does not hide the score.
+                try? await Task.sleep(for: .seconds(0.9))
+                let shown = ProcessInfo.processInfo.systemUptime
+                guard game.phase == .gameOver, game.shouldShowInterstitial(at: shown) else { return }
+                game.noteInterstitialShown(at: shown)
+                interstitial.present {}
+            }
         }
         .onChange(of: game.reviewPromptPending) { _, pending in
             guard pending else { return }

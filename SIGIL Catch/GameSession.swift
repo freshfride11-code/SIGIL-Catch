@@ -212,6 +212,10 @@ final class GameSession: ObservableObject {
     /// is cleared and the banner says get ready, then the run carries on at the
     /// music's faster pace. The music keeps playing through the breather.
     @Published private(set) var roundBreakRemaining: Double = 0
+    /// True when this round's breather counts down 5, 4, 3, 2, 1, 0 under the
+    /// round. It is shown every round of a new player's first games, and every
+    /// few rounds after that, rather than all the time.
+    @Published private(set) var roundCountdown = false
     private var roundShakeRemaining: CGFloat = 0
     /// Interstitials shown this session, so a session is not a wall of ads.
     private(set) var interstitialsShown = 0
@@ -321,7 +325,11 @@ final class GameSession: ObservableObject {
     private func beginRound(_ round: Int) {
         guard phase == .running, roundBreakRemaining == 0 else { return }
         self.round = round
-        roundBreakRemaining = Self.roundBreakSeconds
+        // A new player sees the countdown every round until the game has been
+        // played a few times; after that it is held at times, every third
+        // round, so the later rounds are not all a wait.
+        roundCountdown = Self.showsCountdown(round: round, runsPlayed: runsPlayed)
+        roundBreakRemaining = roundCountdown ? Self.countdownSeconds : Self.shortBreakSeconds
         roundShakeRemaining = Self.roundShakeSeconds
         // The tiles finish before the next round: the field is cleared and
         // nothing falls for the breather, so no tile can end the run behind
@@ -336,10 +344,21 @@ final class GameSession: ObservableObject {
         }
     }
 
-    /// How long the get-ready banner holds the run for a new round, and how
-    /// hard the field shakes with it.
-    private static let roundBreakSeconds: Double = 2.4
-    private static let roundShakeSeconds: CGFloat = 0.3
+    /// The countdown runs 5, 4, 3, 2, 1, 0 over this long, and the shorter
+    /// breather that says the round's number without a count lasts this long.
+    /// A player's first runs count down every round, and after that every
+    /// third round counts rather than all of them.
+    static let countdownSeconds: Double = 5.4
+    static let roundShakeSeconds: CGFloat = 0.3
+    private static let shortBreakSeconds: Double = 1.1
+    private static let firstRunsWithCountdown = 3
+    private static let countdownEveryRounds = 3
+
+    /// True when the round's breather counts down: a player's first runs count
+    /// every round, and after that every third round counts.
+    static func showsCountdown(round: Int, runsPlayed: Int) -> Bool {
+        runsPlayed < firstRunsWithCountdown || round.isMultiple(of: countdownEveryRounds)
+    }
 
     /// True when the game-over panel may offer a revive: the run is over and
     /// none has been used. Whether an ad is ready never changes this.
@@ -527,6 +546,7 @@ final class GameSession: ObservableObject {
         shownPercentileMarks.removeAll()
         round = 1
         roundBreakRemaining = 0
+        roundCountdown = false
         roundShakeRemaining = 0
         combo.reset()
         multiplier = 1

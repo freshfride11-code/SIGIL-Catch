@@ -60,9 +60,11 @@ final class GameAudio {
     /// A finished song stretches less than the instrumental loop: vocals warble
     /// when sped up much.
     private static let songTempoShare: Float = 0.5
-    /// Each new round plays a little faster than the one before, up to a cap, so
-    /// a song carries on by pushing its own pace rather than settling back into it.
-    private static let roundSpeedStep: Float = 0.06
+    /// Each new round plays a little faster than the one before, up to a cap,
+    /// so a song carries on by pushing its own pace. The step is small enough
+    /// that the second round is barely quicker and a run can reach the later
+    /// rounds rather than being run over by it.
+    private static let roundSpeedStep: Float = 0.03
     private static let maximumRoundSpeed: Float = 1.3
 
     private let engine = AVAudioEngine()
@@ -82,7 +84,16 @@ final class GameAudio {
     /// that same part, one step faster. Another run picks another part, so the
     /// parts vary between runs and never inside one.
     private var runPart = 0
-    private var roundSpeed: Float = 1
+    /// The music's speed for the round the run is on: a small step faster
+    /// each round, so the second round is barely quicker and the later rounds
+    /// stay playable rather than being run over by the second one.
+    private var roundSpeed: Float { Self.roundSpeed(forRound: round) }
+
+    /// The speed a round is played at: one step faster for every round after
+    /// the first, up to the cap, so a run can reach the later rounds.
+    nonisolated static func roundSpeed(forRound round: Int) -> Float {
+        min(maximumRoundSpeed, 1 + roundSpeedStep * Float(max(1, round) - 1))
+    }
     /// Called at each new round, with its number, so the run shakes, says get
     /// ready and steps its pace up with the music.
     var onRoundChanged: ((Int) -> Void)?
@@ -244,7 +255,6 @@ final class GameAudio {
         needsNewArrangement = true
         arrangement = nil
         round = 1
-        roundSpeed = 1
         selectPendingArrangement()
     }
 
@@ -368,7 +378,6 @@ final class GameAudio {
         cutoff = melodyCutoff(for: targetMix, in: arrangement)
         melodyFilter.bands[0].frequency = cutoff
         round = 1
-        roundSpeed = 1
         tempo.rate = tempoRate(for: targetMix, in: arrangement)
         musicMixer.outputVolume = Self.musicVolume
         musicFadeOutRemaining = nil
@@ -430,7 +439,6 @@ final class GameAudio {
         guard wantsMusicToPlay, isMusicPlaying, let arrangement,
               let buffers = arrangements[arrangement] else { return }
         round += 1
-        roundSpeed = min(Self.maximumRoundSpeed, roundSpeed + Self.roundSpeedStep)
         onRoundChanged?(round)
         queuePart(of: buffers, clocked: true)
     }
@@ -521,7 +529,6 @@ final class GameAudio {
         isMusicPlaying = false
         musicMixer.outputVolume = Self.musicVolume
         round = 1
-        roundSpeed = 1
     }
 
     // MARK: Coming back to the app

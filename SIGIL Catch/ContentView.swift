@@ -110,6 +110,27 @@ struct ContentView: View {
 
                         bestPill
 
+                        // A new round: the countdown under the best, a circle
+                        // whose line runs down 5, 4, 3, 2, 1, 0 before the
+                        // run carries on. A new player sees it every round;
+                        // after that the shorter badge stands in for it on the
+                        // rounds without a count, so it is there at times.
+                        if game.roundBreakRemaining > 0, game.round > 1 {
+                            Group {
+                                if game.roundCountdown {
+                                    RoundCountdownView(
+                                        round: game.round,
+                                        remaining: game.roundBreakRemaining,
+                                        total: GameSession.countdownSeconds
+                                    )
+                                } else {
+                                    roundBadge
+                                }
+                            }
+                            .padding(.top, 10)
+                            .transition(.scale(scale: 0.7).combined(with: .opacity))
+                        }
+
                         if game.phase == .running && game.multiplier > 1 {
                             multiplierBadge
                                 .padding(.top, 6)
@@ -130,17 +151,6 @@ struct ContentView: View {
                             .allowsHitTesting(false)
                             .transition(.scale(scale: 0.7).combined(with: .opacity))
                             .zIndex(12)
-                    }
-
-                    // A new round of the song: the run holds for its breather
-                    // with the field cleared, this says get ready, and the run
-                    // carries on at the music's faster pace when it clears.
-                    if game.roundBreakRemaining > 0 {
-                        RoundBanner(round: game.round)
-                            .position(x: fieldWidth / 2, y: fieldHeight * 0.42)
-                            .allowsHitTesting(false)
-                            .transition(.scale(scale: 0.7).combined(with: .opacity))
-                            .zIndex(13)
                     }
 
                     if game.phase == .ready && !shouldShowFirstLaunchTutorial {
@@ -364,6 +374,24 @@ struct ContentView: View {
             .rotationEffect(.degrees(gold ? 4 : -4))
             .id(game.multiplier)
             .accessibilityLabel("Combo multiplier \(game.multiplier)")
+    }
+
+    /// The round's number on its own, for the rounds that do not count down:
+    /// a new round still says which round it is, under the best score.
+    private var roundBadge: some View {
+        Text(verbatim: "ROUND \(game.round)")
+            .font(GameFonts.display(17))
+            .tracking(1.2)
+            .foregroundStyle(ArcadePalette.ink)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 5)
+            .background(ArcadePalette.lime, in: Capsule())
+            .overlay(Capsule().stroke(ArcadePalette.ink, lineWidth: 2.5))
+            .compositingGroup()
+            .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+            .shadow(color: ArcadePalette.lime.opacity(0.6), radius: 10)
+            .rotationEffect(.degrees(-2))
+            .accessibilityLabel("Round \(game.round)")
     }
 
     // MARK: Game over
@@ -668,52 +696,64 @@ private struct PercentileBanner: View {
     }
 }
 
-/// The next round of the run's song: the field shakes in the canvas and this
-/// says get ready, so the faster round lands as a moment, not a surprise.
-private struct RoundBanner: View {
+/// The countdown to a new round: a circle under the best score whose line runs
+/// down as 5, 4, 3, 2, 1, 0, so the run's held moment is counted rather than
+/// waited through. The run carries on at the music's faster pace at zero.
+private struct RoundCountdownView: View {
     let round: Int
+    let remaining: Double
+    let total: Double
+
+    /// How much of the circle is left: the line runs down as the count does.
+    private var share: CGFloat {
+        CGFloat(max(0, min(1, remaining / max(0.1, total))))
+    }
+
+    /// The number in the circle, from five down to zero.
+    private var number: Int {
+        max(0, min(5, Int(remaining.rounded(.up))))
+    }
 
     var body: some View {
-        VStack(spacing: 5) {
-            HStack(spacing: 10) {
-                Image(systemName: "chevron.forward.2")
-                    .font(.system(size: 22, weight: .black))
-                    .foregroundStyle(ArcadePalette.ink)
-                Text(verbatim: "ROUND \(round)")
-                    .font(GameFonts.display(34))
-                    .tracking(2)
-                    .foregroundStyle(ArcadePalette.ink)
-                Image(systemName: "chevron.forward.2")
-                    .font(.system(size: 22, weight: .black))
-                    .foregroundStyle(ArcadePalette.ink)
-            }
-            .padding(.horizontal, 18)
-            .padding(.vertical, 8)
-            .background(
-                LinearGradient(
-                    colors: [ArcadePalette.lime, ArcadePalette.cyan],
-                    startPoint: .leading,
-                    endPoint: .trailing
-                ),
-                in: Capsule()
-            )
-            .overlay(Capsule().stroke(ArcadePalette.ink, lineWidth: 3))
-            .compositingGroup()
-            .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 4)
-            .shadow(color: ArcadePalette.cyan.opacity(0.6), radius: 16)
-            .rotationEffect(.degrees(-3))
+        ZStack {
+            Circle()
+                .fill(ArcadePalette.ink.opacity(0.86))
 
-            ArcadeLabel(
-                "GET READY — FASTER NOW",
-                size: 15,
-                fill: AnyShapeStyle(Color.white),
-                outline: 2,
-                depth: 2,
-                tracking: 1
-            )
+            // The line runs down round the circle as the breather passes, so
+            // the count is read at a glance without reading the number.
+            Circle()
+                .trim(from: 0, to: share)
+                .stroke(
+                    AngularGradient(
+                        colors: [ArcadePalette.yellow, ArcadePalette.orange, ArcadePalette.pink],
+                        center: .center
+                    ),
+                    style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .padding(5)
+
+            Circle()
+                .stroke(ArcadePalette.ink, lineWidth: 3)
+
+            VStack(spacing: -3) {
+                Text(verbatim: "ROUND \(round)")
+                    .font(GameFonts.display(13))
+                    .tracking(0.6)
+                    .foregroundStyle(ArcadePalette.lime)
+
+                Text(verbatim: "\(number)")
+                    .font(GameFonts.display(38))
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText(value: Double(number)))
+                    .animation(.snappy(duration: 0.18), value: number)
+            }
         }
+        .frame(width: 96, height: 96)
+        .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 4)
+        .shadow(color: ArcadePalette.orange.opacity(0.5), radius: 16)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Round \(round). Get ready, faster now")
+        .accessibilityLabel("Round \(round) in \(number)")
     }
 }
 

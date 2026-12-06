@@ -476,10 +476,13 @@ final class GameSession: ObservableObject {
         themeArt.prefetch(around: 0, looks: lookOrder, dropping: true)
 
         // The track for this run: the cached recommendation when personalization
-        // is on and it is loaded, otherwise the local random choice. Never waits.
-        audio.preferredArrangement = personalizedMusic
-            ? recommender.cachedArrangement().map(Soundtrack.bundled)
-            : nil
+        // is on and it is in the catalogue, otherwise the rotation's choice. A
+        // sent song is a candidate like any other, so taste can favour it too.
+        var preferred: Soundtrack?
+        if personalizedMusic, let cached = recommender.cachedRecommendation() {
+            preferred = audio.catalogue.first { $0.identifier == cached.arrangementID }
+        }
+        audio.preferredArrangement = preferred
         audio.selectTrackForNewRun()
         notedArrangementForRun = false
         notedMilestoneForRun = false
@@ -645,18 +648,29 @@ final class GameSession: ObservableObject {
             notedArrangementForRun = true
             return
         }
-        guard let chosen = audio.selectedArrangement else { return }
+        guard let chosen = audio.selectedSoundtrack else { return }
         notedArrangementForRun = true
 
         let recommender = self.recommender
         Task { await recommender.record(.arrangementSelected(chosen.identifier)) }
         let context = RecommendationContext(
             regionCode: nil,
-            candidateIDs: MusicArrangement.allCases.map(\.identifier),
+            candidateIDs: catalogueIDs(for: chosen),
             recentArrangementIDs: [chosen.identifier],
             personalizationEnabled: true
         )
         Task { _ = await recommender.recommendation(for: context) }
+    }
+
+    /// Every track the next run could play, listed for the recommender with the
+    /// one this run is playing first. It is the live catalogue, so songs sent
+    /// off the songs page are candidates too.
+    private func catalogueIDs(for playing: Soundtrack) -> [String] {
+        var ids = audio.catalogue.map(\.identifier)
+        if !ids.contains(playing.identifier) {
+            ids.insert(playing.identifier, at: 0)
+        }
+        return ids
     }
 
     /// The track that carried the run to its first milestone is the one the
@@ -665,13 +679,13 @@ final class GameSession: ObservableObject {
     /// It carries no score, no missed tile and no failure reason.
     private func noteMilestoneForRun() {
         guard personalizedMusic, !notedMilestoneForRun,
-              let chosen = audio.selectedArrangement else { return }
+              let chosen = audio.selectedSoundtrack else { return }
         notedMilestoneForRun = true
 
         let recommender = self.recommender
         let context = RecommendationContext(
             regionCode: nil,
-            candidateIDs: MusicArrangement.allCases.map(\.identifier),
+            candidateIDs: catalogueIDs(for: chosen),
             recentArrangementIDs: [chosen.identifier],
             personalizationEnabled: true
         )

@@ -114,7 +114,7 @@ final class SupabaseMusicRecommender: MusicRecommendationProviding {
         baseURL: URL,
         anonKey: String
     ) async -> MusicRecommendation? {
-        let candidates = context.candidateIDs.filter { MusicArrangement.withIdentifier($0) != nil }
+        let candidates = context.candidateIDs.filter { !$0.isEmpty }
         guard !candidates.isEmpty else { return nil }
 
         let request = RemoteRequest(
@@ -136,7 +136,7 @@ final class SupabaseMusicRecommender: MusicRecommendationProviding {
         // Only an id this app can actually play is ever used, whatever names
         // the server sends back.
         let regional = response.tallies.reduce(into: [String: RecommendationTally]()) { tallies, entry in
-            guard candidates.contains(entry.key), MusicArrangement.withIdentifier(entry.key) != nil else { return }
+            guard candidates.contains(entry.key) else { return }
             tallies[entry.key] = RecommendationTally(
                 positive: entry.value.positive,
                 negative: entry.value.negative,
@@ -182,7 +182,7 @@ final class SupabaseMusicRecommender: MusicRecommendationProviding {
              .playbackMilestone(let value):
             id = value
         }
-        guard MusicArrangement.withIdentifier(id) != nil else { return nil }
+        guard !id.isEmpty else { return nil }
         let name: String
         var liked: Bool?
         switch event {

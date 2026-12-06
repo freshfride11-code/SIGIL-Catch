@@ -382,7 +382,6 @@ struct SIGIL_CatchTests {
     @Test func afrobeatTrackUsesItsDetectedTempoAndFCenteredCatchTune() {
         #expect(MusicArrangement.afrobeat.beatsPerMinute == 112.5)
         #expect(MusicArrangement.afrobeat.catchToneSemitones == 5)
-        #expect(GameAudio.maximumAfrobeatSeconds >= 147)
         #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 5) - 349.23) < 0.05)
     }
 
@@ -400,7 +399,6 @@ struct SIGIL_CatchTests {
         #expect(MusicArrangement.uploadedTrackTwo.catchToneSemitones == 5)
         #expect(MusicArrangement.uploadedTrackTwo.resourceNames == ["music_uploaded_track_2"])
         #expect(MusicArrangement.withIdentifier("uploaded_track_2") == .uploadedTrackTwo)
-        #expect(GameAudio.maximumExtendedSongSeconds >= 185.13)
         // C-major pentatonic shifted up five semitones is F-major pentatonic.
         #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 5) - 349.23) < 0.05)
     }
@@ -410,7 +408,6 @@ struct SIGIL_CatchTests {
         #expect(MusicArrangement.uploadedTrackThree.catchToneSemitones == -2)
         #expect(MusicArrangement.uploadedTrackThree.resourceNames == ["music_uploaded_track_3"])
         #expect(MusicArrangement.withIdentifier("uploaded_track_3") == .uploadedTrackThree)
-        #expect(GameAudio.maximumExtendedSongSeconds >= 169.77)
         // Down two semitones gives Bb-major pentatonic, the relative-major scale of G minor.
         #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: -2) - 233.08) < 0.05)
     }
@@ -420,7 +417,6 @@ struct SIGIL_CatchTests {
         #expect(MusicArrangement.uploadedTrackFour.catchToneSemitones == -3)
         #expect(MusicArrangement.uploadedTrackFour.resourceNames == ["music_uploaded_track_4"])
         #expect(MusicArrangement.withIdentifier("uploaded_track_4") == .uploadedTrackFour)
-        #expect(GameAudio.maximumExtendedSongSeconds >= 139.99)
         // C-major pentatonic down three semitones becomes A-major pentatonic.
         #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: -3) - 220.00) < 0.05)
     }
@@ -430,7 +426,6 @@ struct SIGIL_CatchTests {
         #expect(MusicArrangement.uploadedTrackFive.catchToneSemitones == 4)
         #expect(MusicArrangement.uploadedTrackFive.resourceNames == ["music_uploaded_track_5"])
         #expect(MusicArrangement.withIdentifier("uploaded_track_5") == .uploadedTrackFive)
-        #expect(GameAudio.maximumExtendedSongSeconds >= 197.05)
         // C-major pentatonic shifted up four semitones becomes E-major pentatonic.
         #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 4) - 329.63) < 0.05)
     }
@@ -440,7 +435,6 @@ struct SIGIL_CatchTests {
         #expect(MusicArrangement.uploadedTrackSix.catchToneSemitones == 3)
         #expect(MusicArrangement.uploadedTrackSix.resourceNames == ["music_uploaded_track_6"])
         #expect(MusicArrangement.withIdentifier("uploaded_track_6") == .uploadedTrackSix)
-        #expect(GameAudio.maximumExtendedSongSeconds >= 170.51)
         // C-major pentatonic shifted up three semitones becomes E-flat major.
         #expect(abs(GameRules.catchFrequency(forCatch: 1, transposedBy: 3) - 311.13) < 0.05)
     }

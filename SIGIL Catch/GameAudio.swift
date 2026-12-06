@@ -51,15 +51,9 @@ final class GameAudio {
     /// The original layered loop is exactly this long (16 bars at 128 BPM).
     nonisolated static let loopSeconds: Double = 30
     nonisolated static let audioExtensions = ["m4a", "mp3", "wav", "aiff", "aif", "caf", "mp4", "aac"]
-    nonisolated static let maximumSongSeconds: Double = 120
-    /// The continuous Afrobeat excerpt starts at 0:34 and runs to the source end.
-    nonisolated static let maximumAfrobeatSeconds: Double = 180
-    /// Long owner-supplied recordings are about 140-198 s; keep them whole on loop.
-    nonisolated static let maximumExtendedSongSeconds: Double = 200
-    /// A song sent off the songs page is cut like any other complete song:
-    /// the newest few are decoded whole, so the device keeps what it can hold.
+    /// The newest songs sent off the songs page that are decoded at once, so the
+    /// device holds what a phone can keep in memory.
     nonisolated static let maximumUploads = RemoteMusicLibrary.maximumUploads
-    nonisolated static let maximumUploadedSongSeconds: Double = maximumSongSeconds
     /// A finished song stretches less than the instrumental loop: vocals warble
     /// when sped up much.
     private static let songTempoShare: Float = 0.5
@@ -78,6 +72,9 @@ final class GameAudio {
     /// one plays at the next run, ahead of the shuffle, so a song that was just
     /// sent is heard rather than waiting for the shuffle to reach it.
     private var unheardUploads: Set<String> = []
+    /// Which track each run has played, so every track plays once before any
+    /// plays again. Kept on the device between launches.
+    private var rotation = GameAudio.storedRotation()
     /// Called once the bundled audio is decoded: a run waits for the music and
     /// starts with it, so it never plays to silence.
     var onLoaded: (() -> Void)?
@@ -91,6 +88,10 @@ final class GameAudio {
     var selectedArrangement: MusicArrangement? { arrangement?.arrangement }
     /// The track the current run plays: a bundled arrangement or a sent song.
     var selectedSoundtrack: Soundtrack? { arrangement }
+    /// Every track a run can play right now, newest sent songs included. The
+    /// music recommendation chooses only from these, so a song sent off the
+    /// songs page is recommended like one from the build.
+    var catalogue: [Soundtrack] { playableSoundtracks() }
     /// The track the recommender would like next, set before a run starts.
     /// Only used when it is loaded and was not the one just played.
     var preferredArrangement: Soundtrack?
@@ -235,15 +236,25 @@ final class GameAudio {
         if let sent = available.first(where: { $0.isUploaded && unheardUploads.contains($0.identifier) }),
            sent != lastPlayedArrangement {
             arrangement = sent
-        } else if let preferredArrangement,
-                  available.contains(preferredArrangement),
-                  preferredArrangement != lastPlayedArrangement {
-            arrangement = preferredArrangement
         } else {
-            arrangement = available.filter { $0 != lastPlayedArrangement }.randomElement()
-                ?? available.randomElement()
+            // Coverage first: every track plays once before any plays again, and
+            // the recommendation only orders the tracks that have played least.
+            let byIdentifier = Dictionary(
+                available.map { ($0.identifier, $0) },
+                uniquingKeysWith: { first, _ in first }
+            )
+            var generator = SystemRandomNumberGenerator()
+            arrangement = rotation.choose(
+                from: available.map(\.identifier),
+                preferring: preferredArrangement?.identifier,
+                using: &generator
+            ).flatMap { byIdentifier[$0] }
         }
         lastPlayedArrangement = arrangement
+        if let arrangement {
+            rotation.notePlayed(arrangement.identifier)
+            saveRotation()
+        }
         // A song the shuffle reaches is heard from now on, and one it skipped
         // this run plays at the next run instead.
         if let arrangement, arrangement.isUploaded {
@@ -277,16 +288,15 @@ final class GameAudio {
             guard !missing.isEmpty else { return }
             let newNames = Array(missing)
             let stereo = self.stereoFormat
-            let exactFrames = AVAudioFrameCount(stereo.sampleRate * Self.maximumUploadedSongSeconds)
             DispatchQueue.global(qos: .userInitiated).async {
                 var found: [Soundtrack: [Stem: AVAudioPCMBuffer]] = [:]
                 for name in newNames {
                     guard let buffer = Self.loadBuffer(
                         named: name,
                         format: stereo,
-                        exactFrames: exactFrames
+                        exactFrames: nil
                     ) else { continue }
-                    found[.uploaded(name)] = [.song: buffer]
+                    found[.uploaded(name)] = [.song: LoopPlanner.loop(buffer)]
                 }
                 guard !found.isEmpty else { return }
                 Task { @MainActor [weak self] in
@@ -324,6 +334,9 @@ final class GameAudio {
             let level = Self.level(of: stem, in: targetMix)
             stemLevels[stem] = level
             player.volume = level
+            // A song is already one seamless loop, its end mixed into its start,
+            // so repeating it is what makes the return continuous. `.loops`
+            // repeats the buffer sample-exactly with no gap to fill.
             player.scheduleBuffer(buffer, at: nil, options: .loops)
             player.play(at: startTime)
         }
@@ -441,6 +454,24 @@ final class GameAudio {
         }
     }
 
+    // MARK: Rotation storage
+
+    private static let rotationKey = "sigil-catch-song-rotation-v1"
+
+    /// The rotation the device kept from earlier runs, or a fresh one.
+    private static func storedRotation() -> SongRotation {
+        guard let data = UserDefaults.standard.data(forKey: rotationKey),
+              let saved = try? JSONDecoder().decode(SongRotation.self, from: data) else {
+            return SongRotation()
+        }
+        return saved
+    }
+
+    private func saveRotation() {
+        guard let data = try? JSONEncoder().encode(rotation) else { return }
+        UserDefaults.standard.set(data, forKey: Self.rotationKey)
+    }
+
     private static func level(of stem: Stem, in mix: MusicMix) -> Float {
         switch stem {
         case .melody: mix.melody
@@ -519,24 +550,14 @@ final class GameAudio {
                 // even though the app does not carry it.
                 || RemoteMusicLibrary.shared.isCached(name)
         })
-        for arrangement in MusicArrangement.playable(available: availableNames) {
+        // A song is one complete piece, and its decoded length is its own, not a
+        // fixed cap: the whole file is read, then made into one seamless loop.
+        for arrangement in MusicArrangement.playable(available: availableNames) where arrangement.isStandaloneSong {
             let stems = arrangement.resourceNames.compactMap(Stem.init(resourceName:))
-            // Cap songs to keep decoded audio memory in check (about 21 MB per
-            // minute per file); the long owner-supplied cuts get dedicated caps.
-            let maximumDuration: Double
-            switch arrangement {
-            case .layeredLoop: maximumDuration = loopSeconds
-            case .afrobeat: maximumDuration = maximumAfrobeatSeconds
-            case .uploadedTrackTwo, .uploadedTrackThree, .uploadedTrackFour, .uploadedTrackFive, .uploadedTrackSix: maximumDuration = maximumExtendedSongSeconds
-            default: maximumDuration = maximumSongSeconds
-            }
-            let exactFrames = AVAudioFrameCount(
-                stereo.sampleRate * maximumDuration
-            )
             var buffers: [Stem: AVAudioPCMBuffer] = [:]
             for stem in stems {
-                if let buffer = loadBuffer(named: stem.resourceName, format: stereo, exactFrames: exactFrames) {
-                    buffers[stem] = buffer
+                if let buffer = loadBuffer(named: stem.resourceName, format: stereo, exactFrames: nil) {
+                    buffers[stem] = LoopPlanner.loop(buffer, beatsPerMinute: arrangement.beatsPerMinute)
                 }
             }
             guard buffers.count == stems.count, !stems.isEmpty else { continue }
@@ -546,17 +567,25 @@ final class GameAudio {
             }
             loaded.arrangements[.bundled(arrangement)] = buffers
         }
+        // The layered loop is short by design and already exact: it repeats as
+        // the 30-second piece it was built as.
+        let loopStems = MusicArrangement.layeredLoop.resourceNames.compactMap(Stem.init(resourceName:))
+        var loopBuffers: [Stem: AVAudioPCMBuffer] = [:]
+        let loopFrames = AVAudioFrameCount(stereo.sampleRate * loopSeconds)
+        for stem in loopStems {
+            if let buffer = loadBuffer(named: stem.resourceName, format: stereo, exactFrames: loopFrames) {
+                loopBuffers[stem] = buffer
+            }
+        }
+        if loopBuffers.count == loopStems.count, !loopStems.isEmpty {
+            loaded.arrangements[.bundled(.layeredLoop)] = loopBuffers
+        }
         // A song sent off the songs page keeps the name its sender gave it, so
         // it is read here rather than from the build: the newest few on the
-        // device are decoded as one complete song each, and a name the build
-        // already carries was decoded above.
+        // device are decoded whole and looped like the songs in the build.
         for name in RemoteMusicLibrary.shared.uploadedSongNames().prefix(maximumUploads) {
-            guard let buffer = loadBuffer(
-                named: name,
-                format: stereo,
-                exactFrames: AVAudioFrameCount(stereo.sampleRate * maximumUploadedSongSeconds)
-            ) else { continue }
-            loaded.arrangements[.uploaded(name)] = [.song: buffer]
+            guard let buffer = loadBuffer(named: name, format: stereo, exactFrames: nil) else { continue }
+            loaded.arrangements[.uploaded(name)] = [.song: LoopPlanner.loop(buffer)]
         }
         for effect in Effect.allCases {
             if let buffer = loadBuffer(named: effect.resourceName, format: mono, exactFrames: nil) {

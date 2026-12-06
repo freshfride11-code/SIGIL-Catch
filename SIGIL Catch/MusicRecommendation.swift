@@ -167,9 +167,7 @@ final class LocalMusicRecommender: MusicRecommendationProviding {
     }
 
     func cachedRecommendation() -> MusicRecommendation? {
-        guard let cached = load(MusicRecommendation.self, key: Self.cacheKey),
-              MusicArrangement.withIdentifier(cached.arrangementID) != nil else { return nil }
-        return cached
+        load(MusicRecommendation.self, key: Self.cacheKey)
     }
 
     /// The cached pick as a playable arrangement, for the next run to prefer.
@@ -177,10 +175,9 @@ final class LocalMusicRecommender: MusicRecommendationProviding {
         cachedRecommendation().flatMap { MusicArrangement.withIdentifier($0.arrangementID) }
     }
 
-    /// Keeps a validated answer for the next run to prefer. An id this app
-    /// cannot play is never stored.
+    /// Keeps a validated answer for the next run to prefer.
     func store(_ recommendation: MusicRecommendation) {
-        guard MusicArrangement.withIdentifier(recommendation.arrangementID) != nil else { return }
+        guard !recommendation.arrangementID.isEmpty else { return }
         save(recommendation, key: Self.cacheKey)
     }
 
@@ -191,8 +188,11 @@ final class LocalMusicRecommender: MusicRecommendationProviding {
 
     func recommendation(for context: RecommendationContext) async -> MusicRecommendation? {
         guard context.personalizationEnabled else { return nil }
-        // Only identifiers the app can play; anything else from elsewhere is dropped.
-        let allowed = context.candidateIDs.filter { MusicArrangement.withIdentifier($0) != nil }
+        // Every candidate is a track this app can play right now: the caller
+        // builds the list from what is loaded, so a song sent off the songs page
+        // is recommended like one from the build.
+        let allowed = context.candidateIDs.filter { !$0.isEmpty }
+        guard !allowed.isEmpty else { return nil }
         // No regional aggregate on the device yet, so the regional weight is zero.
         let weight = RecommendationScoring.regionalWeight(installations: 0)
         guard let chosen = RecommendationScoring.choose(
@@ -223,7 +223,7 @@ final class LocalMusicRecommender: MusicRecommendationProviding {
              .playbackMilestone(let value):
             id = value
         }
-        guard MusicArrangement.withIdentifier(id) != nil else { return }
+        guard !id.isEmpty else { return }
         var tallies = storedTallies()
         var tally = tallies[id] ?? RecommendationTally()
         switch event {

@@ -144,9 +144,20 @@ struct ContentView: View {
                                 .padding(.top, 6)
                                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
+
+                        // A run pauses when the finger lifts. The pause sits
+                        // under the score and the best, so it never covers
+                        // them, and its banner is only shown once it has a
+                        // fill rather than as an empty box.
+                        if game.isPaused {
+                            PauseOverlay(bannerAd: bannerAd)
+                                .padding(.top, 10)
+                                .transition(.opacity)
+                        }
                     }
                     .padding(.top, insets.top + 8)
                     .animation(.spring(response: 0.28, dampingFraction: 0.55), value: game.multiplier)
+                    .animation(.snappy(duration: 0.24), value: game.isPaused)
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Score \(game.score), best \(game.bestScore)")
 
@@ -159,37 +170,6 @@ struct ContentView: View {
                             .allowsHitTesting(false)
                             .transition(.scale(scale: 0.7).combined(with: .opacity))
                             .zIndex(12)
-                    }
-
-                    // A run pauses when the finger lifts: a banner sits at
-                    // the top of the page, and the run carries on the moment
-                    // the screen is touched again, from where it paused.
-                    if game.isPaused {
-                        VStack(spacing: 10) {
-                            PauseBannerView(service: bannerAd)
-                                .frame(width: 320, height: 50)
-                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .stroke(ArcadePalette.ink, lineWidth: 2)
-                                )
-                                .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
-
-                            ArcadeLabel(
-                                "PAUSED — TOUCH TO PLAY ON",
-                                size: 15,
-                                fill: AnyShapeStyle(ArcadePalette.cyan),
-                                outline: 2,
-                                depth: 2,
-                                glow: ArcadePalette.cyan.opacity(0.5),
-                                tracking: 0.8
-                            )
-                        }
-                        .padding(.top, insets.top + 10)
-                        .frame(width: fieldWidth, height: fieldHeight, alignment: .top)
-                        .allowsHitTesting(false)
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                        .zIndex(14)
                     }
 
                     if game.phase == .ready && !shouldShowFirstLaunchTutorial {
@@ -304,6 +284,13 @@ struct ContentView: View {
                 game.suspend()
             default:
                 break
+            }
+        }
+        .onChange(of: game.isPaused) { _, paused in
+            // The banner is loaded as the run pauses, so it has a fill for this
+            // pause or the next one rather than being built in front of it.
+            if paused {
+                _ = bannerAd.makeBanner()
             }
         }
         .onChange(of: game.phase) { oldPhase, phase in
@@ -717,6 +704,43 @@ struct ContentView: View {
         .accessibilityLabel("Leaderboard")
         .accessibilityHint("Opens the Game Center best score leaderboard")
         .transition(.scale.combined(with: .opacity))
+    }
+}
+
+/// The pause a lifted finger brings: it sits under the score and the best, so
+/// neither is covered by it, with the pause's banner under it once the banner
+/// has a fill. A pause with no banner still says how to carry on rather than
+/// leaving an empty ad box on the page.
+private struct PauseOverlay: View {
+    @ObservedObject var bannerAd: BannerAdService
+
+    var body: some View {
+        VStack(spacing: 10) {
+            ArcadeLabel(
+                "PAUSED — TOUCH TO PLAY ON",
+                size: 15,
+                fill: AnyShapeStyle(ArcadePalette.cyan),
+                outline: 2,
+                depth: 2,
+                glow: ArcadePalette.cyan.opacity(0.5),
+                tracking: 0.8
+            )
+
+            if bannerAd.isReady {
+                PauseBannerView(service: bannerAd)
+                    .frame(width: 320, height: 50)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .stroke(ArcadePalette.ink, lineWidth: 2)
+                    )
+                    .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.snappy(duration: 0.25), value: bannerAd.isReady)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Paused. Touch the screen to play on")
     }
 }
 

@@ -74,7 +74,8 @@
   <div class="status" id="status">Ready</div>
 
   <p class="note">
-    A song can have any name: an mp3 or m4a is filed as <code>music_&lt;name&gt;</code> and the game uses it on the next launch.
+    A song can be any audio file under any name: an mp3, m4a, wav, aiff, caf, mp4 or aac is filed as
+    <code>music_&lt;name&gt;</code> and the game plays it as a whole song from the next run.
     A look is <code>themes/&lt;key&gt;_bg.jpg</code> with <code>themes/&lt;key&gt;_fire.jpg</code>, <code>_water</code>,
     <code>_leaf</code> and <code>_lightning</code>, listed in <code>themes/themes.json</code>.
   </p>
@@ -159,11 +160,18 @@ files.onchange = () => {
   setStatus(names.length ? names.length + ' file(s) chosen' : 'No file chosen', names.length > 0);
 };
 
+// The audio files the game plays. A recording from the phone's Files app can
+// be any of them, and the game decodes each one the same way.
+const AUDIO = ['mp3', 'm4a', 'wav', 'aiff', 'aif', 'caf', 'mp4', 'aac'];
+
 function type(name) {
   if (name.endsWith('.json')) return 'application/json';
   if (name.endsWith('.png')) return 'image/png';
   if (name.endsWith('.jpg') || name.endsWith('.jpeg')) return 'image/jpeg';
   if (name.endsWith('.mp3')) return 'audio/mpeg';
+  if (name.endsWith('.aac')) return 'audio/aac';
+  if (name.endsWith('.wav')) return 'audio/wav';
+  if (name.endsWith('.aiff') || name.endsWith('.aif')) return 'audio/aiff';
   return 'audio/mp4';
 }
 
@@ -173,10 +181,11 @@ function type(name) {
 // the game finds it; a look's art keeps its own name and goes under themes/.
 function placed(name) {
   if (/^music_[a-z0-9_-]+\.(mp3|m4a|wav)$/i.test(name)) return name;
-  if (/\.(mp3|m4a|wav|aac|caf)$/i.test(name)) {
-    const base = name.replace(/\.(mp3|m4a|wav|aac|caf)$/i, '')
+  const suffix = AUDIO.find(ext => name.toLowerCase().endsWith('.' + ext));
+  if (suffix) {
+    const base = name.slice(0, -(suffix.length + 1))
       .toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '');
-    return base ? 'music_' + base + '.' + name.split('.').pop().toLowerCase() : null;
+    return base ? 'music_' + base + '.' + suffix : null;
   }
   if (/^themes\.json$/i.test(name)) return 'themes/themes.json';
   if (/^themes\/themes\.json$/i.test(name)) return name;

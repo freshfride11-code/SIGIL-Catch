@@ -50,12 +50,16 @@ final class GameAudio {
 
     /// The original layered loop is exactly this long (16 bars at 128 BPM).
     nonisolated static let loopSeconds: Double = 30
-    nonisolated static let audioExtensions = ["m4a", "mp3", "wav"]
+    nonisolated static let audioExtensions = ["m4a", "mp3", "wav", "aiff", "aif", "caf", "mp4", "aac"]
     nonisolated static let maximumSongSeconds: Double = 120
     /// The continuous Afrobeat excerpt starts at 0:34 and runs to the source end.
     nonisolated static let maximumAfrobeatSeconds: Double = 180
     /// Long owner-supplied recordings are about 140-198 s; keep them whole on loop.
     nonisolated static let maximumExtendedSongSeconds: Double = 200
+    /// A song sent off the songs page is cut like any other complete song:
+    /// the newest few are decoded whole, so the device keeps what it can hold.
+    nonisolated static let maximumUploads = RemoteMusicLibrary.maximumUploads
+    nonisolated static let maximumUploadedSongSeconds: Double = maximumSongSeconds
     /// A finished song stretches less than the instrumental loop: vocals warble
     /// when sped up much.
     private static let songTempoShare: Float = 0.5
@@ -65,11 +69,15 @@ final class GameAudio {
     private let tempo = AVAudioUnitTimePitch()
     private let melodyFilter = AVAudioUnitEQ(numberOfBands: 1)
     private let filteredMixer = AVAudioMixerNode()
-    private var arrangements: [MusicArrangement: [Stem: AVAudioPCMBuffer]] = [:]
-    private var arrangement: MusicArrangement?
-    private var lastPlayedArrangement: MusicArrangement?
+    private var arrangements: [Soundtrack: [Stem: AVAudioPCMBuffer]] = [:]
+    private var arrangement: Soundtrack?
+    private var lastPlayedArrangement: Soundtrack?
     private var needsNewArrangement = false
     private var wantsMusicToPlay = false
+    /// Songs sent off the songs page that this device has not played yet. Each
+    /// one plays at the next run, ahead of the shuffle, so a song that was just
+    /// sent is heard rather than waiting for the shuffle to reach it.
+    private var unheardUploads: Set<String> = []
     /// Called once the bundled audio is decoded: a run waits for the music and
     /// starts with it, so it never plays to silence.
     var onLoaded: (() -> Void)?
@@ -77,14 +85,17 @@ final class GameAudio {
     var isLoaded: Bool { !arrangements.isEmpty }
 
     /// Tempo of the selected music, or the fallback loop before the first run starts.
-    var beatsPerMinute: Double { (arrangement ?? .layeredLoop).beatsPerMinute }
-    /// The arrangement chosen for the current run, once the bundled audio is loaded.
-    var selectedArrangement: MusicArrangement? { arrangement }
-    /// The arrangement the recommender would like next, set before a run starts.
+    var beatsPerMinute: Double { (arrangement ?? .bundled(.layeredLoop)).beatsPerMinute }
+    /// The bundled arrangement the current run plays, once the audio is loaded.
+    /// A song sent off the songs page has no entry in the build, so it reads nil.
+    var selectedArrangement: MusicArrangement? { arrangement?.arrangement }
+    /// The track the current run plays: a bundled arrangement or a sent song.
+    var selectedSoundtrack: Soundtrack? { arrangement }
+    /// The track the recommender would like next, set before a run starts.
     /// Only used when it is loaded and was not the one just played.
-    var preferredArrangement: MusicArrangement?
+    var preferredArrangement: Soundtrack?
     /// Semitones that move the Perfect catch tune into the loaded music's key.
-    var catchToneSemitones: Int { (arrangement ?? .layeredLoop).catchToneSemitones }
+    var catchToneSemitones: Int { (arrangement ?? .bundled(.layeredLoop)).catchToneSemitones }
     private var stemPlayers: [Stem: AVAudioPlayerNode] = [:]
     private var effectBuffers: [Effect: AVAudioPCMBuffer] = [:]
     private var effectPlayers: [AVAudioPlayerNode] = []
@@ -174,13 +185,22 @@ final class GameAudio {
         let stereo = stereoFormat
         let mono = monoFormat
         DispatchQueue.global(qos: .userInitiated).async {
+            // Everything the device already holds is decoded here, before a run
+            // starts: the build's own songs and the newest songs sent off the
+            // songs page, so a run never waits for a track to decode.
             let loaded = Self.loadAudio(stereo: stereo, mono: mono)
             Task { @MainActor [weak self] in
                 self?.arrangements = loaded.arrangements
                 self?.effectBuffers = loaded.effects
+                self?.unheardUploads = Set(
+                    loaded.arrangements.keys.filter { $0.isUploaded }.map(\.identifier)
+                )
                 self?.selectPendingArrangement()
                 self?.startSelectedMusicIfReady()
                 self?.onLoaded?()
+                // A song sent while the app was closed is picked up here, off
+                // the frame path, and joins the next run's shuffle.
+                self?.pickUpSongsSentSinceTheBuild()
             }
         }
     }
@@ -208,14 +228,76 @@ final class GameAudio {
 
     private func selectPendingArrangement() {
         guard needsNewArrangement, !arrangements.isEmpty else { return }
-        let available = MusicArrangement.allCases.filter { arrangements[$0] != nil }
-        if let preferredArrangement, available.contains(preferredArrangement), preferredArrangement != lastPlayedArrangement {
+        let available = playableSoundtracks()
+        // A song sent off the songs page plays at the next run, so a song that
+        // was just added is heard instead of waiting for the shuffle to reach
+        // it. A song already played joins the shuffle like any other.
+        if let sent = available.first(where: { $0.isUploaded && unheardUploads.contains($0.identifier) }),
+           sent != lastPlayedArrangement {
+            arrangement = sent
+        } else if let preferredArrangement,
+                  available.contains(preferredArrangement),
+                  preferredArrangement != lastPlayedArrangement {
             arrangement = preferredArrangement
         } else {
-            arrangement = MusicArrangement.next(after: lastPlayedArrangement, among: available)
+            arrangement = available.filter { $0 != lastPlayedArrangement }.randomElement()
+                ?? available.randomElement()
         }
         lastPlayedArrangement = arrangement
+        // A song the shuffle reaches is heard from now on, and one it skipped
+        // this run plays at the next run instead.
+        if let arrangement, arrangement.isUploaded {
+            unheardUploads.remove(arrangement.identifier)
+        }
         needsNewArrangement = false
+    }
+
+    /// Every track that can play now: the build's complete songs (or the
+    /// layered loop when none of them is on the device), then the songs sent
+    /// off the songs page since the build was made.
+    private func playableSoundtracks() -> [Soundtrack] {
+        let bundled = MusicArrangement.allCases.filter { arrangements[.bundled($0)] != nil }
+        let songs = bundled.filter(\.isStandaloneSong)
+        let sent = arrangements.keys.filter { $0.isUploaded }.sorted { $0.identifier < $1.identifier }
+        return (songs.isEmpty ? bundled : songs).map(Soundtrack.bundled) + sent
+    }
+
+    /// Asks the music bucket for the songs that were sent off the songs page
+    /// since this build was made, and decodes the ones that are not in the game
+    /// yet, off the frame path. A run never waits on it: a song that lands
+    /// while the game is open plays at the run after it arrived, and one sent
+    /// while the app was closed is already decoded before the first run.
+    private func pickUpSongsSentSinceTheBuild() {
+        Task { [weak self] in
+            let names = await RemoteMusicLibrary.shared.refreshUploads()
+            guard let self else { return }
+            let kept = self.arrangements.keys.filter { $0.isUploaded }.count
+            let room = max(0, Self.maximumUploads - kept)
+            let missing = names.filter { self.arrangements[.uploaded($0)] == nil }.prefix(room)
+            guard !missing.isEmpty else { return }
+            let newNames = Array(missing)
+            let stereo = self.stereoFormat
+            let exactFrames = AVAudioFrameCount(stereo.sampleRate * Self.maximumUploadedSongSeconds)
+            DispatchQueue.global(qos: .userInitiated).async {
+                var found: [Soundtrack: [Stem: AVAudioPCMBuffer]] = [:]
+                for name in newNames {
+                    guard let buffer = Self.loadBuffer(
+                        named: name,
+                        format: stereo,
+                        exactFrames: exactFrames
+                    ) else { continue }
+                    found[.uploaded(name)] = [.song: buffer]
+                }
+                guard !found.isEmpty else { return }
+                Task { @MainActor [weak self] in
+                    guard let self else { return }
+                    self.unheardUploads.formUnion(found.keys.map(\.identifier))
+                    self.arrangements.merge(found) { _, new in new }
+                    // The next run picks from what just arrived.
+                    self.needsNewArrangement = true
+                }
+            }
+        }
     }
 
     private func startSelectedMusicIfReady() {
@@ -303,8 +385,8 @@ final class GameAudio {
         }
     }
 
-    private func tempoRate(for mix: MusicMix, in arrangement: MusicArrangement) -> Float {
-        guard arrangement != .layeredLoop else { return mix.tempoRate }
+    private func tempoRate(for mix: MusicMix, in arrangement: Soundtrack) -> Float {
+        guard arrangement.arrangement != .layeredLoop else { return mix.tempoRate }
         return 1 + (mix.tempoRate - 1) * Self.songTempoShare
     }
 
@@ -312,7 +394,7 @@ final class GameAudio {
     /// not layers to build, so it plays open from its first moment instead of
     /// starting muffled; only the layered loop keeps a closed filter that clears
     /// as the run goes on.
-    private func melodyCutoff(for mix: MusicMix, in arrangement: MusicArrangement) -> Float {
+    private func melodyCutoff(for mix: MusicMix, in arrangement: Soundtrack) -> Float {
         arrangement.isStandaloneSong ? GameRules.openMelodyCutoff : mix.melodyCutoff
     }
 
@@ -425,7 +507,7 @@ final class GameAudio {
     // MARK: Loading and synthesis
 
     private struct LoadedAudio {
-        var arrangements: [MusicArrangement: [Stem: AVAudioPCMBuffer]] = [:]
+        var arrangements: [Soundtrack: [Stem: AVAudioPCMBuffer]] = [:]
         var effects: [Effect: AVAudioPCMBuffer] = [:]
     }
 
@@ -462,7 +544,19 @@ final class GameAudio {
             if let shortest = buffers.values.map(\.frameLength).min() {
                 buffers = buffers.mapValues { trimmed($0, to: shortest) }
             }
-            loaded.arrangements[arrangement] = buffers
+            loaded.arrangements[.bundled(arrangement)] = buffers
+        }
+        // A song sent off the songs page keeps the name its sender gave it, so
+        // it is read here rather than from the build: the newest few on the
+        // device are decoded as one complete song each, and a name the build
+        // already carries was decoded above.
+        for name in RemoteMusicLibrary.shared.uploadedSongNames().prefix(maximumUploads) {
+            guard let buffer = loadBuffer(
+                named: name,
+                format: stereo,
+                exactFrames: AVAudioFrameCount(stereo.sampleRate * maximumUploadedSongSeconds)
+            ) else { continue }
+            loaded.arrangements[.uploaded(name)] = [.song: buffer]
         }
         for effect in Effect.allCases {
             if let buffer = loadBuffer(named: effect.resourceName, format: mono, exactFrames: nil) {

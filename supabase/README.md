@@ -43,6 +43,9 @@ the device after that.
    `music_song.m4a`, `music_afrobeat.m4a`, `music_uploaded_track.m4a`, and so
    on — one file for each arrangement's `resourceNames` in
    `SIGIL Catch/GameRules.swift`. Keep the `.m4a` extension.
+   A song with any other name also plays: anything sent off the songs page is
+   filed as `music_<name>`, the game lists the bucket, and the newest three on
+   the device are decoded as complete songs.
 3. No policy needs writing for public read. The app sends the project's anon key
    with each request.
 4. Once the files are up, tell me and I'll drop the matching files from the app

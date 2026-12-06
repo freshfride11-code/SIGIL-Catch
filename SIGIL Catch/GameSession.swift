@@ -477,7 +477,9 @@ final class GameSession: ObservableObject {
 
         // The track for this run: the cached recommendation when personalization
         // is on and it is loaded, otherwise the local random choice. Never waits.
-        audio.preferredArrangement = personalizedMusic ? recommender.cachedArrangement() : nil
+        audio.preferredArrangement = personalizedMusic
+            ? recommender.cachedArrangement().map(Soundtrack.bundled)
+            : nil
         audio.selectTrackForNewRun()
         notedArrangementForRun = false
         notedMilestoneForRun = false

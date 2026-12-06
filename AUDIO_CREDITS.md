@@ -26,4 +26,6 @@ At each new run, the game shuffles all complete bundled songs without repeating 
 5. `music_uploaded_track_2`: the newly supplied 185.1 s full-mix song, with the catch chime shifted to F major.
 6. `music_melody` + `music_drums` + `music_bass`: the 30 s layered fallback loop.
 
-Files can be .m4a, .mp3 or .wav. Most complete songs are capped at 120 s when loaded; the Afrobeat excerpt is allowed up to 180 s and the second uploaded song up to 190 s so it is not cut off. Songs loop as a whole, so choose a section that loops cleanly. Every row above was made with Suno on a paid plan that grants commercial use.
+Files can be .m4a, .mp3, .wav, .aiff, .aif, .caf, .mp4 or .aac. Most complete songs are capped at 120 s when loaded; the Afrobeat excerpt is allowed up to 180 s and the second uploaded song up to 190 s so it is not cut off. Songs loop as a whole, so choose a section that loops cleanly. Every row above was made with Suno on a paid plan that grants commercial use.
+
+A song sent off the songs page does not need an entry here: any audio file, under any name, is filed as `music_<name>` and the game plays it as one complete song (`Soundtrack.uploaded`). The newest three on the device are decoded at launch, the rest wait on the server, and a song that is new to the game plays at the next run ahead of the shuffle. Its tempo and key were never measured, so the run keeps the bundled song's pace and the catch chime stays in its key.

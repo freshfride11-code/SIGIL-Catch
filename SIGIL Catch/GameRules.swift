@@ -547,6 +547,57 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     static func preferred(available: Set<String>) -> MusicArrangement? {
         playable(available: available).first
     }
+
+    /// Every file name the app was built with. Anything else in the music
+    /// bucket was sent off the songs page after this build was made.
+    static let knownResourceNames: Set<String> = Set(allCases.flatMap(\.resourceNames))
+}
+
+/// One track the game can play: a bundled arrangement, or a song sent off the
+/// songs page under a name this build never knew.
+///
+/// A sent song behaves like any other complete song once it is on the device:
+/// it plays as a whole and loops. Its tempo and key were never measured, so the
+/// run keeps the bundled song's pace and the catch tune stays in its key, and
+/// the shuffle treats it as one more song rather than repeating it after itself.
+struct Soundtrack: Hashable {
+    /// The bundled arrangement, or nil for a song sent later.
+    let arrangement: MusicArrangement?
+    /// The song's resource name (`music_my_song`), or nil for a bundled one.
+    let uploadedName: String?
+
+    static func bundled(_ arrangement: MusicArrangement) -> Soundtrack {
+        Soundtrack(arrangement: arrangement, uploadedName: nil)
+    }
+
+    static func uploaded(_ name: String) -> Soundtrack {
+        Soundtrack(arrangement: nil, uploadedName: name)
+    }
+
+    private init(arrangement: MusicArrangement?, uploadedName: String?) {
+        self.arrangement = arrangement
+        self.uploadedName = uploadedName
+    }
+
+    /// True for a song that arrived from the songs page, not from the build.
+    var isUploaded: Bool { arrangement == nil }
+
+    var resourceNames: [String] {
+        if let arrangement { return arrangement.resourceNames }
+        return uploadedName.map { [$0] } ?? []
+    }
+
+    /// Stable name, used by the shuffle and by music recommendations.
+    var identifier: String { arrangement?.identifier ?? uploadedName ?? "" }
+
+    /// Tempo of the music, for effects that pulse on the beat.
+    var beatsPerMinute: Double { arrangement?.beatsPerMinute ?? GameRules.songBeatsPerMinute }
+
+    /// How far to move the Perfect catch tune so it sits in the music's key.
+    var catchToneSemitones: Int { arrangement?.catchToneSemitones ?? GameRules.songKeySemitonesFromC }
+
+    /// A complete song, as opposed to layers that build up as the run goes.
+    var isStandaloneSong: Bool { arrangement?.isStandaloneSong ?? true }
 }
 
 /// What one catch earned.

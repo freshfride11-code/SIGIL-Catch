@@ -512,6 +512,9 @@ final class GameSession: ObservableObject {
         // No run until the soundtrack and every look's art are decoded: the
         // prompt says so on screen, and opening in a moment is the price.
         guard launchReady else { return }
+        // A held run takes no touch: nothing starts while an ad is over the
+        // game, so the ad's own taps never start or steer a run behind it.
+        guard !isSuspended else { return }
 
         playSize = size
         score = 0
@@ -632,6 +635,11 @@ final class GameSession: ObservableObject {
     /// Touching the screen again takes control of the ball from that spot.
     func endTouch(now: TimeInterval) {}
 
+    /// True while the run is held: the app is away from the screen, or an ad is
+    /// over the game. Nothing moves and nothing falls until it is lifted, so a
+    /// run never dies in another app or behind an ad.
+    @Published private(set) var isSuspended = false
+
     func update(at now: TimeInterval, size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
         playSize = size
@@ -648,6 +656,10 @@ final class GameSession: ObservableObject {
         lastFrameTime = now
         updateVisualEffects(delta: CGFloat(dt))
         audio.update(delta: dt)
+
+        // A run that is held does not move: the app is away or an ad is over
+        // the game, so no tile falls behind another app or behind the ad.
+        guard !isSuspended else { return }
 
         // A celebration holds the run for its breather: the field is empty and
         // nothing falls, so no tile behind the popup can end the run it
@@ -829,6 +841,27 @@ final class GameSession: ObservableObject {
     func resumeMusic() {
         guard phase == .running, musicAllowed else { return }
         audio.resumeMusicIfNeeded()
+    }
+
+    /// Holds the run: the app went away to another app, or an ad is over the
+    /// game. Nothing moves or falls while it is held, and the clock is taken
+    /// again on the way back, so the run never jumps for the time it waited.
+    func suspend() {
+        guard !isSuspended else { return }
+        isSuspended = true
+        lastFrameTime = ProcessInfo.processInfo.systemUptime
+    }
+
+    /// Lets the run carry on where it was held, and starts its music again:
+    /// iOS stops the audio while the app is away or an ad is up, so the run
+    /// would otherwise carry on in silence.
+    func resume() {
+        guard isSuspended else { return }
+        isSuspended = false
+        lastFrameTime = ProcessInfo.processInfo.systemUptime
+        if musicAllowed {
+            audio.resumeMusicIfNeeded()
+        }
     }
 
     /// Leaves one local reminder for tomorrow, so asking for notifications has

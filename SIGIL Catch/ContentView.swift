@@ -15,6 +15,12 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @State private var promptBounce = false
     @State private var retryPulse = false
+    /// When the player left the game for another app, and whether this run has
+    /// already met a return ad. The run is held while the app is away.
+    @State private var leftGameAt: TimeInterval?
+    @State private var returnAdShownThisRun = false
+    @State private var lastReturnAdAt: TimeInterval?
+    @State private var isPresentingReturnAd = false
     @State private var isSettingsPresented = false
     @State private var isGameCenterPresented = false
     @AppStorage("sigil-catch-first-launch-tutorial-completed") private var hasCompletedFirstLaunchTutorial = false
@@ -250,13 +256,24 @@ struct ContentView: View {
             await LaunchPermissions.askIfNeeded()
         }
         .onChange(of: scenePhase) { _, phase in
-            // iOS stops the audio while the app is away; a run that is still
-            // going starts its music again rather than playing on in silence.
-            if phase == .active {
-                game.resumeMusic()
+            switch phase {
+            case .active:
+                showReturnAdIfNeeded()
+            case .background:
+                // An ad over the game can take the app away and back around
+                // it; that is the ad's own doing, not the player leaving.
+                guard !isPresentingReturnAd else { return }
+                // The player left the game for another app: the run is held
+                // where it is, and the moment it was left is remembered, so a
+                // glance is told from a return from another app.
+                leftGameAt = ProcessInfo.processInfo.systemUptime
+                game.suspend()
+            default:
+                break
             }
         }
         .onChange(of: game.phase) { oldPhase, phase in
+            if phase == .running { returnAdShownThisRun = false }
             if oldPhase == .ready, phase == .running, !hasCompletedFirstLaunchTutorial {
                 hasCompletedFirstLaunchTutorial = true
             }
@@ -392,6 +409,43 @@ struct ContentView: View {
             .shadow(color: ArcadePalette.lime.opacity(0.6), radius: 10)
             .rotationEffect(.degrees(-2))
             .accessibilityLabel("Round \(game.round)")
+    }
+
+    // MARK: Return ad
+
+    /// Brings the run back after the app was away. A return from another app
+    /// during a run is met with one full-screen ad, then the run carries on
+    /// where it was held; a glance, a run not started, or an ad that is not
+    /// ready simply carries on, so a return never waits on an ad.
+    private func showReturnAdIfNeeded() {
+        // An ad over the game takes the app active again when it is shown: the
+        // ad's own flow, not the player coming back from another app.
+        guard !isPresentingReturnAd else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        let away = leftGameAt.map { max(0, now - $0) } ?? 0
+        leftGameAt = nil
+        guard ReturnAdPolicy.shouldShow(
+            isPresentingAd: isPresentingReturnAd,
+            isAdReady: interstitial.isReady,
+            phase: game.phase,
+            score: game.score,
+            awaySeconds: away,
+            shownThisRun: returnAdShownThisRun,
+            lastShownAt: lastReturnAdAt,
+            now: now
+        ) else {
+            game.resume()
+            game.resumeMusic()
+            return
+        }
+        returnAdShownThisRun = true
+        lastReturnAdAt = now
+        isPresentingReturnAd = true
+        interstitial.present {
+            isPresentingReturnAd = false
+            game.resume()
+            game.resumeMusic()
+        }
     }
 
     // MARK: Game over

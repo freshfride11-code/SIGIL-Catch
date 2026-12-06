@@ -24,13 +24,17 @@
     color: #a5f04a; text-transform: uppercase;
   }
   .pick {
+    position: relative; overflow: hidden;
     display: block; padding: 26px 18px; text-align: center; border-radius: 22px;
     border: 2px dashed #8b5fd8; background: linear-gradient(180deg, #33194f, #2a1545);
     color: #e6dafb; font-weight: 600; font-size: 17px;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06);
   }
   .pick:active { background: #3c1e5c; }
-  .pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; }
+  /* The input covers the picker only. Without `position: relative` on the
+     label it stretched over the whole page and swallowed every other tap, so
+     Send opened the picker again instead of sending the song. */
+  .pick input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
   button {
     display: block; margin-top: 14px; width: 100%; padding: 18px 20px;
     border: 0; border-radius: 999px; font: inherit; font-weight: 800; letter-spacing: 1.2px;
@@ -74,7 +78,7 @@
   <button class="ghost" id="refresh">Refresh</button>
 
   <p class="note">
-    Any audio file works: MP3, M4A, WAV, AIFF, CAF, MP4 or AAC.
+    Any audio file works: MP3, M4A, WAV, AIFF, CAF, MP4 or AAC, up to 50 MB.
     The game plays it as one whole song, from your next run.
   </p>
 </main>
@@ -169,6 +173,34 @@ files.onchange = () => {
   setStatus(names.length ? names.length + ' song(s) chosen' : 'No song chosen', names.length > 0);
 };
 
+// Sends one song with live progress, so a long recording shows it is moving
+// rather than looking like nothing happened. Resolves to true, or to what the
+// server answered instead.
+function send(name, bytes, mime) {
+  return new Promise(resolve => {
+    const request = new XMLHttpRequest();
+    request.open('POST', URL + '/storage/v1/object/' + BUCKET + '/' + encodeURI(name));
+    request.setRequestHeader('apikey', KEY);
+    request.setRequestHeader('Authorization', 'Bearer ' + KEY);
+    request.setRequestHeader('x-upsert', 'true');
+    request.setRequestHeader('Content-Type', mime);
+    request.upload.onprogress = event => {
+      if (event.lengthComputable) {
+        setStatus('Sending ' + name + ' — ' + Math.round((event.loaded / event.total) * 100) + '%', true);
+      }
+    };
+    request.onload = () => {
+      if (request.status >= 200 && request.status < 300) {
+        resolve(true);
+      } else {
+        resolve(request.status + (request.responseText ? ': ' + request.responseText.slice(0, 200) : ''));
+      }
+    };
+    request.onerror = () => resolve('Could not reach the game server');
+    request.send(bytes);
+  });
+}
+
 upload.onclick = async () => {
   const chosen = Array.from(files.files);
   let sent = 0;
@@ -178,9 +210,10 @@ upload.onclick = async () => {
       setStatus(file.name + ' is not an audio file — pick an mp3, m4a, wav, aiff, caf, mp4 or aac', false);
       continue;
     }
-    setStatus('Sending ' + file.name + '…', true);
     // The file is read off the phone first, so a file the picker handed over
-    // but cannot open says so, rather than the send failing as "no answer".
+    // but cannot open — one still in iCloud, say — says so here rather than
+    // the send failing as "no answer".
+    setStatus('Reading ' + file.name + '…', true);
     let bytes;
     try {
       bytes = await file.arrayBuffer();
@@ -188,27 +221,11 @@ upload.onclick = async () => {
       setStatus('Could not read ' + file.name + ' on the phone: ' + error.message, false);
       continue;
     }
-    let response = null;
-    try {
-      response = await fetch(URL + '/storage/v1/object/' + BUCKET + '/' + encodeURI(name), {
-        method: 'POST',
-        headers: headers({ 'x-upsert': 'true', 'Content-Type': type(file.name) }),
-        body: bytes
-      });
-    } catch (error) {
-      setStatus('Could not reach the game server: ' + error.message, false);
-      continue;
-    }
-    if (response.ok) {
+    const result = await send(name, bytes, type(file.name));
+    if (result === true) {
       sent += 1;
     } else {
-      // What the server answered, so a refusal says why rather than "refused".
-      const answer = await response.text().catch(() => '');
-      setStatus(
-        'Could not send ' + file.name + ' (' + response.status + ')' +
-        (answer ? ': ' + answer.slice(0, 200) : ''),
-        false
-      );
+      setStatus('Could not send ' + file.name + ' (' + result + ')', false);
     }
   }
   files.value = '';

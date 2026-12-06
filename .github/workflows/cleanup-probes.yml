@@ -1,0 +1,40 @@
+# Temporary: deletes the files the songs page's tests left on the server.
+name: Remove probe files
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/cleanup-probes.yml"
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Remove
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          BASE="${SUPABASE_URL%/}"
+          for name in \
+            music_probe_check.m4a \
+            music_screenrecording_12_05_2026_10_27_48_1_probe.mp3 \
+            themes/probe_check.txt \
+            themes/probe_bg.jpg; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+              "$BASE/storage/v1/object/game-audio/$name" \
+              -H "Authorization: Bearer $SERVICE_KEY")
+            echo "$name: $code"
+          done
+          for name in a.html b.html c.html d.htm index.html; do
+            code=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+              "$BASE/storage/v1/object/songs/$name" \
+              -H "Authorization: Bearer $SERVICE_KEY")
+            echo "songs/$name: $code"
+          done
+          curl -sS -o /dev/null -w 'songs bucket: %{http_code}\n' -X DELETE \
+            "$BASE/storage/v1/bucket/songs" \
+            -H "Authorization: Bearer $SERVICE_KEY"

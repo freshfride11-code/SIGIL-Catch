@@ -132,10 +132,10 @@ struct ContentView: View {
                             .zIndex(12)
                     }
 
-                    // A new round of the song: the field shakes in the canvas
-                    // and this says get ready, so the faster round lands as a
-                    // moment rather than as a surprise.
-                    if game.roundBannerRemaining > 0 {
+                    // A new round of the song: the run holds for its breather
+                    // with the field cleared, this says get ready, and the run
+                    // carries on at the music's faster pace when it clears.
+                    if game.roundBreakRemaining > 0 {
                         RoundBanner(round: game.round)
                             .position(x: fieldWidth / 2, y: fieldHeight * 0.42)
                             .allowsHitTesting(false)

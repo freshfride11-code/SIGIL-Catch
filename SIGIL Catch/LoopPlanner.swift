@@ -131,18 +131,18 @@ enum LoopPlanner {
         )
     }
 
-    /// Up to `count` different parts of a song to play one after another as
-    /// rounds, each one a seamless loop of whole bars.
+    /// Up to `count` different parts of a song, each one a seamless loop of
+    /// whole bars long enough to play a whole round.
     ///
     /// The song after its opening is cut into parts of at least
     /// `minimumSeconds`, skipping the slow fade-in the seam found. The parts
-    /// are ordered by loudness, so the first round is the best part of the
-    /// song to play and every round after it is a part the run has not heard.
+    /// are ordered by loudness, so a run that takes one gets a good part of
+    /// the song, and a round lasts the whole part rather than a phrase of it.
     static func sectionSeams(
         of buffer: AVAudioPCMBuffer,
         beatsPerMinute: Double? = nil,
-        count: Int = 3,
-        minimumSeconds: Double = 40
+        count: Int = 2,
+        minimumSeconds: Double = 75
     ) -> [LoopSeam] {
         let opening = seam(for: buffer, beatsPerMinute: beatsPerMinute, minimumSeconds: minimumSeconds)
         guard count > 1, opening.length > 0, opening.beatsPerMinute > 0,

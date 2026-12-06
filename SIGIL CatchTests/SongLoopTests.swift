@@ -230,6 +230,17 @@ struct SongLoopTests {
         #expect(song.frameLength == length)
     }
 
+    @Test func everyPartLastsLongEnoughToPlayAWholeRound() {
+        let song = makeSong(seconds: 180)
+        let seams = LoopPlanner.sectionSeams(of: song, beatsPerMinute: 120)
+        // A round is a whole part of the song: no part ends after a phrase, so
+        // the first round lasts about a minute and a half rather than seconds.
+        #expect(seams.count <= 3)
+        for seam in seams {
+            #expect(Double(seam.length) / 44_100 >= 70)
+        }
+    }
+
     @Test func aShortSongStillHasOnePartToPlay() {
         let song = makeSong(seconds: 50)
         let seams = LoopPlanner.sectionSeams(of: song, beatsPerMinute: 120)

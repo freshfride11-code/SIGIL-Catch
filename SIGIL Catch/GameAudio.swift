@@ -78,6 +78,10 @@ final class GameAudio {
     /// The round a run's song is on, from 1: each part of the song is one
     /// round, and every round plays faster than the one before.
     private(set) var round = 1
+    /// The part of the run's song that the whole run plays: every round is
+    /// that same part, one step faster. Another run picks another part, so the
+    /// parts vary between runs and never inside one.
+    private var runPart = 0
     private var roundSpeed: Float = 1
     /// Called at each new round, with its number, so the run shakes, says get
     /// ready and steps its pace up with the music.
@@ -279,6 +283,15 @@ final class GameAudio {
             ).flatMap { byIdentifier[$0] }
         }
         lastPlayedArrangement = arrangement
+        // The run plays one part of its song from its first round to its last:
+        // another run picks another part, so the parts vary between runs and
+        // never inside one.
+        if let arrangement, let parts = arrangements[arrangement],
+           let count = parts.values.map(\.count).min(), count > 1 {
+            runPart = Int.random(in: 0..<count)
+        } else {
+            runPart = 0
+        }
         if let arrangement {
             rotation.notePlayed(arrangement.identifier)
             saveRotation()
@@ -363,15 +376,20 @@ final class GameAudio {
         // All layers start on the same sample so they stay locked together.
         let startTime = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.06))
         let clock = Self.clockStem(parts: buffers)
+        let layered = arrangement.arrangement == .layeredLoop
         for stem in Stem.allCases {
-            guard let player = stemPlayers[stem], let parts = buffers[stem], let part = parts.first else { continue }
+            guard let player = stemPlayers[stem], let parts = buffers[stem],
+                  !parts.isEmpty else { continue }
+            let part = parts[runPart % parts.count]
             let level = Self.level(of: stem, in: targetMix)
             stemLevels[stem] = level
             player.volume = level
-            // A part is already one seamless loop, its end mixed into its start.
-            // The part after it waits behind it, so the song flows from one
-            // round into the next with no gap at the hand-over.
-            if stem == clock {
+            // A part is already one seamless loop, its end mixed into its
+            // start. The run's part plays every round of the run: a new round
+            // is the same part of the song one step faster, not another part.
+            if layered {
+                player.scheduleBuffer(part, at: nil, options: .loops)
+            } else if stem == clock {
                 player.scheduleBuffer(part, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak self] _ in
                     Task { @MainActor in self?.roundFinished() }
                 }
@@ -381,19 +399,20 @@ final class GameAudio {
             player.play(at: startTime)
         }
         isMusicPlaying = true
-        queuePart(1, of: buffers, clocked: false)
+        if !layered {
+            queuePart(of: buffers, clocked: false)
+        }
     }
 
-    /// Queues part `index` of every stem behind what is already playing. The
-    /// parts are taken in turn, so the rounds cycle round the song once every
-    /// part has had its turn. The clock stem's part carries the hand-over after
-    /// it when `clocked`, so the run is told at the moment the round starts.
-    private func queuePart(_ index: Int, of buffers: [Stem: [AVAudioPCMBuffer]], clocked: Bool) {
+    /// Queues the run's part of every stem behind what is already playing, so
+    /// the hand-over at the end of a round needs nothing scheduled for it.
+    /// The clock stem's part carries the hand-over after it when `clocked`.
+    private func queuePart(of buffers: [Stem: [AVAudioPCMBuffer]], clocked: Bool) {
         let clock = Self.clockStem(parts: buffers)
         for stem in Stem.allCases {
             guard let player = stemPlayers[stem], let parts = buffers[stem],
                   !parts.isEmpty else { continue }
-            let part = parts[index % parts.count]
+            let part = parts[runPart % parts.count]
             if clocked, stem == clock {
                 player.scheduleBuffer(part, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak self] _ in
                     Task { @MainActor in self?.roundFinished() }
@@ -404,16 +423,16 @@ final class GameAudio {
         }
     }
 
-    /// The part that was playing has finished and the next one has started: the
-    /// run is told so it shakes and says get ready, the pace steps up, and the
-    /// part after this one is queued behind it for the hand-over after that.
+    /// The run's part has finished and the same part has started again: the run
+    /// is told so it holds for its breather, and the pace steps up with the
+    /// music. The part after this one is queued behind it for the next round.
     private func roundFinished() {
         guard wantsMusicToPlay, isMusicPlaying, let arrangement,
               let buffers = arrangements[arrangement] else { return }
         round += 1
         roundSpeed = min(Self.maximumRoundSpeed, roundSpeed + Self.roundSpeedStep)
         onRoundChanged?(round)
-        queuePart(round, of: buffers, clocked: true)
+        queuePart(of: buffers, clocked: true)
     }
 
     /// The stem whose parts clock the rounds: the instrumental when the song

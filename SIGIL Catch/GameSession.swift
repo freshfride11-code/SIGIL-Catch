@@ -205,10 +205,13 @@ final class GameSession: ObservableObject {
     @Published private(set) var percentileMarkRemaining: Double = 0
     /// Marks this run has already shown, so one is never shown twice.
     private var shownPercentileMarks: Set<Int> = []
-    /// The round the run's song is on: the song's parts play one after
-    /// another, each one faster, and a new round is announced with a shake.
+    /// The round the run's song is on: the song's part plays one round after
+    /// another, each one faster.
     @Published private(set) var round = 1
-    @Published private(set) var roundBannerRemaining: Double = 0
+    /// The seconds left of a new round's breather: the run is held, the field
+    /// is cleared and the banner says get ready, then the run carries on at the
+    /// music's faster pace. The music keeps playing through the breather.
+    @Published private(set) var roundBreakRemaining: Double = 0
     private var roundShakeRemaining: CGFloat = 0
     /// Interstitials shown this session, so a session is not a wall of ads.
     private(set) var interstitialsShown = 0
@@ -311,14 +314,20 @@ final class GameSession: ObservableObject {
         }
     }
 
-    /// A new round of the run's song has started in the audio: the field shakes
-    /// hard, the run says get ready for the next round, and the music's pace
-    /// steps up under it so the run speeds up with the song.
+    /// A new round of the run's song has started in the audio: the tiles all
+    /// finish and the field is cleared, the run holds for a breather under the
+    /// get-ready banner, and it carries on at the music's faster pace. The
+    /// music itself never stops; only the run waits for it.
     private func beginRound(_ round: Int) {
-        guard phase == .running else { return }
+        guard phase == .running, roundBreakRemaining == 0 else { return }
         self.round = round
-        roundBannerRemaining = Self.roundBannerSeconds
+        roundBreakRemaining = Self.roundBreakSeconds
         roundShakeRemaining = Self.roundShakeSeconds
+        // The tiles finish before the next round: the field is cleared and
+        // nothing falls for the breather, so no tile can end the run behind
+        // the banner the player is reading.
+        tiles.removeAll(keepingCapacity: true)
+        distanceToNextSpawn = 0
         if soundEnabled {
             audio.play(.comboUp, volume: 0.7)
         }
@@ -327,9 +336,9 @@ final class GameSession: ObservableObject {
         }
     }
 
-    /// How long the get-ready banner for a new round stays over the field, and
-    /// how hard the field shakes with it.
-    private static let roundBannerSeconds: Double = 2
+    /// How long the get-ready banner holds the run for a new round, and how
+    /// hard the field shakes with it.
+    private static let roundBreakSeconds: Double = 2.4
     private static let roundShakeSeconds: CGFloat = 0.3
 
     /// True when the game-over panel may offer a revive: the run is over and
@@ -517,7 +526,7 @@ final class GameSession: ObservableObject {
         percentileMarkRemaining = 0
         shownPercentileMarks.removeAll()
         round = 1
-        roundBannerRemaining = 0
+        roundBreakRemaining = 0
         roundShakeRemaining = 0
         combo.reset()
         multiplier = 1
@@ -638,6 +647,18 @@ final class GameSession: ObservableObject {
                 celebration = nil
                 celebrationRemaining = 0
             }
+        }
+
+        // A new round of the song holds the run for its breather: the field was
+        // cleared and nothing falls under the get-ready banner, so the tiles all
+        // finish before the round starts again at the music's faster pace.
+        if roundBreakRemaining > 0 {
+            roundBreakRemaining -= dt
+            if roundBreakRemaining <= 0 {
+                roundBreakRemaining = 0
+                distanceToNextSpawn = 0
+            }
+            return
         }
 
         guard phase == .running else { return }
@@ -1212,7 +1233,6 @@ final class GameSession: ObservableObject {
         deathShakeRemaining = max(0, deathShakeRemaining - delta)
         roundShakeRemaining = max(0, roundShakeRemaining - delta)
         percentileMarkRemaining = max(0, percentileMarkRemaining - CGFloat(delta))
-        roundBannerRemaining = max(0, roundBannerRemaining - Double(delta))
         if percentileMarkRemaining == 0 {
             percentileMark = nil
         }

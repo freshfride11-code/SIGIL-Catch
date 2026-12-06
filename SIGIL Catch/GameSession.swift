@@ -208,6 +208,10 @@ final class GameSession: ObservableObject {
     /// True once this run has shown its mark: a run shows at most one, so a
     /// mark is a moment in a run rather than a running commentary.
     private var percentileShownThisRun = false
+    /// The round the song has moved to while the field finishes: nothing new
+    /// falls, and the run carries on until the last tile is caught or has
+    /// passed the orb, so the field is never wiped in front of the player.
+    @Published private(set) var pendingRound: Int?
     /// The round the run's song is on: the song's part plays one round after
     /// another, each one faster.
     @Published private(set) var round = 1
@@ -324,11 +328,24 @@ final class GameSession: ObservableObject {
         }
     }
 
-    /// A new round of the run's song has started in the audio: the tiles all
-    /// finish and the field is cleared, the run holds for a breather under the
-    /// get-ready banner, and it carries on at the music's faster pace. The
-    /// music itself never stops; only the run waits for it.
+    /// The song moved to a new round. The tiles finish first, falling as they
+    /// normally do: nothing new falls, the run carries on, and the field is
+    /// prepared for the next round only once the last tile is caught or has
+    /// passed the orb, so no tile is wiped in front of the player.
     private func beginRound(_ round: Int) {
+        guard phase == .running, roundBreakRemaining == 0, pendingRound == nil else { return }
+        guard !tiles.isEmpty else {
+            startRoundBreak(round)
+            return
+        }
+        pendingRound = round
+        distanceToNextSpawn = 0
+    }
+
+    /// The field is clear, so the new round's breather takes over: the run
+    /// holds, the countdown sits under the best score, and it carries on at
+    /// the music's faster pace when the count ends.
+    private func startRoundBreak(_ round: Int) {
         guard phase == .running, roundBreakRemaining == 0 else { return }
         self.round = round
         // A new player sees the countdown every round until the game has been
@@ -337,9 +354,8 @@ final class GameSession: ObservableObject {
         roundCountdown = Self.showsCountdown(round: round, runsPlayed: runsPlayed)
         roundBreakRemaining = roundCountdown ? Self.countdownSeconds : Self.shortBreakSeconds
         roundShakeRemaining = Self.roundShakeSeconds
-        // The tiles finish before the next round: the field is cleared and
-        // nothing falls for the breather, so no tile can end the run behind
-        // the banner the player is reading.
+        // The field is already clear: nothing falls for the breather, so no
+        // tile can end the run behind the banner the player is reading.
         tiles.removeAll(keepingCapacity: true)
         distanceToNextSpawn = 0
         if soundEnabled {
@@ -576,6 +592,7 @@ final class GameSession: ObservableObject {
         percentileShownThisRun = false
         round = 1
         isPaused = false
+        pendingRound = nil
         roundBreakRemaining = 0
         roundCountdown = false
         roundShakeRemaining = 0
@@ -767,16 +784,23 @@ final class GameSession: ObservableObject {
         }
 
         distanceToNextSpawn -= travel
-        while distanceToNextSpawn <= 0 {
-            let pairOffset = spawnTile(top: -tileHeight, in: size)
-            distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(
-                forTilesCaught: tilesCaught,
-                beatsPerMinute: audio.beatsPerMinute
-            ) + pairOffset
+        if pendingRound == nil {
+            while distanceToNextSpawn <= 0 {
+                let pairOffset = spawnTile(top: -tileHeight, in: size)
+                distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(
+                    forTilesCaught: tilesCaught,
+                    beatsPerMinute: audio.beatsPerMinute
+                ) + pairOffset
+            }
+        } else {
+            // The field is finishing for the next round: nothing new falls, so
+            // the last tile on screen is the last one the player sees.
+            distanceToNextSpawn = 0
         }
 
         let catchRadius = radius * 1.08
         var caughtIDs = Set<UInt64>()
+        var droppedIDs = Set<UInt64>()
         var shieldBroke = false
         for tile in tiles {
             let tileRect = CGRect(
@@ -801,17 +825,33 @@ final class GameSession: ObservableObject {
                     // so a fast pair cannot break it and kill the run at once.
                     breakShield(at: now, y: ballY)
                     shieldBroke = true
+                    break
+                } else if pendingRound != nil {
+                    // The field is finishing for the next round: the last tile
+                    // falls past the orb as it normally would rather than
+                    // ending a run that is already on its way to the next one.
+                    droppedIDs.insert(tile.id)
+                    continue
                 } else {
                     finish(with: .missedTile, at: now)
+                    break
                 }
-                break
             }
         }
         if !caughtIDs.isEmpty {
             tiles.removeAll { caughtIDs.contains($0.id) }
         }
+        if !droppedIDs.isEmpty {
+            tiles.removeAll { droppedIDs.contains($0.id) }
+        }
         if shieldBroke {
             tiles.removeAll { GameRules.hasMissedTile(tileTop: $0.top, ballY: ballY, ballRadius: radius) }
+        }
+        // The last tile has played out: the new round's breather takes over
+        // now, so the field is prepared only once the tiles have finished.
+        if let pending = pendingRound, tiles.isEmpty, phase == .running {
+            pendingRound = nil
+            startRoundBreak(pending)
         }
         // The mix only changes when another tile is caught; pushing the same
         // levels at the audio engine every frame is work for nothing.
@@ -1282,6 +1322,7 @@ final class GameSession: ObservableObject {
         deathFlashRemaining = 0.30
         deathShakeRemaining = 0.34
         isPaused = false
+        pendingRound = nil
         phase = .gameOver
         multiplier = 1
         perfectStreak = 0

@@ -324,12 +324,6 @@ struct ContentView: View {
                 requestReview()
             }
         }
-        .onReceive(gameCenter.$percentileMarks) { marks in
-            // The board's standings, read off the frame path, decide the marks
-            // the run passes. Nothing waits for them: a run without them shows
-            // no mark rather than an invented percentage.
-            game.updatePercentileMarks(marks)
-        }
         .sheet(isPresented: $isSettingsPresented, onDismiss: game.playSettingsFeedback) {
             NavigationStack {
                 GameSettingsView(game: game)
@@ -745,63 +739,67 @@ private struct PauseOverlay: View {
 }
 
 /// How the run stands against the other players: "better than 35% of players",
-/// on a trophy burst that floats over the field while the run carries on
-/// underneath it. It never takes the touch, so nothing is paused for it.
+/// on a trophy burst of the game's own candy colours over the field, with the
+/// run carrying on underneath. It has no card around it, never takes the touch,
+/// and it is not linked to anything: the mark comes from the run's own score.
 private struct PercentileBanner: View {
     let percent: Int
     @State private var shown = false
 
     var body: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: 1) {
             ZStack {
-                StarburstShape(points: 14, innerRatio: 0.78)
+                StarburstShape(points: 12, innerRatio: 0.76)
                     .fill(LinearGradient(
                         colors: [ArcadePalette.yellow, ArcadePalette.orange],
                         startPoint: .top,
                         endPoint: .bottom
                     ))
                     .overlay(
-                        StarburstShape(points: 14, innerRatio: 0.78)
+                        StarburstShape(points: 12, innerRatio: 0.76)
                             .stroke(ArcadePalette.ink, lineWidth: 3)
                     )
-                    .shadow(color: ArcadePalette.orange.opacity(0.7), radius: 18)
-                    .frame(width: 84, height: 84)
+                    .frame(width: shown ? 126 : 90, height: shown ? 126 : 90)
+                    .shadow(color: ArcadePalette.orange.opacity(0.62), radius: 20)
+                    .animation(.spring(response: 0.42, dampingFraction: 0.58), value: shown)
+
                 Image(systemName: "trophy.fill")
-                    .font(.system(size: 34, weight: .black))
+                    .font(.system(size: 38, weight: .black))
                     .foregroundStyle(ArcadePalette.ink)
+                    .scaleEffect(shown ? 1 : 0.7)
+                    .animation(.spring(response: 0.42, dampingFraction: 0.55), value: shown)
             }
-            .rotationEffect(.degrees(shown ? 0 : -18))
+            .frame(width: 136, height: 136)
 
             ArcadeLabel(
                 "TOP \(percent)%",
-                size: 32,
+                size: 26,
                 fill: AnyShapeStyle(LinearGradient(
                     colors: [ArcadePalette.yellow, ArcadePalette.orange],
                     startPoint: .top,
                     endPoint: .bottom
                 )),
                 outline: 3,
-                depth: 4,
+                depth: 3,
                 glow: ArcadePalette.orange.opacity(0.6),
-                tracking: 2
+                tracking: 1.5
             )
+            .scaleEffect(shown ? 1 : 0.7)
 
             ArcadeLabel(
                 "BETTER THAN \(percent)% OF PLAYERS",
-                size: 14,
+                size: 11,
                 fill: AnyShapeStyle(Color.white),
                 outline: 2,
                 depth: 2,
-                tracking: 0.6
+                tracking: 0.4
             )
+            .opacity(shown ? 1 : 0)
         }
-        .scaleEffect(shown ? 1 : 0.6)
-        .opacity(shown ? 1 : 0)
-        .rotationEffect(.degrees(-4))
+        .rotationEffect(.degrees(-3))
         .onAppear {
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.58)) {
-                shown = true
-            }
+            shown = false
+            withAnimation { shown = true }
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Better than \(percent)% of players")
@@ -869,149 +867,109 @@ private struct RoundCountdownView: View {
     }
 }
 
-/// The celebration a score earns. A hundred thousand is a banner over the field
-/// and the run carries on; every bigger one holds the run and dims the field for
-/// a breather, so the run never ends on a tile that fell behind the popup.
+/// The celebration a score earns: a burst of the look's own colours with the
+/// score inside it, floating over the field the run carries on in — no card
+/// around it and no dark page behind it, so the run it celebrates still shows.
+/// A bigger score holds the run for a breather, and the thin line under the
+/// burst counts that down for the player.
 private struct ScoreCelebrationView: View {
     let milestone: ScoreMilestone
     let remaining: Double
     let onDismiss: () -> Void
-    @State private var clapping = false
+    @State private var burst = false
 
     var body: some View {
-        ZStack {
-            if milestone.holdsTheRun {
-                ArcadePalette.ink.opacity(0.62)
-                    .ignoresSafeArea()
-            }
-
-            VStack(spacing: 12) {
-                clap
-
-                ArcadeLabel(
-                    milestone.headline,
-                    size: milestone.holdsTheRun ? 58 : 36,
-                    letterColors: ArcadePalette.rainbow,
-                    outline: 4,
-                    depth: 6,
-                    glow: milestone.accent.opacity(0.6),
-                    tracking: 1.5
-                )
-                .rotationEffect(.degrees(clapping ? 2 : -2))
-
-                Text(verbatim: milestone.title)
-                    .font(GameFonts.display(milestone.holdsTheRun ? 22 : 17))
-                    .tracking(1.2)
-                    .foregroundStyle(milestone.accent)
-                    .multilineTextAlignment(.center)
-
-                Text(verbatim: milestone.subtitle)
-                    .font(GameFonts.display(milestone.holdsTheRun ? 15 : 13))
-                    .foregroundStyle(.white.opacity(0.82))
-                    .multilineTextAlignment(.center)
-
-                if milestone.holdsTheRun {
-                    countdown
-                        .padding(.top, 6)
-                }
-            }
-            .padding(.horizontal, 24)
-            .padding(.vertical, 22)
-            .frame(maxWidth: 420)
-            .background {
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
+        VStack(spacing: 2) {
+            ZStack {
+                StarburstShape(points: 14, innerRatio: 0.74)
                     .fill(LinearGradient(
-                        colors: [
-                            Color(red: 0.16, green: 0.07, blue: 0.30),
-                            Color(red: 0.08, green: 0.035, blue: 0.18)
-                        ],
+                        colors: [milestone.accent, ArcadePalette.ink.opacity(0.94)],
                         startPoint: .top,
                         endPoint: .bottom
                     ))
+                    .overlay(
+                        StarburstShape(points: 14, innerRatio: 0.74)
+                            .stroke(ArcadePalette.ink, lineWidth: 3)
+                    )
+                    .frame(width: burst ? 158 : 112, height: burst ? 158 : 112)
+                    .shadow(color: milestone.accent.opacity(0.62), radius: 22)
+                    .animation(.spring(response: 0.42, dampingFraction: 0.56), value: burst)
+
+                ArcadeLabel(
+                    milestone.headline,
+                    size: milestone.holdsTheRun ? 32 : 25,
+                    letterColors: ArcadePalette.rainbow,
+                    outline: 3,
+                    depth: 4,
+                    glow: milestone.accent.opacity(0.7),
+                    tracking: 1
+                )
+                .scaleEffect(burst ? 1 : 0.55)
+                .animation(.spring(response: 0.45, dampingFraction: 0.55), value: burst)
+
+                // A few sparks in the look's own colour, thrown out of the
+                // burst, so the celebration belongs to the look it happened in.
+                ForEach(0..<8, id: \.self) { index in
+                    Circle()
+                        .fill(milestone.accent.opacity(0.9))
+                        .frame(width: 5, height: 5)
+                        .offset(
+                            x: burst ? CGFloat(cos(Double(index) / 8 * 2 * .pi)) * 98 : 0,
+                            y: burst ? CGFloat(sin(Double(index) / 8 * 2 * .pi)) * 98 : 0
+                        )
+                        .opacity(burst ? 0.9 : 0)
+                        .animation(
+                            .easeOut(duration: 0.85).repeatForever(autoreverses: true),
+                            value: burst
+                        )
+                }
             }
-            .overlay {
-                RoundedRectangle(cornerRadius: 30, style: .continuous)
-                    .stroke(milestone.accent.opacity(0.85), lineWidth: 2.5)
+            .frame(width: 178, height: 178)
+
+            Text(verbatim: milestone.title)
+                .font(GameFonts.display(milestone.holdsTheRun ? 16 : 13))
+                .tracking(0.8)
+                .foregroundStyle(milestone.accent)
+                .multilineTextAlignment(.center)
+                .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 2)
+                .padding(.horizontal, 18)
+
+            Text(verbatim: milestone.subtitle)
+                .font(GameFonts.display(milestone.holdsTheRun ? 12 : 10))
+                .tracking(0.4)
+                .foregroundStyle(.white.opacity(0.9))
+                .multilineTextAlignment(.center)
+                .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 2)
+                .padding(.horizontal, 24)
+
+            if milestone.holdsTheRun {
+                Capsule()
+                    .fill(Color.white.opacity(0.22))
+                    .frame(width: 148, height: 5)
+                    .overlay(alignment: .leading) {
+                        Capsule()
+                            .fill(milestone.accent)
+                            .frame(
+                                width: 148 * min(1, max(0, remaining / milestone.breatherSeconds)),
+                                height: 5
+                            )
+                    }
+                    .padding(.top, 8)
+                    .accessibilityHidden(true)
             }
-            .compositingGroup()
-            .shadow(color: ArcadePalette.ink.opacity(0.6), radius: 26, x: 0, y: 14)
-            .frame(maxHeight: .infinity, alignment: milestone.holdsTheRun ? .center : .top)
-            .padding(.top, milestone.holdsTheRun ? 0 : 96)
-            // A banner over a run that carries on leaves the field alone; the
-            // celebration that holds the run takes the tap to come back early.
-            .allowsHitTesting(milestone.holdsTheRun)
         }
-        .contentShape(Rectangle())
+        .frame(maxWidth: .infinity)
+        .frame(maxHeight: .infinity, alignment: milestone.holdsTheRun ? .center : .top)
+        .padding(.top, milestone.holdsTheRun ? 0 : 150)
+        .allowsHitTesting(milestone.holdsTheRun)
         .onTapGesture(perform: onDismiss)
         .onAppear {
-            clapping = false
-            withAnimation { clapping = true }
+            burst = false
+            withAnimation { burst = true }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(milestone.title) \(milestone.subtitle)")
         .accessibilityAddTraits(.isStaticText)
-    }
-
-    /// The claps the celebration throws, one ring after another, over a hand
-    /// that keeps clapping and a shadow of the burst under it.
-    private var clap: some View {
-        ZStack {
-            ForEach(0..<milestone.claps, id: \.self) { ring in
-                Circle()
-                    .stroke(milestone.accent.opacity(0.5), lineWidth: 3)
-                    .frame(width: 92, height: 92)
-                    .scaleEffect(clapping ? 2.0 + CGFloat(ring) * 0.4 : 0.55)
-                    .opacity(clapping ? 0 : 0.85)
-                    .animation(
-                        .easeOut(duration: 1.1)
-                            .repeatForever(autoreverses: false)
-                            .delay(Double(ring) * 0.16),
-                        value: clapping
-                    )
-            }
-
-            Circle()
-                .fill(milestone.accent.opacity(0.22))
-                .frame(width: 116, height: 116)
-                .blur(radius: 2)
-
-            Image(systemName: "hands.clap.fill")
-                .font(.system(size: milestone.holdsTheRun ? 54 : 38, weight: .black))
-                .foregroundStyle(.white)
-                .rotationEffect(.degrees(clapping ? -14 : 12))
-                .scaleEffect(clapping ? 1.12 : 0.94)
-                .animation(
-                    .easeInOut(duration: 0.34).repeatForever(autoreverses: true),
-                    value: clapping
-                )
-        }
-        .frame(height: milestone.holdsTheRun ? 130 : 96)
-        .accessibilityHidden(true)
-    }
-
-    /// The breather's countdown, so the player sees how long the field is held.
-    private var countdown: some View {
-        VStack(spacing: 7) {
-            Capsule()
-                .fill(Color.white.opacity(0.18))
-                .frame(width: 210, height: 8)
-                .overlay(alignment: .leading) {
-                    Capsule()
-                        .fill(milestone.accent)
-                        .frame(
-                            width: 210 * min(1, max(0, remaining / milestone.breatherSeconds)),
-                            height: 8
-                        )
-                }
-
-            Text(verbatim: remaining > 0.6
-                ? "Back in \(Int(remaining.rounded()))"
-                : "Back in a moment")
-                .font(GameFonts.display(13))
-                .tracking(1.1)
-                .foregroundStyle(.white.opacity(0.78))
-        }
-        .accessibilityLabel("Back in \(Int(max(0, remaining).rounded())) seconds")
     }
 }
 

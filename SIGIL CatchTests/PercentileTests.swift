@@ -11,19 +11,22 @@ struct PercentileTests {
         #expect(!ScorePercentile.isMark(50))
     }
 
-    @Test func aMarkSitsAtTheRankWhereItsShareOfPlayersIsBelowIt() {
-        // Better than 95% of a hundred players is rank 5, and 20% is rank 80.
-        #expect(ScorePercentile.rank(for: 95, players: 100) == 5)
-        #expect(ScorePercentile.rank(for: 20, players: 100) == 80)
-        #expect(ScorePercentile.rank(for: 60, players: 100) == 40)
-        // A board with no players has no rank to offer, and a rank never falls
-        // past the last player on the board.
-        #expect(ScorePercentile.rank(for: 35, players: 0) == 1)
-        #expect(ScorePercentile.rank(for: 20, players: 1) == 1)
+    @Test func aMarkIsAGamesOwnScoreAndNothingElse() {
+        // The marks are the game's own scores, so a mark is a moment in a run
+        // rather than a read of a leaderboard: nothing is linked to Game Center.
+        #expect(ScorePercentile.table.map(\.percent) == ScorePercentile.marks)
+        #expect(ScorePercentile.table.map(\.score) == [20_000, 50_000, 120_000, 300_000, 750_000])
+        for (lower, higher) in zip(ScorePercentile.table, ScorePercentile.table.dropFirst()) {
+            #expect(higher.score > lower.score)
+            #expect(higher.percent > lower.percent)
+        }
+        // The middle mark is the one the game shows first: 50,000 points is
+        // better than 35% of players.
+        #expect(ScorePercentile.table[1].subtitle == "Better than 35% of players")
     }
 
     @Test func aMarkSaysWhatTheRunBeat() {
-        let mark = PercentileMark(percent: 35, score: 4_200)
+        let mark = PercentileMark(percent: 35, score: 50_000)
         #expect(mark.headline == "TOP 35%")
         #expect(mark.subtitle == "Better than 35% of players")
     }
@@ -48,7 +51,7 @@ struct PercentileTests {
         ]
         let passed = ScorePercentile.passed(score: 5_000, by: marks, shown: [20])
         #expect(passed.map(\.percent) == [35])
-        // A run with no board at all has nothing to pass, so it shows no mark
+        // A run with no mark at all has nothing to pass, so it shows no mark
         // rather than an invented percentage.
         #expect(ScorePercentile.passed(score: 5_000, by: [], shown: []).isEmpty)
     }

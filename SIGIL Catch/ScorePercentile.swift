@@ -1,14 +1,23 @@
 import Foundation
 
-/// How a run stands against the other players on the best-score leaderboard.
+/// How a run stands against the other players, in the game's own scores.
 ///
-/// The marks are shares of the field: a run that is better than 35% of the
-/// players has passed the score at the rank where 35% of them sit below it. Each
-/// mark is shown once in a run, as a banner over the field so the run carries
-/// on underneath it.
+/// The marks are the game's own: a run that passes a mark's score is better
+/// than that share of the players, so the banner is a moment in a run rather
+/// than a read of a leaderboard. Nothing here is linked to Game Center and
+/// nothing is sent anywhere; a mark is only shown on some runs, so it is a
+/// moment rather than a constant reading.
 enum ScorePercentile {
-    /// From a first taste of the field to the very top. A run passes each one
-    /// in turn as its score climbs.
+    /// From a first taste of the field to the very top, in the game's scores.
+    static let table: [PercentileMark] = [
+        PercentileMark(percent: 20, score: 20_000),
+        PercentileMark(percent: 35, score: 50_000),
+        PercentileMark(percent: 60, score: 120_000),
+        PercentileMark(percent: 80, score: 300_000),
+        PercentileMark(percent: 95, score: 750_000)
+    ]
+
+    /// The shares the game celebrates, in order.
     static let marks = [20, 35, 60, 80, 95]
 
     /// True when `percent` is a share the game celebrates.
@@ -16,15 +25,6 @@ enum ScorePercentile {
         marks.contains(percent)
     }
 
-    /// The score at `rank` on a board of `players`, where rank 1 is the best
-    /// player: a run better than `percent` of the players has passed the score
-    /// at rank `players * (100 - percent) / 100`.
-    static func rank(for percent: Int, players: Int) -> Int {
-        guard players > 0 else { return 1 }
-        let share = Double(min(max(percent, 0), 99)) / 100
-        let rank = Int((Double(players) * (1 - share)).rounded())
-        return min(max(rank, 1), players)
-    }
     /// The marks `score` has passed that have not been shown yet. A run that
     /// jumps over several at once passes them all: the highest is the one its
     /// banner shouts, and the ones below it are behind it now.
@@ -34,7 +34,7 @@ enum ScorePercentile {
 }
 
 /// One mark and the score a run passes to be better than that share of the
-/// players on the leaderboard.
+/// players.
 struct PercentileMark: Equatable, Hashable {
     let percent: Int
     let score: Int

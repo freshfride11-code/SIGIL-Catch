@@ -195,9 +195,9 @@ final class GameSession: ObservableObject {
     @Published private(set) var celebrationRemaining: Double = 0
     /// Milestones this run has already celebrated, so one is never shown twice.
     private var celebratedMilestones: Set<ScoreMilestone> = []
-    /// How the run stands against the leaderboard's players, set from the board
-    /// before the run starts. Empty when the board cannot be read, so a run
-    /// shows no mark rather than an invented percentage.
+    /// How the run stands against the other players, in the game's own scores.
+    /// Set from the game's own table when a run takes one, so nothing is read
+    /// from Game Center and nothing is sent anywhere.
     private var percentileMarks: [PercentileMark] = []
     /// The mark the run just passed, while its banner is over the field, and
     /// the seconds left of that banner. The run carries on underneath it.
@@ -205,6 +205,9 @@ final class GameSession: ObservableObject {
     @Published private(set) var percentileMarkRemaining: Double = 0
     /// Marks this run has already shown, so one is never shown twice.
     private var shownPercentileMarks: Set<Int> = []
+    /// True once this run has shown its mark: a run shows at most one, so a
+    /// mark is a moment in a run rather than a running commentary.
+    private var percentileShownThisRun = false
     /// The round the run's song is on: the song's part plays one round after
     /// another, each one faster.
     @Published private(set) var round = 1
@@ -270,7 +273,10 @@ final class GameSession: ObservableObject {
             distanceToNextSpawn = 0
         }
         if soundEnabled {
-            audio.play(.comboUp, volume: 0.8)
+            // A fanfare of two chimes, so a score worth celebrating has a
+            // sound of its own rather than one catch's chime.
+            audio.play(.comboUp, volume: 0.9)
+            audio.play(.perfect, volume: 0.55)
         }
         if hapticsEnabled {
             haptics.play(.themeChange)
@@ -287,18 +293,17 @@ final class GameSession: ObservableObject {
         lastFrameTime = ProcessInfo.processInfo.systemUptime
     }
 
-    /// How the run stands against the leaderboard's players. Set before a run
-    /// starts, from the board read off the frame path; with none the run shows
-    /// no mark rather than an invented percentage.
-    func updatePercentileMarks(_ marks: [PercentileMark]) {
-        percentileMarks = marks
-    }
+    /// The marks a run can show: the game's own table in every other game, so
+    /// a run has one moment rather than a constant reading. The first run a new
+    /// player plays always has it.
+    private static let percentileRunGap = 2
 
     /// A mark the run just passed: "better than 35% of players". It is a banner
     /// over the field for a moment with a trophy, and the run carries on under
     /// it — nothing is held, cleared or stopped. Each mark shows once a run.
     private func showPercentileMarkIfNeeded() {
-        guard phase == .running, percentileMark == nil, !percentileMarks.isEmpty else { return }
+        guard phase == .running, percentileMark == nil, !percentileShownThisRun,
+              !percentileMarks.isEmpty else { return }
         let passed = ScorePercentile.passed(
             score: score,
             by: percentileMarks,
@@ -308,6 +313,7 @@ final class GameSession: ObservableObject {
         // below it are behind the run now, and are marked as shown with it.
         guard let mark = passed.max(by: { $0.score < $1.score }) else { return }
         for reached in passed { shownPercentileMarks.insert(reached.percent) }
+        percentileShownThisRun = true
         percentileMark = mark.percent
         percentileMarkRemaining = 2.4
         if soundEnabled {
@@ -562,6 +568,12 @@ final class GameSession: ObservableObject {
         percentileMark = nil
         percentileMarkRemaining = 0
         shownPercentileMarks.removeAll()
+        // The marks are the game's own, in every other game: a run shows one
+        // moment, and the first run a new player plays always has it.
+        percentileMarks = runsPlayed.isMultiple(of: Self.percentileRunGap)
+            ? ScorePercentile.table
+            : []
+        percentileShownThisRun = false
         round = 1
         isPaused = false
         roundBreakRemaining = 0

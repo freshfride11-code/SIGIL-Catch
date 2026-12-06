@@ -52,8 +52,11 @@ final class GameAudio {
     nonisolated static let loopSeconds: Double = 30
     nonisolated static let audioExtensions = ["m4a", "mp3", "wav", "aiff", "aif", "caf", "mp4", "aac"]
     /// The newest songs sent off the songs page that are decoded at once, so the
-    /// device holds what a phone can keep in memory.
-    nonisolated static let maximumUploads = RemoteMusicLibrary.maximumUploads
+    /// device holds what a phone can keep in memory. Set from the device profile.
+    private let maximumUploadedSongs: Int
+    /// The parts a song is cut into for its rounds. Set from the device
+    /// profile, so an older phone holds fewer of them.
+    private let songParts: Int
     /// A finished song stretches less than the instrumental loop: vocals warble
     /// when sped up much.
     private static let songTempoShare: Float = 0.5
@@ -136,7 +139,9 @@ final class GameAudio {
     private static let layerFadeSeconds: Float = 0.9
     private static let deathFadeSeconds: Double = 0.22
 
-    init() {
+    init(songParts: Int = 3, maximumUploadedSongs: Int = RemoteMusicLibrary.maximumUploads) {
+        self.songParts = max(1, songParts)
+        self.maximumUploadedSongs = max(1, maximumUploadedSongs)
         try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
 
         // An interruption stops the engine under the music. Without this the
@@ -199,11 +204,18 @@ final class GameAudio {
 
         let stereo = stereoFormat
         let mono = monoFormat
+        let parts = songParts
+        let uploads = maximumUploadedSongs
         DispatchQueue.global(qos: .userInitiated).async {
             // Everything the device already holds is decoded here, before a run
             // starts: the build's own songs and the newest songs sent off the
             // songs page, so a run never waits for a track to decode.
-            let loaded = Self.loadAudio(stereo: stereo, mono: mono)
+            let loaded = Self.loadAudio(
+                stereo: stereo,
+                mono: mono,
+                songParts: parts,
+                uploads: uploads
+            )
             Task { @MainActor [weak self] in
                 self?.arrangements = loaded.arrangements
                 self?.effectBuffers = loaded.effects
@@ -299,7 +311,7 @@ final class GameAudio {
             let names = await RemoteMusicLibrary.shared.refreshUploads()
             guard let self else { return }
             let kept = self.arrangements.keys.filter { $0.isUploaded }.count
-            let room = max(0, Self.maximumUploads - kept)
+            let room = max(0, self.maximumUploadedSongs - kept)
             let missing = names.filter { self.arrangements[.uploaded($0)] == nil }.prefix(room)
             guard !missing.isEmpty else { return }
             let newNames = Array(missing)
@@ -312,7 +324,7 @@ final class GameAudio {
                         format: stereo,
                         exactFrames: nil
                     ) else { continue }
-                    let sections = LoopPlanner.sectionSeams(of: buffer)
+                    let sections = LoopPlanner.sectionSeams(of: buffer, count: self.songParts)
                         .compactMap { LoopPlanner.section(of: buffer, seam: $0) }
                     guard !sections.isEmpty else { continue }
                     found[.uploaded(name)] = [.song: sections]
@@ -616,7 +628,12 @@ final class GameAudio {
         var effects: [Effect: AVAudioPCMBuffer] = [:]
     }
 
-    nonisolated private static func loadAudio(stereo: AVAudioFormat, mono: AVAudioFormat) -> LoadedAudio {
+    nonisolated private static func loadAudio(
+        stereo: AVAudioFormat,
+        mono: AVAudioFormat,
+        songParts: Int,
+        uploads: Int
+    ) -> LoadedAudio {
         var loaded = LoadedAudio()
         let availableNames = Set(MusicArrangement.allCases.flatMap(\.resourceNames).filter { name in
             audioExtensions.contains { Bundle.main.url(forResource: name, withExtension: $0) != nil }
@@ -639,7 +656,8 @@ final class GameAudio {
             guard full.count == stems.count, let clock = full[stems[0]] else { continue }
             let seams = LoopPlanner.sectionSeams(
                 of: clock,
-                beatsPerMinute: arrangement.beatsPerMinute
+                beatsPerMinute: arrangement.beatsPerMinute,
+                count: songParts
             )
             var parts: [Stem: [AVAudioPCMBuffer]] = [:]
             for stem in stems {
@@ -670,9 +688,9 @@ final class GameAudio {
         // A song sent off the songs page keeps the name its sender gave it, so
         // it is read here rather than from the build: the newest few on the
         // device are decoded whole and cut into parts like the songs in the build.
-        for name in RemoteMusicLibrary.shared.uploadedSongNames().prefix(maximumUploads) {
+        for name in RemoteMusicLibrary.shared.uploadedSongNames().prefix(uploads) {
             guard let buffer = loadBuffer(named: name, format: stereo, exactFrames: nil) else { continue }
-            let sections = LoopPlanner.sectionSeams(of: buffer)
+            let sections = LoopPlanner.sectionSeams(of: buffer, count: songParts)
                 .compactMap { LoopPlanner.section(of: buffer, seam: $0) }
             guard !sections.isEmpty else { continue }
             loaded.arrangements[.uploaded(name)] = [.song: sections]

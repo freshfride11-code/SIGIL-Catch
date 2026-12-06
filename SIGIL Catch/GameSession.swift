@@ -142,7 +142,7 @@ final class GameSession: ObservableObject {
     private static let screenShakeKey = "sigil-catch-screen-shake-enabled"
     private static let personalizedMusicKey = "sigil-catch-personalized-music"
 
-    private let audio = GameAudio()
+    private let audio: GameAudio
     private var combo = ComboTracker()
     private var floatingLabels: [FloatingLabel] = []
     private var comboGlow: CGFloat = 0
@@ -343,6 +343,13 @@ final class GameSession: ObservableObject {
     init(defaults: UserDefaults = .standard, haptics: HapticPlaying? = nil) {
         self.defaults = defaults
         self.haptics = haptics ?? GameHaptics()
+        // The device decides how much music it decodes: an older phone holds
+        // fewer songs and fewer parts of each, so it never stutters for them.
+        let profile = DeviceProfile.shared
+        audio = GameAudio(
+            songParts: profile.songParts,
+            maximumUploadedSongs: profile.maximumUploadedSongs
+        )
         if defaults.object(forKey: Self.bestKey) == nil {
             let migrated = GameRules.migratedBestScore(legacyBest: defaults.integer(forKey: Self.legacyBestKey))
             defaults.set(migrated, forKey: Self.bestKey)
@@ -821,7 +828,10 @@ final class GameSession: ObservableObject {
         let style = beamStyle(at: now)
 
         // The frame's glow goes under the pieces, so falling tiles stay crisp.
-        beam.drawBloom(in: context, size: size, now: now, style: style)
+        // It is the first effect a phone that cannot take it gives up.
+        if DeviceProfile.shared.drawsBloom {
+            beam.drawBloom(in: context, size: size, now: now, style: style)
+        }
 
         context.saveGState()
         // The field shakes when the run ends, and hard when the song comes
@@ -959,7 +969,10 @@ final class GameSession: ObservableObject {
         let themeChanged = advanceThemeIfNeeded()
         let tileColors = GameThemes.theme(at: tile.theme)?.tileColors ?? []
         let sparkColor = tileColors.indices.contains(tile.element.rawValue) ? tileColors[tile.element.rawValue] : tile.element.color
-        let burst = quality == .perfect ? 30 : 18
+        // The burst is what this device can draw: a perfect catch throws the
+        // most sparks, and an older phone throws fewer rather than dropping
+        // frames as the run goes on.
+        let burst = DeviceProfile.shared.sparkCount(perfect: quality == .perfect)
         for _ in 0..<burst {
             let angle = CGFloat.random(in: 0...(2 * .pi), using: &random)
             let velocity = CGFloat.random(in: 42...(quality == .perfect ? 260 : 190), using: &random)

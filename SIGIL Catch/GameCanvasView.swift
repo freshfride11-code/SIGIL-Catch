@@ -20,11 +20,19 @@ final class GameCanvasView: UIView {
     private var activeTouch: UITouch?
     private var frameTime: TimeInterval?
 
-    /// A run is drawn as fast as the screen will show it; the still start and
-    /// game-over screens drop to 30 fps, which keeps the device cool so the play
-    /// frames stay steady.
-    private static let playRate = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
-    private static let idleRate = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
+    /// A run is drawn as fast as this device can take and its screen can show,
+    /// and the still start and game-over screens drop to an idle rate, which
+    /// keeps the device cool so the play frames stay steady. Low Power Mode and
+    /// a hot device lower the play rate through the device profile.
+    private var playRate: CAFrameRateRange {
+        let rate = Float(DeviceProfile.shared.playFrameRate)
+        return CAFrameRateRange(minimum: min(30, rate), maximum: rate, preferred: rate)
+    }
+
+    private var idleRate: CAFrameRateRange {
+        let rate = Float(DeviceProfile.shared.idleFrameRate)
+        return CAFrameRateRange(minimum: rate, maximum: rate, preferred: rate)
+    }
 
     init(session: GameSession) {
         self.session = session
@@ -33,6 +41,11 @@ final class GameCanvasView: UIView {
         isOpaque = false
         contentMode = .redraw
         backgroundColor = .clear
+        // Low Power Mode or a hot device changes what the field is drawn at, so
+        // the link follows it: the run stays smooth rather than dropping frames.
+        DeviceProfile.shared.onChange = { [weak self] in
+            self?.applyFrameRate()
+        }
     }
 
     required init?(coder: NSCoder) {
@@ -72,7 +85,7 @@ final class GameCanvasView: UIView {
             displayLink = nil
         } else if displayLink == nil {
             let link = CADisplayLink(target: self, selector: #selector(renderFrame(_:)))
-            link.preferredFrameRateRange = session.phase == .running ? Self.playRate : Self.idleRate
+            link.preferredFrameRateRange = session.phase == .running ? playRate : idleRate
             link.add(to: .main, forMode: .common)
             displayLink = link
             // An iPad with a keyboard steers with the arrow keys, so the field
@@ -149,6 +162,12 @@ final class GameCanvasView: UIView {
         context.restoreGState()
     }
 
+    /// Puts the display link at the rate this device can take now, so a change
+    /// of power mode or heat is followed the moment it happens.
+    private func applyFrameRate() {
+        displayLink?.preferredFrameRateRange = session.phase == .running ? playRate : idleRate
+    }
+
     @objc private func renderFrame(_ link: CADisplayLink) {
         if let activeTouch {
             session.moveTouch(
@@ -161,7 +180,7 @@ final class GameCanvasView: UIView {
         let now = link.targetTimestamp > 0 ? link.targetTimestamp : link.timestamp
         frameTime = now
 
-        let rate = session.phase == .running ? Self.playRate : Self.idleRate
+        let rate = session.phase == .running ? playRate : idleRate
         if link.preferredFrameRateRange.maximum != rate.maximum {
             link.preferredFrameRateRange = rate
         }

@@ -1024,6 +1024,23 @@ final class GameSession: ObservableObject {
         return tiles.max { $0.top < $1.top }.map { CGFloat($0.lane) * laneWidth + laneWidth / 2 }
     }
 
+    /// True while the field itself is moving, which is the only time the canvas
+    /// is redrawn: a paused run, a round breather, a celebration and the start
+    /// screen keep the frame they have, so a still screen costs the phone
+    /// nothing and the run does not heat it for no reason.
+    var isFieldMoving: Bool {
+        switch phase {
+        case .running:
+            guard !isPaused, !isSuspended,
+                  reviveCountdownRemaining == 0,
+                  roundBreakRemaining == 0 else { return false }
+            if let celebration, celebration.holdsTheRun { return false }
+            return true
+        default:
+            return deathFlashRemaining > 0 || deathShakeRemaining > 0
+        }
+    }
+
     func draw(in context: CGContext, size: CGSize, now: TimeInterval) {
         guard size.width > 0, size.height > 0 else { return }
         let laneWidth = size.width / CGFloat(GameRules.laneCount)

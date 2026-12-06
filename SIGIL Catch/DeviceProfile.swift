@@ -99,17 +99,20 @@ final class DeviceProfile {
 
     // MARK: What the game asks of it
 
-    /// The frames a second a run is drawn at: the screen's own rate, and 60 in
-    /// Low Power Mode so the run stays smooth rather than draining the battery.
+    /// The frames a second a run is drawn at. Sixty is the most a lane catcher
+    /// needs: a 120 Hz ProMotion screen doubles the work the phone does for a
+    /// difference the eye does not catch, and it is what makes a phone hot, so
+    /// the field stays at 60 and Low Power Mode asks for 30.
     var playFrameRate: Int {
-        if isLowPowerMode { return min(60, screenFrameRate) }
-        return min(120, max(60, screenFrameRate))
+        if isLowPowerMode { return 30 }
+        return min(60, max(30, screenFrameRate))
     }
 
-    /// The frames a second a still screen is drawn at: half the play rate is
-    /// plenty for the start and the game-over screens, and keeps the device cool.
+    /// The frames a second a still screen is checked at. A field that is not
+    /// moving is not redrawn at all, so this is only the rate the game wakes at
+    /// to see whether it should draw again.
     var idleFrameRate: Int {
-        isLowPowerMode ? 20 : 30
+        isLowPowerMode ? 10 : 15
     }
 
     /// Sparks for one catch: a perfect catch throws the most, and a phone that

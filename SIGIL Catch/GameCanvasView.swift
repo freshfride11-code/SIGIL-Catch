@@ -19,6 +19,9 @@ final class GameCanvasView: UIView {
     private var displayLink: CADisplayLink?
     private var activeTouch: UITouch?
     private var frameTime: TimeInterval?
+    /// True on the last frame the field moved, so it is drawn once more as it
+    /// comes to rest rather than being left on an older frame.
+    private var wasMoving = false
 
     /// A run is drawn as fast as this device can take and its screen can show,
     /// and the still start and game-over screens drop to an idle rate, which
@@ -165,7 +168,7 @@ final class GameCanvasView: UIView {
     /// Puts the display link at the rate this device can take now, so a change
     /// of power mode or heat is followed the moment it happens.
     private func applyFrameRate() {
-        displayLink?.preferredFrameRateRange = session.phase == .running ? playRate : idleRate
+        displayLink?.preferredFrameRateRange = session.isFieldMoving ? playRate : idleRate
     }
 
     @objc private func renderFrame(_ link: CADisplayLink) {
@@ -180,12 +183,20 @@ final class GameCanvasView: UIView {
         let now = link.targetTimestamp > 0 ? link.targetTimestamp : link.timestamp
         frameTime = now
 
-        let rate = session.phase == .running ? playRate : idleRate
+        // The canvas is only redrawn while the field moves: a paused run, a
+        // round breather and the start screen keep the frame they have, so a
+        // still screen asks nothing of the phone and a run never heats it by
+        // redrawing a field that is not moving.
+        let moving = session.isFieldMoving
+        let rate = moving ? playRate : idleRate
         if link.preferredFrameRateRange.maximum != rate.maximum {
             link.preferredFrameRateRange = rate
         }
         session.update(at: now, size: fieldSize)
-        setNeedsDisplay()
+        if moving || wasMoving {
+            setNeedsDisplay()
+        }
+        wasMoving = moving
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {

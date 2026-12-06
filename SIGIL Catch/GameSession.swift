@@ -530,6 +530,22 @@ final class GameSession: ObservableObject {
     ///   short restart delay has passed, so a run is one tap from the last.
     func beginTouch(x: CGFloat, size: CGSize, now: TimeInterval, seed: UInt64? = nil) {
         guard size.width > 0, size.height > 0 else { return }
+        // A revived run starts on the player's hand: the ad is gone, and a
+        // 3, 2, 1 countdown runs before the tiles fall again, so play never
+        // begins behind the ad or without the player ready for it.
+        if phase == .running, revivePending {
+            revivePending = false
+            reviveCountdownRemaining = Self.reviveCountdownSeconds
+            lastFrameTime = now
+            distanceToNextSpawn = 0
+            if musicAllowed {
+                audio.startMusic(mix: currentMusicMix)
+            }
+            if hapticsEnabled {
+                haptics.play(.menuTap)
+            }
+            return
+        }
         // A paused run takes the touch back where it paused: the orb picks up
         // from the spot it was left, and the run carries on from there rather
         // than restarting or jumping for the time it waited.
@@ -593,6 +609,8 @@ final class GameSession: ObservableObject {
         round = 1
         isPaused = false
         pendingRound = nil
+        revivePending = false
+        reviveCountdownRemaining = 0
         roundBreakRemaining = 0
         roundCountdown = false
         roundShakeRemaining = 0
@@ -762,6 +780,19 @@ final class GameSession: ObservableObject {
         }
 
         guard phase == .running else { return }
+
+        // A revived run holds for the player's hand, then counts 3, 2, 1 in the
+        // same circle a round counts down in, so the tiles fall only once the
+        // player has started it by touching the screen.
+        if revivePending { return }
+        if reviveCountdownRemaining > 0 {
+            reviveCountdownRemaining -= dt
+            if reviveCountdownRemaining <= 0 {
+                reviveCountdownRemaining = 0
+                distanceToNextSpawn = 0
+            }
+            return
+        }
 
         let delta = CGFloat(dt)
         let previousBallX = ballX
@@ -1323,6 +1354,8 @@ final class GameSession: ObservableObject {
         deathShakeRemaining = 0.34
         isPaused = false
         pendingRound = nil
+        revivePending = false
+        reviveCountdownRemaining = 0
         phase = .gameOver
         multiplier = 1
         perfectStreak = 0
@@ -1354,8 +1387,10 @@ final class GameSession: ObservableObject {
     }
 
     /// Carries a run on after the game-over panel, once the player has watched
-    /// the whole rewarded ad. The tile that ended the run is cleared and play
-    /// resumes from where it was; score, tiles caught and Perfects stay.
+    /// the whole rewarded ad. The tile that ended the run is cleared and the
+    /// run waits for the player's hand: nothing falls until they touch, and
+    /// then a 3, 2, 1 countdown runs before play starts again; score, tiles
+    /// caught and Perfects stay.
     func revive(at now: TimeInterval) {
         guard phase == .gameOver, !revivesUsed else { return }
         revivesUsed = true
@@ -1368,11 +1403,19 @@ final class GameSession: ObservableObject {
         lastFrameTime = now
         deathFlashRemaining = 0
         deathShakeRemaining = 0
+        revivePending = true
+        reviveCountdownRemaining = 0
         phase = .running
-        if musicAllowed {
-            audio.startMusic(mix: currentMusicMix)
-        }
     }
+
+    /// True once the revive ad is watched and the run waits for the player to
+    /// put a hand back on the screen, so the countdown starts on their touch
+    /// rather than behind the ad. Nothing falls while it waits.
+    @Published private(set) var revivePending = false
+    /// Seconds left of the revive's countdown, 3, 2, 1, before the run falls
+    /// again: the same circle a round counts down in.
+    @Published private(set) var reviveCountdownRemaining: Double = 0
+    static let reviveCountdownSeconds: Double = 3
 
     /// Records that the rating prompt was shown, so the game asks at most once
     /// per version.

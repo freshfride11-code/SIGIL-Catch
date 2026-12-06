@@ -172,6 +172,40 @@ struct ContentView: View {
                             .zIndex(12)
                     }
 
+                    // A revived run waits for the player's hand: the field says
+                    // so, and the same circle a round counts in runs 3, 2, 1
+                    // once they touch, before the tiles fall again.
+                    if game.revivePending {
+                        ArcadeLabel(
+                            "TOUCH TO CONTINUE",
+                            size: 26,
+                            fill: AnyShapeStyle(LinearGradient(
+                                colors: [ArcadePalette.lime, ArcadePalette.cyan],
+                                startPoint: .top,
+                                endPoint: .bottom
+                            )),
+                            outline: 3,
+                            depth: 4,
+                            glow: ArcadePalette.lime.opacity(0.5),
+                            tracking: 1
+                        )
+                        .position(x: fieldWidth / 2, y: fieldHeight * 0.42)
+                        .allowsHitTesting(false)
+                        .transition(.scale(scale: 0.7).combined(with: .opacity))
+                        .zIndex(14)
+                    }
+
+                    if game.reviveCountdownRemaining > 0 {
+                        ReviveCountdownView(
+                            remaining: game.reviveCountdownRemaining,
+                            total: GameSession.reviveCountdownSeconds
+                        )
+                        .position(x: fieldWidth / 2, y: fieldHeight * 0.42)
+                        .allowsHitTesting(false)
+                        .transition(.scale(scale: 0.7).combined(with: .opacity))
+                        .zIndex(14)
+                    }
+
                     if game.phase == .ready && !shouldShowFirstLaunchTutorial {
                         startPrompt
                             .padding(.horizontal, 20)
@@ -237,6 +271,8 @@ struct ContentView: View {
                 }
                 .animation(.spring(response: 0.38, dampingFraction: 0.58), value: game.phase)
                 .animation(.snappy(duration: 0.24), value: game.isPaused)
+                .animation(.snappy(duration: 0.24), value: game.revivePending)
+                .animation(.snappy(duration: 0.24), value: game.reviveCountdownRemaining > 0)
                 .frame(width: fieldWidth, height: fieldHeight, alignment: .top)
                 // Lifted by the top inset, so the field's first row is the
                 // screen's top edge and the tiles fall from there.
@@ -808,6 +844,62 @@ private struct PercentileBanner: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("Better than \(percent)% of players")
+    }
+}
+
+/// The countdown a revived run starts on: the same circle a round counts down
+/// in, saying REVIVE with 3, 2, 1, 0, so play starts on a count the player
+/// chose rather than behind the rewarded ad.
+private struct ReviveCountdownView: View {
+    let remaining: Double
+    let total: Double
+
+    private var share: CGFloat {
+        CGFloat(max(0, min(1, remaining / max(0.1, total))))
+    }
+
+    private var number: Int {
+        max(0, min(3, Int(remaining.rounded(.up))))
+    }
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(ArcadePalette.ink.opacity(0.86))
+
+            Circle()
+                .trim(from: 0, to: share)
+                .stroke(
+                    AngularGradient(
+                        colors: [ArcadePalette.lime, ArcadePalette.cyan],
+                        center: .center
+                    ),
+                    style: StrokeStyle(lineWidth: 7, lineCap: .round)
+                )
+                .rotationEffect(.degrees(-90))
+                .padding(5)
+
+            Circle()
+                .stroke(ArcadePalette.ink, lineWidth: 3)
+
+            VStack(spacing: -3) {
+                Text(verbatim: "REVIVE")
+                    .font(GameFonts.display(13))
+                    .tracking(0.6)
+                    .foregroundStyle(ArcadePalette.lime)
+
+                Text(verbatim: "\(number)")
+                    .font(GameFonts.display(38))
+                    .foregroundStyle(.white)
+                    .contentTransition(.numericText(value: Double(number)))
+                    .animation(.snappy(duration: 0.18), value: number)
+            }
+        }
+        .frame(width: 96, height: 96)
+        .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 4)
+        .shadow(color: ArcadePalette.lime.opacity(0.5), radius: 16)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Playing again in \(number)")
     }
 }
 

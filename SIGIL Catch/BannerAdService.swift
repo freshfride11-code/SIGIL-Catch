@@ -28,6 +28,12 @@ final class BannerAdService: NSObject, ObservableObject {
         return stored
     }
 
+    /// Starts the banner as the app opens, so a pause already has a banner
+    /// filled rather than loading one in front of the player.
+    func start() {
+        _ = makeBanner()
+    }
+
     /// The one banner the game keeps: it is loaded the first time a run pauses
     /// and shows its own next ad after that, so a pause never builds a view or
     /// waits for a load.

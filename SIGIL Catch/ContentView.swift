@@ -253,6 +253,9 @@ struct ContentView: View {
             ads.start()
             // And one full-screen ad is loaded for the end of a run.
             interstitial.start()
+            // The pause banner is loaded with them, so a lifted finger has a
+            // banner filled rather than waiting for one in front of it.
+            bannerAd.start()
             // Decode the opening looks before the first run needs them.
             ThemeArt.shared.prefetch(theme: 0)
             ThemeArt.shared.prefetch(theme: 1)
@@ -720,17 +723,19 @@ private struct PauseOverlay: View {
                 tracking: 0.8
             )
 
-            if bannerAd.isReady {
-                PauseBannerView(service: bannerAd)
-                    .frame(width: 320, height: 50)
-                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(
+            // The banner is always mounted while a run is paused, so a banner
+            // that fills later still shows; it draws nothing until it has a
+            // fill, so a pause without one is clear space rather than a box.
+            PauseBannerView(service: bannerAd)
+                .frame(width: 320, height: 50)
+                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .overlay {
+                    if bannerAd.isReady {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)
                             .stroke(ArcadePalette.ink, lineWidth: 2)
-                    )
-                    .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
-                    .transition(.opacity)
-            }
+                    }
+                }
+                .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
         }
         .animation(.snappy(duration: 0.25), value: bannerAd.isReady)
         .accessibilityElement(children: .combine)

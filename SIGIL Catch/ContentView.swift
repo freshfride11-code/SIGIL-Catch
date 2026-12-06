@@ -8,6 +8,8 @@ struct ContentView: View {
     /// The one full-screen ad between runs, loaded as the app opens so it is
     /// ready when a run ends.
     @StateObject private var interstitial = InterstitialAdService()
+    /// The banner shown at the top of a paused run.
+    @StateObject private var bannerAd = BannerAdService()
     /// Observed so the opening screen follows the art decoding, and turns into
     /// "Hold to start" only once every look is painted.
     @ObservedObject private var art = ThemeArt.shared
@@ -73,7 +75,7 @@ struct ContentView: View {
                     }
 
                     VStack(spacing: 0) {
-                        if !shouldShowFirstLaunchTutorial {
+                        if !shouldShowFirstLaunchTutorial && !game.isPaused {
                             HStack(spacing: 10) {
                                 if gameCenter.isSignedIn {
                                     gameCenterButton
@@ -159,6 +161,37 @@ struct ContentView: View {
                             .zIndex(12)
                     }
 
+                    // A run pauses when the finger lifts: a banner sits at
+                    // the top of the page, and the run carries on the moment
+                    // the screen is touched again, from where it paused.
+                    if game.isPaused {
+                        VStack(spacing: 10) {
+                            PauseBannerView(service: bannerAd)
+                                .frame(width: 320, height: 50)
+                                .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                        .stroke(ArcadePalette.ink, lineWidth: 2)
+                                )
+                                .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+
+                            ArcadeLabel(
+                                "PAUSED — TOUCH TO PLAY ON",
+                                size: 15,
+                                fill: AnyShapeStyle(ArcadePalette.cyan),
+                                outline: 2,
+                                depth: 2,
+                                glow: ArcadePalette.cyan.opacity(0.5),
+                                tracking: 0.8
+                            )
+                        }
+                        .padding(.top, insets.top + 10)
+                        .frame(width: fieldWidth, height: fieldHeight, alignment: .top)
+                        .allowsHitTesting(false)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                        .zIndex(14)
+                    }
+
                     if game.phase == .ready && !shouldShowFirstLaunchTutorial {
                         startPrompt
                             .padding(.horizontal, 20)
@@ -223,6 +256,7 @@ struct ContentView: View {
                     }
                 }
                 .animation(.spring(response: 0.38, dampingFraction: 0.58), value: game.phase)
+                .animation(.snappy(duration: 0.24), value: game.isPaused)
                 .frame(width: fieldWidth, height: fieldHeight, alignment: .top)
                 // Lifted by the top inset, so the field's first row is the
                 // screen's top edge and the tiles fall from there.

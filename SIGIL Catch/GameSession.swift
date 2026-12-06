@@ -507,8 +507,23 @@ final class GameSession: ObservableObject {
     /// - On the game-over screen it starts the next run straight away, once the
     ///   short restart delay has passed, so a run is one tap from the last.
     func beginTouch(x: CGFloat, size: CGSize, now: TimeInterval, seed: UInt64? = nil) {
-        guard phase != .running, GameRules.canRestart(now: now, deathTime: lastDeathTime) else { return }
         guard size.width > 0, size.height > 0 else { return }
+        // A paused run takes the touch back where it paused: the orb picks up
+        // from the spot it was left, and the run carries on from there rather
+        // than restarting or jumping for the time it waited.
+        if phase == .running, isPaused {
+            isPaused = false
+            lastFrameTime = now
+            if musicAllowed {
+                audio.resumePausedMusic()
+            }
+            moveTouch(x: x, size: size)
+            if hapticsEnabled {
+                haptics.play(.menuTap)
+            }
+            return
+        }
+        guard phase != .running, GameRules.canRestart(now: now, deathTime: lastDeathTime) else { return }
         // No run until the soundtrack and every look's art are decoded: the
         // prompt says so on screen, and opening in a moment is the price.
         guard launchReady else { return }
@@ -548,6 +563,7 @@ final class GameSession: ObservableObject {
         percentileMarkRemaining = 0
         shownPercentileMarks.removeAll()
         round = 1
+        isPaused = false
         roundBreakRemaining = 0
         roundCountdown = false
         roundShakeRemaining = 0
@@ -629,16 +645,30 @@ final class GameSession: ObservableObject {
         moveTouch(x: min(max(next, radius), max(radius, size.width - radius)), size: size)
     }
 
-    /// Called when the finger leaves the screen. Lifting no longer ends the run:
-    /// the ball finishes gliding to where the finger last was and stays there,
-    /// tiles keep falling, and the run ends only when a tile is missed.
-    /// Touching the screen again takes control of the ball from that spot.
-    func endTouch(now: TimeInterval) {}
-
     /// True while the run is held: the app is away from the screen, or an ad is
     /// over the game. Nothing moves and nothing falls until it is lifted, so a
     /// run never dies in another app or behind an ad.
     @Published private(set) var isSuspended = false
+
+    /// True while the run is paused because the finger lifted: the tiles stop
+    /// where they are and the orb waits, so a hand off the screen pauses the
+    /// game rather than playing on without one. Touching the screen again
+    /// resumes from that spot, and the banner at the top of the page is the
+    /// pause's own moment.
+    @Published private(set) var isPaused = false
+
+    /// Pauses the run where it is when the finger leaves the screen, and pauses
+    /// the music with it so the pause is silent rather than a song playing over
+    /// a stopped field. Touching the screen again resumes both from that spot.
+    func endTouch(now: TimeInterval) {
+        guard phase == .running, !isSuspended, !isPaused else { return }
+        isPaused = true
+        lastFrameTime = now
+        audio.pauseMusic()
+        if hapticsEnabled {
+            haptics.play(.menuTap)
+        }
+    }
 
     func update(at now: TimeInterval, size: CGSize) {
         guard size.width > 0, size.height > 0 else { return }
@@ -660,6 +690,11 @@ final class GameSession: ObservableObject {
         // A run that is held does not move: the app is away or an ad is over
         // the game, so no tile falls behind another app or behind the ad.
         guard !isSuspended else { return }
+
+        // A run paused because the finger lifted does not move either: the
+        // tiles wait where they are until the screen is touched again, so a
+        // pause never costs the run a tile or a moment of the song.
+        guard !isPaused else { return }
 
         // A celebration holds the run for its breather: the field is empty and
         // nothing falls, so no tile behind the popup can end the run it
@@ -859,7 +894,9 @@ final class GameSession: ObservableObject {
         guard isSuspended else { return }
         isSuspended = false
         lastFrameTime = ProcessInfo.processInfo.systemUptime
-        if musicAllowed {
+        // A run paused by a lifted finger stays paused: its music waits with
+        // it, and starting it here would play over a stopped field.
+        if musicAllowed, !isPaused {
             audio.resumeMusicIfNeeded()
         }
     }
@@ -1223,6 +1260,7 @@ final class GameSession: ObservableObject {
         lastFrameTime = now
         deathFlashRemaining = 0.30
         deathShakeRemaining = 0.34
+        isPaused = false
         phase = .gameOver
         multiplier = 1
         perfectStreak = 0

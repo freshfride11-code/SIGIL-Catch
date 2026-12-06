@@ -544,6 +544,28 @@ final class GameAudio {
         startSelectedMusicIfReady()
     }
 
+    /// Holds the music where it is for a paused run: the players pause on the
+    /// sample they are on, so the music picks up where it stopped rather than
+    /// starting the round's part again.
+    func pauseMusic() {
+        guard isMusicPlaying else { return }
+        for player in stemPlayers.values {
+            player.pause()
+        }
+    }
+
+    /// Carries the music on from the sample it was paused on, so a pause never
+    /// cuts the round's part short.
+    func resumePausedMusic() {
+        guard wantsMusicToPlay, isMusicPlaying, engine.isRunning else {
+            resumeMusicIfNeeded()
+            return
+        }
+        for player in stemPlayers.values {
+            player.play()
+        }
+    }
+
     private func handleInterruption(_ note: Notification) {
         guard let raw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }

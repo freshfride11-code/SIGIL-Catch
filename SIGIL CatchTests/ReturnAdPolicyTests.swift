@@ -70,6 +70,7 @@ struct ReturnAdPolicyTests {
 
         // A run in progress that is held does not fall on while the app is away.
         session.endTouch(now: 11)
+        #expect(session.isPaused)
         var now: TimeInterval = 11
         for _ in 0..<30 {
             now += 1.0 / 60
@@ -84,5 +85,8 @@ struct ReturnAdPolicyTests {
         #expect(session.phase == .running)
         #expect(session.score == score)
         session.resume()
+        // It was paused by the lifted finger, so it is still held after the
+        // app comes back: only touching the screen carries it on.
+        #expect(session.isPaused)
     }
 }

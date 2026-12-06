@@ -38,7 +38,7 @@ struct SIGIL_CatchTests {
         #expect(GameRules.endReason(for: .missedTile) == .missed)
     }
 
-    @MainActor @Test func liftingFingerDoesNotEndTheRun() {
+    @MainActor @Test func liftingFingerPausesTheRunWithoutEndingIt() {
         let session = GameSession()
         let size = CGSize(width: 390, height: 844)
         session.beginTouch(x: 100, size: size, now: 0, seed: 7)
@@ -48,33 +48,42 @@ struct SIGIL_CatchTests {
 
         #expect(session.phase == .running)
         #expect(session.endReason == nil)
+        #expect(session.isPaused)
     }
 
-    @MainActor @Test func afterLiftingTheBallStaysAndOnlyAMissedTileEndsTheRun() {
+    @MainActor @Test func aPausedRunWaitsAndCarriesOnWhenTheScreenIsTouched() {
         let session = GameSession()
         let size = CGSize(width: 390, height: 844)
         session.beginTouch(x: 100, size: size, now: 0, seed: 7)
-        session.endTouch(now: 0)
-        let ballXAtLift = session.ballX
+        session.update(at: 1.0 / 60.0, size: size)
+        let ballXAtPause = session.ballX
+        session.endTouch(now: 2.0 / 60.0)
 
-        var now: TimeInterval = 0
-        while session.phase == .running && now < 30 {
+        // Nothing falls or moves while the finger is off the screen.
+        var now: TimeInterval = 2.0 / 60.0
+        while now < 30 {
             now += 1.0 / 60.0
             session.update(at: now, size: size)
-            #expect(session.ballX == ballXAtLift)
         }
+        #expect(session.phase == .running)
+        #expect(session.endReason == nil)
+        #expect(session.isPaused)
+        #expect(abs(session.ballX - ballXAtPause) < 0.001)
 
-        #expect(session.phase == .gameOver)
-        #expect(session.endReason == .missed)
+        // The screen touched again carries the run on from where it paused.
+        session.beginTouch(x: 100, size: size, now: now + 1.0 / 60.0)
+        #expect(!session.isPaused)
+        #expect(session.phase == .running)
     }
 
-    /// Plays a run with the finger lifted at once, so the first tile out of the
-    /// orb's lane is missed. Returns the session on the game-over screen and the death time.
+    /// Plays a run with the orb left where it starts, so the first tile out of
+    /// its lane is missed. The finger stays down: a lifted finger pauses the
+    /// run now, so it would wait rather than reach the missed tile.
+    /// Returns the session on the game-over screen and the death time.
     @MainActor private func runUntilDeath(size: CGSize) -> (session: GameSession, deathTime: TimeInterval) {
         let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
         let session = GameSession(defaults: defaults)
         session.beginTouch(x: 100, size: size, now: 0, seed: 7)
-        session.endTouch(now: 0)
         var now: TimeInterval = 0
         while session.phase == .running && now < 30 {
             now += 1.0 / 60.0

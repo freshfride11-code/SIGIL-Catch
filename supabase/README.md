@@ -58,12 +58,12 @@ selection rather than holding the game up, so a run never waits on the network.
 
 ## 5. Send a song
 
-The page for sending a song is its own link, on this project and not on the app's
-site: it is kept in the public `songs` bucket, and only the project's service key
-writes it. `uploader/index.html` is published by the **Publish songs page**
-workflow, which prints the link, and the page asks for nothing: it is wired to
-this project and picks up any audio file. The app's site carries the game and the
-privacy policy only, and nothing about the page is in the app.
+The page for sending a song is its own link: `docs/send/index.html`, published
+by GitHub Pages like the privacy policy, and not linked from the page consumers
+see. It is wired to this project, so it asks for nothing — no URL, no key — and
+picks up any audio file, filing it as `music_<name>`. The page lives in this
+repository only for publishing; nothing about it is in the app, and the app carries
+the game and the privacy policy only.
 
 ## What is stored, and for how long
 

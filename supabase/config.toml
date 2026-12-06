@@ -1,0 +1,7 @@
+# The project the functions are deployed to.
+project_id = "gnegfnecpojzczqiymnh"
+
+# The songs page: its own link on the game's server, opened in a browser with
+# no key, so the game's JWT check does not apply to it.
+[functions.songs]
+verify_jwt = false

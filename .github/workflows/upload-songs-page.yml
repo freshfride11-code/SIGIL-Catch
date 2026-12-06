@@ -1,41 +1,57 @@
-# Temporary probe: which content types the Storage API keeps for the page.
-name: Probe songs page
+# Publishes the songs page: its own link, on the game's server, where a song is
+# sent to the game. It is not part of the app or the app's site, and nothing
+# about it is in the app.
+#
+# Needs one repository secret (Settings > Secrets and variables > Actions):
+#   SUPABASE_ACCESS_TOKEN - a personal access token from
+#                           https://supabase.com/dashboard/account/tokens
+#                           It can deploy the function, which the anon key
+#                           cannot; it stays in this repository only.
+name: Publish songs page
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - "songs-page/**"
+      - "supabase/functions/songs/**"
+      - "supabase/config.toml"
       - ".github/workflows/upload-songs-page.yml"
 
+concurrency:
+  group: publish-songs-page
+  cancel-in-progress: true
+
 jobs:
-  probe:
+  publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
-      - name: Probe
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Deploy the page
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+        run: |
+          set -euo pipefail
+          [ -n "$SUPABASE_ACCESS_TOKEN" ] || \
+            { echo "::error::Repository secret SUPABASE_ACCESS_TOKEN is not set"; exit 1; }
+          npx --yes supabase@2 functions deploy songs --project-ref gnegfnecpojzczqiymnh
+
+      - name: Check the page
         env:
           SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
-          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
         run: |
           set -euo pipefail
           BASE="${SUPABASE_URL%/}"
-          upload() {
-            curl -sS -o /dev/null -w "%{http_code}\n" -X POST \
-              "$BASE/storage/v1/object/songs/$1" \
-              -H "Authorization: Bearer $SERVICE_KEY" \
-              -H "x-upsert: true" \
-              -H "Content-Type: $2" \
-              --data-binary @"songs-page/index.html"
-          }
-          upload "a.html" "text/html; charset=utf-8"
-          upload "b.html" "application/xhtml+xml"
-          upload "c.html" "text/html"
-          upload "d.htm" "text/html"
-          for name in a.html b.html c.html d.htm; do
-            echo "== $name"
-            curl -sSI "$BASE/storage/v1/object/public/songs/$name" \
-              | tr -d '\r' | grep -iE '^HTTP/|^content-type:|^content-disposition:' || true
-          done
+          # The page is opened without a key, the way a browser opens it: that is
+          # what proves the link works, and it must come back as HTML rather
+          # than as text.
+          headers=$(curl -sSI "$BASE/functions/v1/songs" | tr -d '\r')
+          printf '%s\n' "$headers" | grep -iE '^HTTP/|^content-type:' || true
+          printf '%s\n' "$headers" | grep -qi '^content-type: text/html' \
+            || { echo "::error::The page is not served as HTML, so a browser would not open it"; exit 1; }
+          echo "Songs page: $BASE/functions/v1/songs"

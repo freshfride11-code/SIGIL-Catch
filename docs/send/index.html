@@ -67,16 +67,15 @@
     <input id="file" type="file" multiple>
   </label>
   <button id="upload" disabled>Send to the game</button>
-  <div class="status" id="status">Ready</div>
+  <div class="status" id="status">Choose a song, then tap Send.</div>
 
-  <h2>Songs in the game</h2>
+  <h2>In the game</h2>
   <ul id="tracks"><li><strong>Loading…</strong></li></ul>
   <button class="ghost" id="refresh">Refresh</button>
 
   <p class="note">
-    Any audio file works: mp3, m4a, wav, aiff, aif, caf, mp4 or aac.
-    It is filed as <code>music_&lt;name&gt;</code>, so <code>Neon Drive.mp3</code> becomes
-    <code>music_neon_drive.mp3</code>, and the game plays it as one whole song.
+    Any audio file works: MP3, M4A, WAV, AIFF, CAF, MP4 or AAC.
+    The game plays it as one whole song, from your next run.
   </p>
 </main>
 <script>
@@ -102,6 +101,17 @@ function size(bytes) {
   return bytes > 1048576 ? (bytes / 1048576).toFixed(1) + ' MB' : Math.round(bytes / 1024) + ' KB';
 }
 
+// The name a song reads as in the list: its file name without the game's own
+// prefix, so "music_uploaded_track_2.mp3" reads "Uploaded Track 2".
+function title(name) {
+  return name
+    .replace(/^music_/, '')
+    .replace(/\.(mp3|m4a|wav|aiff|aif|caf|mp4|aac)$/i, '')
+    .replace(/[_-]+/g, ' ')
+    .replace(/\b[a-z]/g, letter => letter.toUpperCase())
+    .replace(/[<>&]/g, '');
+}
+
 function headers(extra) {
   return {
     apikey: KEY,
@@ -124,7 +134,7 @@ async function refresh() {
     item.name && item.name.startsWith('music_') && !item.name.endsWith('/')
   );
   tracks.innerHTML = items.length
-    ? items.map(item => '<li><strong>' + item.name.replace(/[<>&]/g, '') + '</strong>' +
+    ? items.map(item => '<li><strong>' + title(item.name) + '</strong>' +
         '<span>' + size(item.metadata && item.metadata.size) + '</span></li>').join('')
     : '<li><strong>No songs yet — yours would be the first</strong></li>';
 }

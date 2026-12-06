@@ -42,7 +42,14 @@
     box-shadow: 0 5px 0 #4c8a14, 0 10px 24px rgba(165, 240, 74, .18);
   }
   button:active { transform: translateY(3px); box-shadow: 0 2px 0 #4c8a14; }
-  button:disabled { opacity: .45; box-shadow: none; }
+  /* A picker that needs a song before Send nudges, so a tap on Send with
+     nothing chosen points at what is missing instead of doing nothing. */
+  .pick.needed { animation: nudge .45s ease; border-color: #ffd633; }
+  @keyframes nudge {
+    0%, 100% { transform: translateX(0); }
+    25% { transform: translateX(-7px); }
+    75% { transform: translateX(7px); }
+  }
   button.ghost {
     background: #3a2160; color: #ded2f5; box-shadow: 0 5px 0 #22103c;
     font-weight: 600; letter-spacing: .6px;
@@ -66,11 +73,11 @@
   <h1>BALLASTERS</h1>
   <p class="lead">Send a song to the game. It is kept on the game's own server and plays on your next run.</p>
 
-  <label class="pick">
+  <label class="pick" id="pick">
     <span id="choose">Tap to choose a song</span>
     <input id="file" type="file" multiple>
   </label>
-  <button id="upload" disabled>Send to the game</button>
+  <button id="upload">Send to the game</button>
   <div class="status" id="status">Choose a song, then tap Send.</div>
 
   <h2>In the game</h2>
@@ -166,11 +173,11 @@ function type(name) {
 
 files.onchange = () => {
   const names = Array.from(files.files).map(file => file.name);
-  upload.disabled = names.length === 0;
+  document.getElementById('pick').classList.remove('needed');
   document.getElementById('choose').textContent = names.length
     ? names.join(', ') + ' — tap Send'
     : 'Tap to choose a song';
-  setStatus(names.length ? names.length + ' song(s) chosen' : 'No song chosen', names.length > 0);
+  setStatus(names.length ? names.length + ' song(s) chosen' : 'Choose a song, then tap Send.', names.length > 0);
 };
 
 // Sends one song with live progress, so a long recording shows it is moving
@@ -203,6 +210,16 @@ function send(name, bytes, mime) {
 
 upload.onclick = async () => {
   const chosen = Array.from(files.files);
+  if (chosen.length === 0) {
+    // The button answers even with nothing chosen, pointing at what is missing,
+    // so a tap on Send never looks like nothing happened.
+    const pick = document.getElementById('pick');
+    pick.classList.remove('needed');
+    void pick.offsetWidth;
+    pick.classList.add('needed');
+    setStatus('Choose a song first: tap the box above.', false);
+    return;
+  }
   let sent = 0;
   for (const file of chosen) {
     const name = placed(file.name);
@@ -229,7 +246,6 @@ upload.onclick = async () => {
     }
   }
   files.value = '';
-  upload.disabled = true;
   document.getElementById('choose').textContent = 'Tap to choose a song';
   setStatus(
     sent ? sent + ' song(s) sent. The game plays them from your next run.' : 'Nothing was sent',

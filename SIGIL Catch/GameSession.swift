@@ -195,6 +195,21 @@ final class GameSession: ObservableObject {
     @Published private(set) var celebrationRemaining: Double = 0
     /// Milestones this run has already celebrated, so one is never shown twice.
     private var celebratedMilestones: Set<ScoreMilestone> = []
+    /// How the run stands against the leaderboard's players, set from the board
+    /// before the run starts. Empty when the board cannot be read, so a run
+    /// shows no mark rather than an invented percentage.
+    private var percentileMarks: [PercentileMark] = []
+    /// The mark the run just passed, while its banner is over the field, and
+    /// the seconds left of that banner. The run carries on underneath it.
+    @Published private(set) var percentileMark: Int?
+    @Published private(set) var percentileMarkRemaining: Double = 0
+    /// Marks this run has already shown, so one is never shown twice.
+    private var shownPercentileMarks: Set<Int> = []
+    /// The round the run's song is on: the song's parts play one after
+    /// another, each one faster, and a new round is announced with a shake.
+    @Published private(set) var round = 1
+    @Published private(set) var roundBannerRemaining: Double = 0
+    private var roundShakeRemaining: CGFloat = 0
     /// Interstitials shown this session, so a session is not a wall of ads.
     private(set) var interstitialsShown = 0
     private var lastInterstitialAt: TimeInterval?
@@ -265,6 +280,58 @@ final class GameSession: ObservableObject {
         lastFrameTime = ProcessInfo.processInfo.systemUptime
     }
 
+    /// How the run stands against the leaderboard's players. Set before a run
+    /// starts, from the board read off the frame path; with none the run shows
+    /// no mark rather than an invented percentage.
+    func updatePercentileMarks(_ marks: [PercentileMark]) {
+        percentileMarks = marks
+    }
+
+    /// A mark the run just passed: "better than 35% of players". It is a banner
+    /// over the field for a moment with a trophy, and the run carries on under
+    /// it — nothing is held, cleared or stopped. Each mark shows once a run.
+    private func showPercentileMarkIfNeeded() {
+        guard phase == .running, percentileMark == nil, !percentileMarks.isEmpty else { return }
+        let passed = ScorePercentile.passed(
+            score: score,
+            by: percentileMarks,
+            shown: shownPercentileMarks
+        )
+        // A run that jumps over a mark shows the highest it passed: the ones
+        // below it are behind the run now, and are marked as shown with it.
+        guard let mark = passed.max(by: { $0.score < $1.score }) else { return }
+        for reached in passed { shownPercentileMarks.insert(reached.percent) }
+        percentileMark = mark.percent
+        percentileMarkRemaining = 2.4
+        if soundEnabled {
+            audio.play(.comboUp, volume: 0.6)
+        }
+        if hapticsEnabled {
+            haptics.play(.themeChange)
+        }
+    }
+
+    /// A new round of the run's song has started in the audio: the field shakes
+    /// hard, the run says get ready for the next round, and the music's pace
+    /// steps up under it so the run speeds up with the song.
+    private func beginRound(_ round: Int) {
+        guard phase == .running else { return }
+        self.round = round
+        roundBannerRemaining = Self.roundBannerSeconds
+        roundShakeRemaining = Self.roundShakeSeconds
+        if soundEnabled {
+            audio.play(.comboUp, volume: 0.7)
+        }
+        if hapticsEnabled {
+            haptics.play(.levelUp)
+        }
+    }
+
+    /// How long the get-ready banner for a new round stays over the field, and
+    /// how hard the field shakes with it.
+    private static let roundBannerSeconds: Double = 2
+    private static let roundShakeSeconds: CGFloat = 0.3
+
     /// True when the game-over panel may offer a revive: the run is over and
     /// none has been used. Whether an ad is ready never changes this.
     var canRevive: Bool {
@@ -295,6 +362,9 @@ final class GameSession: ObservableObject {
         // it here rather than starting without a track, and every run after is
         // ready before the player can tap.
         audio.onLoaded = { [weak self] in self?.audioReady = true }
+        // The song's parts play one after another: at each hand-over the run
+        // shakes, says get ready for the next round and speeds up with it.
+        audio.onRoundChanged = { [weak self] round in self?.beginRound(round) }
         if audio.isLoaded { audioReady = true }
     }
 
@@ -436,6 +506,12 @@ final class GameSession: ObservableObject {
         celebration = nil
         celebrationRemaining = 0
         celebratedMilestones.removeAll()
+        percentileMark = nil
+        percentileMarkRemaining = 0
+        shownPercentileMarks.removeAll()
+        round = 1
+        roundBannerRemaining = 0
+        roundShakeRemaining = 0
         combo.reset()
         multiplier = 1
         perfectStreak = 0
@@ -635,6 +711,9 @@ final class GameSession: ObservableObject {
         // A score the run just passed is celebrated here, after the catch that
         // crossed it, so the celebration lands on the moment it earned.
         startCelebrationIfNeeded()
+        // How the run stands against the other players, shown as it passes
+        // each mark without holding the run.
+        showPercentileMarkIfNeeded()
         noteArrangementForRun()
     }
 
@@ -745,9 +824,13 @@ final class GameSession: ObservableObject {
         beam.drawBloom(in: context, size: size, now: now, style: style)
 
         context.saveGState()
-        if screenShakeEnabled && deathShakeRemaining > 0 {
-            let strength = deathShakeRemaining / 0.34
-            context.translateBy(x: sin(now * 95) * 7 * strength, y: 0)
+        // The field shakes when the run ends, and hard when the song comes
+        // round into another round: the stronger of the two wins.
+        let deathShake = deathShakeRemaining / 0.34
+        let roundShake = roundShakeRemaining / Self.roundShakeSeconds
+        let strength = max(deathShake, roundShake)
+        if screenShakeEnabled && strength > 0 {
+            context.translateBy(x: sin(now * (roundShake > deathShake ? 70 : 95)) * 7 * strength, y: 0)
         }
 
         context.setLineWidth(0.7)
@@ -1114,6 +1197,12 @@ final class GameSession: ObservableObject {
     private func updateVisualEffects(delta: CGFloat) {
         deathFlashRemaining = max(0, deathFlashRemaining - delta)
         deathShakeRemaining = max(0, deathShakeRemaining - delta)
+        roundShakeRemaining = max(0, roundShakeRemaining - delta)
+        percentileMarkRemaining = max(0, percentileMarkRemaining - CGFloat(delta))
+        roundBannerRemaining = max(0, roundBannerRemaining - Double(delta))
+        if percentileMarkRemaining == 0 {
+            percentileMark = nil
+        }
         perfectFlashRemaining = max(0, perfectFlashRemaining - delta)
         themeFlashRemaining = max(0, themeFlashRemaining - delta)
         shieldFlashRemaining = max(0, shieldFlashRemaining - delta)

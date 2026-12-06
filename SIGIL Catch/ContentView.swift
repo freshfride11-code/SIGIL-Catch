@@ -121,6 +121,28 @@ struct ContentView: View {
                     .accessibilityElement(children: .combine)
                     .accessibilityLabel("Score \(game.score), best \(game.bestScore)")
 
+                    // How the run stands against the other players. It is a
+                    // banner over the field with a trophy, so the run carries
+                    // on underneath it rather than being stopped by it.
+                    if let mark = game.percentileMark {
+                        PercentileBanner(percent: mark)
+                            .position(x: fieldWidth / 2, y: fieldHeight * 0.3)
+                            .allowsHitTesting(false)
+                            .transition(.scale(scale: 0.7).combined(with: .opacity))
+                            .zIndex(12)
+                    }
+
+                    // A new round of the song: the field shakes in the canvas
+                    // and this says get ready, so the faster round lands as a
+                    // moment rather than as a surprise.
+                    if game.roundBannerRemaining > 0 {
+                        RoundBanner(round: game.round)
+                            .position(x: fieldWidth / 2, y: fieldHeight * 0.42)
+                            .allowsHitTesting(false)
+                            .transition(.scale(scale: 0.7).combined(with: .opacity))
+                            .zIndex(13)
+                    }
+
                     if game.phase == .ready && !shouldShowFirstLaunchTutorial {
                         startPrompt
                             .padding(.horizontal, 20)
@@ -253,6 +275,12 @@ struct ContentView: View {
                 game.noteReviewPromptShown()
                 requestReview()
             }
+        }
+        .onReceive(gameCenter.$percentileMarks) { marks in
+            // The board's standings, read off the frame path, decide the marks
+            // the run passes. Nothing waits for them: a run without them shows
+            // no mark rather than an invented percentage.
+            game.updatePercentileMarks(marks)
         }
         .sheet(isPresented: $isSettingsPresented, onDismiss: game.playSettingsFeedback) {
             NavigationStack {
@@ -573,6 +601,119 @@ struct ContentView: View {
         .accessibilityLabel("Leaderboard")
         .accessibilityHint("Opens the Game Center best score leaderboard")
         .transition(.scale.combined(with: .opacity))
+    }
+}
+
+/// How the run stands against the other players: "better than 35% of players",
+/// on a trophy burst that floats over the field while the run carries on
+/// underneath it. It never takes the touch, so nothing is paused for it.
+private struct PercentileBanner: View {
+    let percent: Int
+    @State private var shown = false
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ZStack {
+                StarburstShape(points: 14, innerRatio: 0.78)
+                    .fill(LinearGradient(
+                        colors: [ArcadePalette.yellow, ArcadePalette.orange],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ))
+                    .overlay(
+                        StarburstShape(points: 14, innerRatio: 0.78)
+                            .stroke(ArcadePalette.ink, lineWidth: 3)
+                    )
+                    .shadow(color: ArcadePalette.orange.opacity(0.7), radius: 18)
+                    .frame(width: 84, height: 84)
+                Image(systemName: "trophy.fill")
+                    .font(.system(size: 34, weight: .black))
+                    .foregroundStyle(ArcadePalette.ink)
+            }
+            .rotationEffect(.degrees(shown ? 0 : -18))
+
+            ArcadeLabel(
+                "TOP \(percent)%",
+                size: 32,
+                fill: AnyShapeStyle(LinearGradient(
+                    colors: [ArcadePalette.yellow, ArcadePalette.orange],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )),
+                outline: 3,
+                depth: 4,
+                glow: ArcadePalette.orange.opacity(0.6),
+                tracking: 2
+            )
+
+            ArcadeLabel(
+                "BETTER THAN \(percent)% OF PLAYERS",
+                size: 14,
+                fill: AnyShapeStyle(Color.white),
+                outline: 2,
+                depth: 2,
+                tracking: 0.6
+            )
+        }
+        .scaleEffect(shown ? 1 : 0.6)
+        .opacity(shown ? 1 : 0)
+        .rotationEffect(.degrees(-4))
+        .onAppear {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.58)) {
+                shown = true
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Better than \(percent)% of players")
+    }
+}
+
+/// The next round of the run's song: the field shakes in the canvas and this
+/// says get ready, so the faster round lands as a moment, not a surprise.
+private struct RoundBanner: View {
+    let round: Int
+
+    var body: some View {
+        VStack(spacing: 5) {
+            HStack(spacing: 10) {
+                Image(systemName: "chevron.forward.2")
+                    .font(.system(size: 22, weight: .black))
+                    .foregroundStyle(ArcadePalette.ink)
+                Text(verbatim: "ROUND \(round)")
+                    .font(GameFonts.display(34))
+                    .tracking(2)
+                    .foregroundStyle(ArcadePalette.ink)
+                Image(systemName: "chevron.forward.2")
+                    .font(.system(size: 22, weight: .black))
+                    .foregroundStyle(ArcadePalette.ink)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 8)
+            .background(
+                LinearGradient(
+                    colors: [ArcadePalette.lime, ArcadePalette.cyan],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                ),
+                in: Capsule()
+            )
+            .overlay(Capsule().stroke(ArcadePalette.ink, lineWidth: 3))
+            .compositingGroup()
+            .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 4)
+            .shadow(color: ArcadePalette.cyan.opacity(0.6), radius: 16)
+            .rotationEffect(.degrees(-3))
+
+            ArcadeLabel(
+                "GET READY — FASTER NOW",
+                size: 15,
+                fill: AnyShapeStyle(Color.white),
+                outline: 2,
+                depth: 2,
+                tracking: 1
+            )
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("Round \(round). Get ready, faster now")
     }
 }
 

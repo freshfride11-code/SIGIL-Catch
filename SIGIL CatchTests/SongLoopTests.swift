@@ -192,4 +192,48 @@ struct SongLoopTests {
         guard let measured else { return }
         #expect(measured > 55 && measured < 200)
     }
+
+    // MARK: Rounds
+
+    @Test func aLongSongIsCutIntoPartsToPlayAsRounds() {
+        let song = makeSong(seconds: 180)
+        let seams = LoopPlanner.sectionSeams(of: song, beatsPerMinute: 120)
+        #expect(seams.count > 1)
+        let bar = 44_100 * 60 / 120 * 4
+        let opening = seams[0]
+        for seam in seams.dropFirst() {
+            // A part is whole bars, inside the song, and after the intro the
+            // seam found, so no round sits in the fade-in.
+            #expect(Int(seam.length) % Int(bar) == 0)
+            #expect(seam.start >= opening.start)
+            #expect(seam.start + seam.length <= song.frameLength)
+            #expect(seam.beatsPerMinute == 120)
+        }
+        // The parts do not overlap: a round never plays two parts at once.
+        let parts = seams.dropFirst().sorted { $0.start < $1.start }
+        for (earlier, later) in zip(parts, parts.dropFirst()) {
+            #expect(earlier.start + earlier.length <= later.start)
+        }
+    }
+
+    @Test func aPartIsALoopOfItsOwnAndLeavesTheSongAlone() {
+        let song = makeSong(seconds: 180)
+        let length = song.frameLength
+        guard let seam = LoopPlanner.sectionSeams(of: song, beatsPerMinute: 120).last,
+              let part = LoopPlanner.section(of: song, seam: seam) else {
+            Issue.record("no part was cut from the song")
+            return
+        }
+        #expect(part.frameLength > 0)
+        #expect(part.frameLength == seam.length - seam.crossfade)
+        // The song is untouched, so its next part can be cut from it.
+        #expect(song.frameLength == length)
+    }
+
+    @Test func aShortSongStillHasOnePartToPlay() {
+        let song = makeSong(seconds: 50)
+        let seams = LoopPlanner.sectionSeams(of: song, beatsPerMinute: 120)
+        #expect(seams.count >= 1)
+        #expect(seams.allSatisfy { $0.length > 0 })
+    }
 }

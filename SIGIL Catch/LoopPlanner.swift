@@ -131,6 +131,89 @@ enum LoopPlanner {
         )
     }
 
+    /// Up to `count` different parts of a song to play one after another as
+    /// rounds, each one a seamless loop of whole bars.
+    ///
+    /// The song after its opening is cut into parts of at least
+    /// `minimumSeconds`, skipping the slow fade-in the seam found. The parts
+    /// are ordered by loudness, so the first round is the best part of the
+    /// song to play and every round after it is a part the run has not heard.
+    static func sectionSeams(
+        of buffer: AVAudioPCMBuffer,
+        beatsPerMinute: Double? = nil,
+        count: Int = 3,
+        minimumSeconds: Double = 40
+    ) -> [LoopSeam] {
+        let opening = seam(for: buffer, beatsPerMinute: beatsPerMinute, minimumSeconds: minimumSeconds)
+        guard count > 1, opening.length > 0, opening.beatsPerMinute > 0,
+              let data = buffer.floatChannelData else { return [opening] }
+        let sampleRate = buffer.format.sampleRate
+        guard sampleRate > 0 else { return [opening] }
+        let barFrames = Int((sampleRate * 60 / opening.beatsPerMinute * 4).rounded())
+        guard barFrames > 0 else { return [opening] }
+        let bars = Int(buffer.frameLength) / barFrames
+        let openingBar = Int(opening.start) / barFrames
+        let minimumBars = max(8, Int((minimumSeconds * opening.beatsPerMinute / 60 / 4).rounded()))
+        guard bars - openingBar >= minimumBars else { return [opening] }
+
+        // Parts of whole bars, at least `minimumBars` each, and as many as the
+        // song holds. The last part takes what is left over.
+        let channel = data[0]
+        let room = bars - openingBar
+        let parts = min(count, max(1, room / minimumBars))
+        let raw = room / parts
+        let partBars = max(minimumBars, raw - raw % 4)
+        var scored: [(seam: LoopSeam, energy: Double)] = []
+        for index in 0..<parts {
+            let startBar = openingBar + index * partBars
+            let endBar = index == parts - 1 ? bars : startBar + partBars
+            let length = endBar - startBar
+            guard length >= minimumBars else { continue }
+            var total = 0.0
+            for bar in startBar..<endBar {
+                total += level(channel, from: bar * barFrames, frames: barFrames)
+            }
+            scored.append((
+                LoopSeam(
+                    start: AVAudioFrameCount(startBar * barFrames),
+                    length: AVAudioFrameCount(length * barFrames),
+                    crossfade: AVAudioFrameCount(barFrames),
+                    beatsPerMinute: opening.beatsPerMinute
+                ),
+                total / Double(length)
+            ))
+        }
+        guard !scored.isEmpty else { return [opening] }
+        // The loudest part is the first round: a quiet verse or a fade never
+        // opens a run, and every part is played before one is played again.
+        return scored.sorted { $0.energy > $1.energy }.map(\.seam)
+    }
+
+    /// A separate buffer of the part of `buffer` that `seam` describes, joined
+    /// into one seamless loop. `buffer` itself is left as it was.
+    static func section(of buffer: AVAudioPCMBuffer, seam: LoopSeam) -> AVAudioPCMBuffer? {
+        let start = min(Int(seam.start), Int(buffer.frameLength))
+        let length = min(Int(seam.length), Int(buffer.frameLength) - start)
+        guard length > 0,
+              let source = buffer.floatChannelData,
+              let output = AVAudioPCMBuffer(
+                  pcmFormat: buffer.format,
+                  frameCapacity: AVAudioFrameCount(length)
+              ),
+              let destination = output.floatChannelData else { return nil }
+        output.frameLength = AVAudioFrameCount(length)
+        for channel in 0..<Int(buffer.format.channelCount) {
+            destination[channel].update(from: source[channel] + start, count: length)
+        }
+        let window = LoopSeam(
+            start: 0,
+            length: AVAudioFrameCount(length),
+            crossfade: seam.crossfade,
+            beatsPerMinute: seam.beatsPerMinute
+        )
+        return apply(window, to: output)
+    }
+
     /// Trims `buffer` to `seam` and hands its tail over into its head, in place,
     /// so what is left is one seamless loop. Returns the same buffer.
     ///

@@ -29,3 +29,7 @@ At each new run, the game shuffles all complete bundled songs without repeating 
 Files can be .m4a, .mp3, .wav, .aiff, .aif, .caf, .mp4 or .aac. Most complete songs are capped at 120 s when loaded; the Afrobeat excerpt is allowed up to 180 s and the second uploaded song up to 190 s so it is not cut off. Songs loop as a whole, so choose a section that loops cleanly. Every row above was made with Suno on a paid plan that grants commercial use.
 
 A song sent off the songs page does not need an entry here: any audio file, under any name, is filed as `music_<name>` and the game plays it as one complete song (`Soundtrack.uploaded`). The newest three on the device are decoded at launch, the rest wait on the server, and a song that is new to the game plays at the next run ahead of the shuffle. Its tempo and key were never measured, so the run keeps the bundled song's pace and the catch chime stays in its key.
+
+## Rounds
+
+A complete song is cut into up to three parts (`LoopPlanner.sectionSeams`), each a seamless loop of whole bars. A run plays one part per round, the loudest part first, so a round is a part of the song the run has not heard yet rather than the same part again. Each round plays a little faster than the one before, up to 1.3x: the field shakes, the run says get ready, and the tiles speed up with the music. The layered loop has no rounds of its own: it is the short 30 s fallback and repeats as it is.

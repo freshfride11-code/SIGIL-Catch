@@ -57,17 +57,28 @@ final class GameAudio {
     /// A finished song stretches less than the instrumental loop: vocals warble
     /// when sped up much.
     private static let songTempoShare: Float = 0.5
+    /// Each new round plays a little faster than the one before, up to a cap, so
+    /// a song carries on by pushing its own pace rather than settling back into it.
+    private static let roundSpeedStep: Float = 0.06
+    private static let maximumRoundSpeed: Float = 1.3
 
     private let engine = AVAudioEngine()
     private let musicMixer = AVAudioMixerNode()
     private let tempo = AVAudioUnitTimePitch()
     private let melodyFilter = AVAudioUnitEQ(numberOfBands: 1)
     private let filteredMixer = AVAudioMixerNode()
-    private var arrangements: [Soundtrack: [Stem: AVAudioPCMBuffer]] = [:]
+    private var arrangements: [Soundtrack: [Stem: [AVAudioPCMBuffer]]] = [:]
     private var arrangement: Soundtrack?
     private var lastPlayedArrangement: Soundtrack?
     private var needsNewArrangement = false
     private var wantsMusicToPlay = false
+    /// The round a run's song is on, from 1: each part of the song is one
+    /// round, and every round plays faster than the one before.
+    private(set) var round = 1
+    private var roundSpeed: Float = 1
+    /// Called at each new round, with its number, so the run shakes, says get
+    /// ready and steps its pace up with the music.
+    var onRoundChanged: ((Int) -> Void)?
     /// Songs sent off the songs page that this device has not played yet. Each
     /// one plays at the next run, ahead of the shuffle, so a song that was just
     /// sent is heard rather than waiting for the shuffle to reach it.
@@ -81,8 +92,11 @@ final class GameAudio {
     /// True once the bundled audio is ready to play.
     var isLoaded: Bool { !arrangements.isEmpty }
 
-    /// Tempo of the selected music, or the fallback loop before the first run starts.
-    var beatsPerMinute: Double { (arrangement ?? .bundled(.layeredLoop)).beatsPerMinute }
+    /// Tempo of the selected music, or the fallback loop before the first run
+    /// starts. The round's speed is in it, so the run's tiles speed up with it.
+    var beatsPerMinute: Double {
+        (arrangement ?? .bundled(.layeredLoop)).beatsPerMinute * Double(roundSpeed)
+    }
     /// The bundled arrangement the current run plays, once the audio is loaded.
     /// A song sent off the songs page has no entry in the build, so it reads nil.
     var selectedArrangement: MusicArrangement? { arrangement?.arrangement }
@@ -213,6 +227,8 @@ final class GameAudio {
     func selectTrackForNewRun() {
         needsNewArrangement = true
         arrangement = nil
+        round = 1
+        roundSpeed = 1
         selectPendingArrangement()
     }
 
@@ -289,14 +305,17 @@ final class GameAudio {
             let newNames = Array(missing)
             let stereo = self.stereoFormat
             DispatchQueue.global(qos: .userInitiated).async {
-                var found: [Soundtrack: [Stem: AVAudioPCMBuffer]] = [:]
+                var found: [Soundtrack: [Stem: [AVAudioPCMBuffer]]] = [:]
                 for name in newNames {
                     guard let buffer = Self.loadBuffer(
                         named: name,
                         format: stereo,
                         exactFrames: nil
                     ) else { continue }
-                    found[.uploaded(name)] = [.song: LoopPlanner.loop(buffer)]
+                    let sections = LoopPlanner.sectionSeams(of: buffer)
+                        .compactMap { LoopPlanner.section(of: buffer, seam: $0) }
+                    guard !sections.isEmpty else { continue }
+                    found[.uploaded(name)] = [.song: sections]
                 }
                 guard !found.isEmpty else { return }
                 Task { @MainActor [weak self] in
@@ -323,24 +342,73 @@ final class GameAudio {
 
         cutoff = melodyCutoff(for: targetMix, in: arrangement)
         melodyFilter.bands[0].frequency = cutoff
+        round = 1
+        roundSpeed = 1
         tempo.rate = tempoRate(for: targetMix, in: arrangement)
         musicMixer.outputVolume = Self.musicVolume
         musicFadeOutRemaining = nil
 
         // All layers start on the same sample so they stay locked together.
         let startTime = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.06))
+        let clock = Self.clockStem(parts: buffers)
         for stem in Stem.allCases {
-            guard let player = stemPlayers[stem], let buffer = buffers[stem] else { continue }
+            guard let player = stemPlayers[stem], let parts = buffers[stem], let part = parts.first else { continue }
             let level = Self.level(of: stem, in: targetMix)
             stemLevels[stem] = level
             player.volume = level
-            // A song is already one seamless loop, its end mixed into its start,
-            // so repeating it is what makes the return continuous. `.loops`
-            // repeats the buffer sample-exactly with no gap to fill.
-            player.scheduleBuffer(buffer, at: nil, options: .loops)
+            // A part is already one seamless loop, its end mixed into its start.
+            // The part after it waits behind it, so the song flows from one
+            // round into the next with no gap at the hand-over.
+            if stem == clock {
+                player.scheduleBuffer(part, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                    Task { @MainActor in self?.roundFinished() }
+                }
+            } else {
+                player.scheduleBuffer(part, at: nil, options: [])
+            }
             player.play(at: startTime)
         }
         isMusicPlaying = true
+        queuePart(1, of: buffers, clocked: false)
+    }
+
+    /// Queues part `index` of every stem behind what is already playing. The
+    /// parts are taken in turn, so the rounds cycle round the song once every
+    /// part has had its turn. The clock stem's part carries the hand-over after
+    /// it when `clocked`, so the run is told at the moment the round starts.
+    private func queuePart(_ index: Int, of buffers: [Stem: [AVAudioPCMBuffer]], clocked: Bool) {
+        let clock = Self.clockStem(parts: buffers)
+        for stem in Stem.allCases {
+            guard let player = stemPlayers[stem], let parts = buffers[stem],
+                  !parts.isEmpty else { continue }
+            let part = parts[index % parts.count]
+            if clocked, stem == clock {
+                player.scheduleBuffer(part, at: nil, options: [], completionCallbackType: .dataPlayedBack) { [weak self] _ in
+                    Task { @MainActor in self?.roundFinished() }
+                }
+            } else {
+                player.scheduleBuffer(part, at: nil, options: [])
+            }
+        }
+    }
+
+    /// The part that was playing has finished and the next one has started: the
+    /// run is told so it shakes and says get ready, the pace steps up, and the
+    /// part after this one is queued behind it for the hand-over after that.
+    private func roundFinished() {
+        guard wantsMusicToPlay, isMusicPlaying, let arrangement,
+              let buffers = arrangements[arrangement] else { return }
+        round += 1
+        roundSpeed = min(Self.maximumRoundSpeed, roundSpeed + Self.roundSpeedStep)
+        onRoundChanged?(round)
+        queuePart(round, of: buffers, clocked: true)
+    }
+
+    /// The stem whose parts clock the rounds: the instrumental when the song
+    /// has one, so its vocals ride along, otherwise the full mix.
+    nonisolated private static func clockStem(parts: [Stem: [AVAudioPCMBuffer]]) -> Stem? {
+        let order: [Stem] = [.songInstrumental, .song, .afrobeat]
+        return order.first { parts[$0] != nil } ?? parts.keys.first
     }
 
     /// Sets the layers the music should move towards; `update` fades them.
@@ -399,8 +467,11 @@ final class GameAudio {
     }
 
     private func tempoRate(for mix: MusicMix, in arrangement: Soundtrack) -> Float {
-        guard arrangement.arrangement != .layeredLoop else { return mix.tempoRate }
-        return 1 + (mix.tempoRate - 1) * Self.songTempoShare
+        let song = arrangement.arrangement != .layeredLoop
+            ? 1 + (mix.tempoRate - 1) * Self.songTempoShare
+            : mix.tempoRate
+        // The round's speed is the music's own, so the run speeds up with it.
+        return song * roundSpeed
     }
 
     /// The filter the music sits behind for this mix. A song is a finished mix,
@@ -418,6 +489,8 @@ final class GameAudio {
         musicFadeOutRemaining = nil
         isMusicPlaying = false
         musicMixer.outputVolume = Self.musicVolume
+        round = 1
+        roundSpeed = 1
     }
 
     // MARK: Coming back to the app
@@ -538,7 +611,8 @@ final class GameAudio {
     // MARK: Loading and synthesis
 
     private struct LoadedAudio {
-        var arrangements: [Soundtrack: [Stem: AVAudioPCMBuffer]] = [:]
+        /// Each track's parts: one part per round, each one a seamless loop.
+        var arrangements: [Soundtrack: [Stem: [AVAudioPCMBuffer]]] = [:]
         var effects: [Effect: AVAudioPCMBuffer] = [:]
     }
 
@@ -551,30 +625,43 @@ final class GameAudio {
                 || RemoteMusicLibrary.shared.isCached(name)
         })
         // A song is one complete piece, and its decoded length is its own, not a
-        // fixed cap: the whole file is read, then made into one seamless loop.
+        // fixed cap: the whole file is read, then cut into the parts a run plays
+        // as rounds, each one a seamless loop of its own, so a round never
+        // starts the same part of the song over again.
         for arrangement in MusicArrangement.playable(available: availableNames) where arrangement.isStandaloneSong {
             let stems = arrangement.resourceNames.compactMap(Stem.init(resourceName:))
-            var buffers: [Stem: AVAudioPCMBuffer] = [:]
+            var full: [Stem: AVAudioPCMBuffer] = [:]
             for stem in stems {
                 if let buffer = loadBuffer(named: stem.resourceName, format: stereo, exactFrames: nil) {
-                    buffers[stem] = LoopPlanner.loop(buffer, beatsPerMinute: arrangement.beatsPerMinute)
+                    full[stem] = buffer
                 }
             }
-            guard buffers.count == stems.count, !stems.isEmpty else { continue }
-            // Song stems are cut to the shortest so they loop together.
-            if let shortest = buffers.values.map(\.frameLength).min() {
-                buffers = buffers.mapValues { trimmed($0, to: shortest) }
+            guard full.count == stems.count, let clock = full[stems[0]] else { continue }
+            let seams = LoopPlanner.sectionSeams(
+                of: clock,
+                beatsPerMinute: arrangement.beatsPerMinute
+            )
+            var parts: [Stem: [AVAudioPCMBuffer]] = [:]
+            for stem in stems {
+                guard let buffer = full[stem] else { continue }
+                let sections = seams.compactMap { LoopPlanner.section(of: buffer, seam: $0) }
+                guard !sections.isEmpty else { break }
+                parts[stem] = sections
             }
-            loaded.arrangements[.bundled(arrangement)] = buffers
+            // Every stem of a round is cut to the same parts, so the vocals
+            // ride the instrumental's rounds instead of drifting off them.
+            guard let count = parts.values.map(\.count).min(), count > 0,
+                  parts.count == stems.count else { continue }
+            loaded.arrangements[.bundled(arrangement)] = parts.mapValues { Array($0.prefix(count)) }
         }
         // The layered loop is short by design and already exact: it repeats as
-        // the 30-second piece it was built as.
+        // the 30-second piece it was built as, with no rounds of its own.
         let loopStems = MusicArrangement.layeredLoop.resourceNames.compactMap(Stem.init(resourceName:))
-        var loopBuffers: [Stem: AVAudioPCMBuffer] = [:]
+        var loopBuffers: [Stem: [AVAudioPCMBuffer]] = [:]
         let loopFrames = AVAudioFrameCount(stereo.sampleRate * loopSeconds)
         for stem in loopStems {
             if let buffer = loadBuffer(named: stem.resourceName, format: stereo, exactFrames: loopFrames) {
-                loopBuffers[stem] = buffer
+                loopBuffers[stem] = [buffer]
             }
         }
         if loopBuffers.count == loopStems.count, !loopStems.isEmpty {
@@ -582,10 +669,13 @@ final class GameAudio {
         }
         // A song sent off the songs page keeps the name its sender gave it, so
         // it is read here rather than from the build: the newest few on the
-        // device are decoded whole and looped like the songs in the build.
+        // device are decoded whole and cut into parts like the songs in the build.
         for name in RemoteMusicLibrary.shared.uploadedSongNames().prefix(maximumUploads) {
             guard let buffer = loadBuffer(named: name, format: stereo, exactFrames: nil) else { continue }
-            loaded.arrangements[.uploaded(name)] = [.song: LoopPlanner.loop(buffer)]
+            let sections = LoopPlanner.sectionSeams(of: buffer)
+                .compactMap { LoopPlanner.section(of: buffer, seam: $0) }
+            guard !sections.isEmpty else { continue }
+            loaded.arrangements[.uploaded(name)] = [.song: sections]
         }
         for effect in Effect.allCases {
             if let buffer = loadBuffer(named: effect.resourceName, format: mono, exactFrames: nil) {

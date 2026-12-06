@@ -5,6 +5,7 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - "songs-page/**"
       - ".github/workflows/upload-songs-page.yml"
 
 jobs:

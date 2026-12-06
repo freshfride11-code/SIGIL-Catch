@@ -63,9 +63,9 @@ final class GameAudio {
     /// Each new round plays a little faster than the one before, up to a cap,
     /// so a song carries on by pushing its own pace. The step is small enough
     /// that the second round is barely quicker and a run can reach the later
-    /// rounds rather than being run over by it.
-    private static let roundSpeedStep: Float = 0.03
-    private static let maximumRoundSpeed: Float = 1.3
+    /// rounds rather than being run over by them.
+    private static let roundSpeedStep: Float = 0.02
+    private static let maximumRoundSpeed: Float = 1.25
 
     private let engine = AVAudioEngine()
     private let musicMixer = AVAudioMixerNode()

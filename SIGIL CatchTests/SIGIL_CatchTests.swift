@@ -147,31 +147,36 @@ struct SIGIL_CatchTests {
         #expect(abs(session.ballX - 300) < 1)
     }
 
-    @Test func runStartsSlowAndSpeedsUpInStagesUntil2300() {
-        #expect(GameRules.fallSpeed(forTilesCaught: 0) == 380)
-        #expect(GameRules.fallSpeed(forTilesCaught: 24) == 500)
-        #expect(GameRules.fallSpeed(forTilesCaught: 44) == 650)
-        #expect(GameRules.fallSpeed(forTilesCaught: 70) == 820)
-        #expect(GameRules.fallSpeed(forTilesCaught: 820) == 2_300)
-        #expect(GameRules.fallSpeed(forTilesCaught: 5_000) == 2_300)
+    @Test func runStartsSlowAndSpeedsUpGradually() {
+        #expect(GameRules.fallSpeed(forTilesCaught: 0) == 360)
+        #expect(GameRules.fallSpeed(forTilesCaught: 30) == 390)
+        #expect(GameRules.fallSpeed(forTilesCaught: 60) == 425)
+        #expect(GameRules.fallSpeed(forTilesCaught: 150) == 510)
+        #expect(GameRules.fallSpeed(forTilesCaught: 1_680) == 1_470)
+        #expect(GameRules.fallSpeed(forTilesCaught: 5_000) == 1_470)
         // Never slows down, and each step is small: no sudden jumps.
-        let speeds = (0...900).map { GameRules.fallSpeed(forTilesCaught: $0) }
+        let speeds = (0...1_700).map { GameRules.fallSpeed(forTilesCaught: $0) }
         #expect(speeds == speeds.sorted())
         for (a, b) in zip(speeds, speeds.dropFirst()) {
-            #expect(b - a <= 60)
+            #expect(b - a <= 20)
         }
+        // A minute in, the pace is nowhere near where it used to be: this is a
+        // build, not a sprint that tops out in the first minute.
+        #expect(GameRules.fallSpeed(forTilesCaught: 100) < 600)
     }
 
     @Test func eachStageHoldsItsPaceBeforeTheNextRamp() {
         // Inside the opening stage the pace only creeps up slightly...
         #expect(GameRules.fallSpeed(forTilesCaught: 9) - GameRules.fallSpeed(forTilesCaught: 0) <= 20)
-        // ...then the ramp lifts it to the next stage.
-        #expect(GameRules.fallSpeed(forTilesCaught: 23) > GameRules.fallSpeed(forTilesCaught: 18) + 60)
         #expect(GameRules.speedStage(forTilesCaught: 0) == 0)
-        #expect(GameRules.speedStage(forTilesCaught: 23) == 0)
-        #expect(GameRules.speedStage(forTilesCaught: 24) == 1)
-        // A long stage's creep stops at half the step, so its ramp is still felt.
-        #expect(abs(GameRules.fallSpeed(forTilesCaught: 574) - 1_925) < 0.001)
+        #expect(GameRules.speedStage(forTilesCaught: 29) == 0)
+        #expect(GameRules.speedStage(forTilesCaught: 30) == 1)
+        // A long stage's creep stops at half the step to the next one, so the
+        // ramp into the next stage is still felt.
+        let opening = GameRules.speedStages[0]
+        let next = GameRules.speedStages[1]
+        let creep = (next.speed - opening.speed) * GameRules.maximumCreepShareOfStep
+        #expect(abs(GameRules.fallSpeed(forTilesCaught: 20) - (opening.speed + creep)) < 0.001)
         #expect(GameRules.speedStage(forTilesCaught: 5_000) == GameRules.speedStages.count - 1)
     }
 
@@ -218,9 +223,9 @@ struct SIGIL_CatchTests {
 
     @Test func spawnSpacingTightensGraduallyToAFloor() {
         #expect(GameRules.spawnGapMultiplier(forTilesCaught: 0) == 2.0)
-        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 50) > 1.5)
-        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 125) > 1.5)
-        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 250) == 1.5)
+        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 100) > 1.8)
+        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 250) > 1.6)
+        #expect(GameRules.spawnGapMultiplier(forTilesCaught: 400) == 1.6)
     }
 
     @Test func doubleTilesWaitForTheThirdStageAndUseAnotherLane() {
@@ -360,9 +365,9 @@ struct SIGIL_CatchTests {
     }
 
     @Test func speedUpCueFiresOnceAsEachFasterStageStartsRamping() {
-        let cues = (0...900).filter { GameRules.speedRampBegins(atTilesCaught: $0) }
+        let cues = (0...2_000).filter { GameRules.speedRampBegins(atTilesCaught: $0) }
         #expect(cues == GameRules.speedStages.dropFirst().map { $0.fromCatch - GameRules.speedRampTiles })
-        #expect(cues.first == 18)
+        #expect(cues.first == 22)
         for cue in cues {
             #expect(GameRules.fallSpeed(forTilesCaught: cue + 1) > GameRules.fallSpeed(forTilesCaught: cue))
         }

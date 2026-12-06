@@ -26,32 +26,40 @@ enum GameRules {
 
     // MARK: Pace
 
-    /// The run speeds up in stages, by tiles caught (not score): each stage holds
-    /// a steady pace that creeps up a little, then a short ramp of `speedRampTiles`
-    /// catches lifts it to the next. It opens slow (about 1.5 tiles a second) and
-    /// builds for about two minutes of perfect play before it tops out.
+    /// The run speeds up in stages, by tiles caught (not score): each stage
+    /// holds a steady pace that creeps up a little, then a short ramp of
+    /// `speedRampTiles` catches lifts it to the next. It is a gradual build:
+    /// every step is small, and the pace is nowhere near its old two minutes
+    /// after five minutes of play, so a run stays playable into its later
+    /// rounds rather than running away in the first minute.
     ///
-    /// The stages are timed to the bundled song for a player who catches every
-    /// tile: the pace first lifts with the verse (about 16 s in), again on
-    /// "Faster, faster" (25 s), on the first chorus (34 s), the post-chorus (52 s),
-    /// the second verse (71 s), its "Faster, faster" (85 s), the second chorus
-    /// (94 s) and as the song loops (110 s), and reaches full speed at about 130 s.
+    /// The steps are spaced over the catches a player makes: the first few
+    /// minutes are a gentle lift, and the run only reaches its top speed after
+    /// a long run, rather than a sprint that tops out a minute in.
     static let speedStages: [(fromCatch: Int, speed: CGFloat)] = [
-        (0, 380),
-        (24, 500),
-        (44, 650),
-        (70, 820),
-        (140, 1_020),
-        (240, 1_250),
-        (340, 1_500),
-        (420, 1_800),
-        (580, 2_050),
-        (820, 2_300),
+        (0, 360),
+        (30, 390),
+        (60, 425),
+        (100, 465),
+        (150, 510),
+        (210, 560),
+        (280, 615),
+        (360, 675),
+        (450, 740),
+        (550, 810),
+        (660, 885),
+        (780, 965),
+        (920, 1_050),
+        (1_080, 1_140),
+        (1_260, 1_240),
+        (1_460, 1_350),
+        (1_680, 1_470),
     ]
-    static let speedRampTiles = 6
-    /// Within a stage the pace still creeps up a little, so it never feels static,
-    /// but by at most half the step to the next stage, so each ramp is still felt.
-    static let inStageSpeedCreep: CGFloat = 2
+    static let speedRampTiles = 8
+    /// Within a stage the pace still creeps up a little, so it never feels
+    /// static, but by at most half the step to the next stage, so each ramp is
+    /// still felt and the build stays gradual.
+    static let inStageSpeedCreep: CGFloat = 1.2
     static let maximumCreepShareOfStep: CGFloat = 0.5
 
     /// Which pace stage (0 = the opening stage) this many catches has reached.
@@ -85,9 +93,10 @@ enum GameRules {
 
     static var maximumFallSpeed: CGFloat { speedStages.last?.speed ?? 2_300 }
 
-    /// Gap between tiles, in tile heights: roomy at first, tighter as the run goes on.
+    /// Gap between tiles, in tile heights: roomy at first, and tighter as the
+    /// run goes on, but slowly, so the field stays readable far longer.
     static func spawnGapMultiplier(forTilesCaught caught: Int) -> CGFloat {
-        max(1.5, 2.0 - CGFloat(max(0, caught)) * 0.002)
+        max(1.6, 2.0 - CGFloat(max(0, caught)) * 0.0012)
     }
 
     // MARK: Field
@@ -150,9 +159,9 @@ enum GameRules {
         spawnGapMultiplier(forTilesCaught: caught) / tempoScale(forBeatsPerMinute: beatsPerMinute)
     }
 
-    /// Double tiles (two lanes at once) only start on the fourth stage, which
-    /// lands on the song's first chorus.
-    static let doubleTilesFromCatch = 70
+    /// Double tiles (two lanes at once) only start once the build is well in,
+    /// so the opening minutes are one tile at a time.
+    static let doubleTilesFromCatch = 150
 
     static func shouldSpawnDoubleTile<R: RandomNumberGenerator>(forTilesCaught caught: Int, using generator: inout R) -> Bool {
         guard caught >= doubleTilesFromCatch else { return false }

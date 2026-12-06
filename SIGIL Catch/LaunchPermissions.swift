@@ -38,5 +38,12 @@ enum LaunchPermissions {
                 .requestAuthorization(options: [.alert, .badge, .sound])
             defaults.set(true, forKey: notificationsAskedKey)
         }
+
+        // Tracking across apps was allowed, so the game may read the music
+        // playing in them: the music permission is asked now, and a player who
+        // refused tracking is never asked for it or read.
+        if ATTrackingManager.trackingAuthorizationStatus == .authorized {
+            await MusicListeningSignal.shared.requestAccess()
+        }
     }
 }

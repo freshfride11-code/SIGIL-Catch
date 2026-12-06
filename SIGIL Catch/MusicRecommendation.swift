@@ -17,6 +17,10 @@ struct RecommendationContext: Equatable {
     var recentArrangementIDs: [String]
     /// The player's switch. Off means no recommendation and no stored events.
     var personalizationEnabled: Bool
+    /// The kind of music the player was listening to in another app, when the
+    /// game may read it. It is one genre, on the device, and it only tilts the
+    /// choice towards a track of that kind: it is never sent anywhere.
+    var listeningGenre: String? = nil
 }
 
 enum RecommendationSource: String, Codable, Equatable {
@@ -118,12 +122,17 @@ enum RecommendationScoring {
     }
 
     /// Picks one candidate. Unique, non-empty IDs only; `nil` when there are none.
+    /// A genre the player has been listening to tilts the choice towards the
+    /// game's own tracks of that kind: it is a nudge, never a rule, and the
+    /// exploration share still reaches every track.
     static func choose<R: RandomNumberGenerator>(
         candidates: [String],
         avoiding recent: String?,
         global: [String: RecommendationTally],
         regional: [String: RecommendationTally],
         weight: Double,
+        listeningGenre: String? = nil,
+        genres: [String: String] = [:],
         using generator: inout R
     ) -> String? {
         var pool: [String] = []
@@ -140,11 +149,27 @@ enum RecommendationScoring {
         }
 
         let scored: [(String, Double)] = pool.map { id in
-            (id, blendedScore(id: id, global: global, regional: regional, weight: weight))
+            var score = blendedScore(id: id, global: global, regional: regional, weight: weight)
+            if let listeningGenre, matches(listeningGenre, genres[id]) {
+                score += genreBonus
+            }
+            return (id, score)
         }
         let best = scored.map { $0.1 }.max() ?? 0
         let leaders = scored.filter { abs($0.1 - best) < 1e-9 }.map { $0.0 }
         return leaders.randomElement(using: &generator)
+    }
+
+    /// How much a track of the kind the player listens to is nudged up: enough
+    /// to tip a tie, never enough to overrule what the player has kept.
+    static let genreBonus: Double = 0.12
+
+    /// True when a track's kind is the kind the player was listening to. Only
+    /// the kinds meet here: neither the player's title nor the artist is kept.
+    static func matches(_ listeningGenre: String, _ trackGenre: String?) -> Bool {
+        guard let trackGenre, !trackGenre.isEmpty else { return false }
+        return trackGenre.localizedCaseInsensitiveContains(listeningGenre)
+            || listeningGenre.localizedCaseInsensitiveContains(trackGenre)
     }
 }
 
@@ -195,12 +220,20 @@ final class LocalMusicRecommender: MusicRecommendationProviding {
         guard !allowed.isEmpty else { return nil }
         // No regional aggregate on the device yet, so the regional weight is zero.
         let weight = RecommendationScoring.regionalWeight(installations: 0)
+        // The game's own songs carry their kind, so the music the player was
+        // listening to tilts which of them plays next.
+        let genres = Dictionary(
+            MusicArrangement.allCases.map { ($0.identifier, $0.genre) },
+            uniquingKeysWith: { first, _ in first }
+        )
         guard let chosen = RecommendationScoring.choose(
             candidates: allowed,
             avoiding: context.recentArrangementIDs.first,
             global: storedTallies(),
             regional: [:],
             weight: weight,
+            listeningGenre: context.listeningGenre,
+            genres: genres,
             using: &generator
         ) else { return nil }
         let answer = MusicRecommendation(

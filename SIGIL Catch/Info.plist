@@ -28,6 +28,8 @@
 	<true/>
 	<key>NSUserTrackingUsageDescription</key>
 	<string>Lets the ads between runs match your interests. The game itself sends nothing about you or your play.</string>
+	<key>NSAppleMusicUsageDescription</key>
+	<string>Reads the music playing in other apps, so the game can suggest its own tracks you are more likely to enjoy. What you are listening to stays on your device and is never sent anywhere.</string>
 	<key>SKAdNetworkItems</key>
 	<array>
 		<dict>

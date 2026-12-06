@@ -662,6 +662,10 @@ final class GameSession: ObservableObject {
     /// a stopped field. Touching the screen again resumes both from that spot.
     func endTouch(now: TimeInterval) {
         guard phase == .running, !isSuspended, !isPaused else { return }
+        // The finger lifting is the moment another app has the screen: the
+        // music playing there is read here, so a pause names the taste the
+        // player left with.
+        MusicListeningSignal.shared.refresh()
         isPaused = true
         lastFrameTime = now
         audio.pauseMusic()
@@ -831,7 +835,8 @@ final class GameSession: ObservableObject {
             regionCode: nil,
             candidateIDs: catalogueIDs(for: chosen),
             recentArrangementIDs: [chosen.identifier],
-            personalizationEnabled: true
+            personalizationEnabled: true,
+            listeningGenre: MusicListeningSignal.shared.topGenre
         )
         Task { _ = await recommender.recommendation(for: context) }
     }
@@ -861,7 +866,8 @@ final class GameSession: ObservableObject {
             regionCode: nil,
             candidateIDs: catalogueIDs(for: chosen),
             recentArrangementIDs: [chosen.identifier],
-            personalizationEnabled: true
+            personalizationEnabled: true,
+            listeningGenre: MusicListeningSignal.shared.topGenre
         )
         Task {
             await recommender.record(.playbackMilestone(chosen.identifier))
@@ -875,6 +881,9 @@ final class GameSession: ObservableObject {
     /// instead of carrying on in silence.
     func resumeMusic() {
         guard phase == .running, musicAllowed else { return }
+        // Back from another app: the music it was playing is read here, so the
+        // next run's suggestion has the taste the player left with.
+        MusicListeningSignal.shared.refresh()
         audio.resumeMusicIfNeeded()
     }
 

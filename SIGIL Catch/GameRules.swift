@@ -536,6 +536,18 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
         }
     }
 
+    /// The kind of music this is, so the music a player listens to elsewhere
+    /// can tilt which of the game's songs plays next. It never names the
+    /// player's own track: only this track's own kind is ever compared.
+    var genre: String {
+        switch self {
+        case .songStems, .song: "Pop"
+        case .afrobeat: "Afrobeat"
+        case .layeredLoop: "Game"
+        default: "Uploaded"
+        }
+    }
+
     /// Complete songs that can actually play, or the layered loop as a fallback.
     static func playable(available: Set<String>) -> [MusicArrangement] {
         let complete = allCases.filter { arrangement in
@@ -607,6 +619,9 @@ struct Soundtrack: Hashable {
 
     /// A complete song, as opposed to layers that build up as the run goes.
     var isStandaloneSong: Bool { arrangement?.isStandaloneSong ?? true }
+
+    /// The kind of music this is, for a taste a player brought with them.
+    var genre: String { arrangement?.genre ?? "Uploaded" }
 }
 
 /// What one catch earned.

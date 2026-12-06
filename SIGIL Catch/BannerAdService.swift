@@ -12,11 +12,10 @@ import UIKit
 @MainActor
 final class BannerAdService: NSObject, ObservableObject {
     /// Where the banner ad unit id lives, so the unit can be changed in the app
-    /// without a build. AdMob's test unit is used until it is entered.
+    /// without a build. The app's own unit is the default.
     static let adUnitIDKey = "ADMOB_BANNER_AD_UNIT_ID"
-    /// AdMob's own test banner, so a build without the real unit shows a test
-    /// banner rather than a live one.
-    static let testAdUnitID = "ca-app-pub-3940256099942544/2934735716"
+    /// The app's banner ad unit, from AdMob > Apps > SIGIL Catch > Ad units.
+    static let defaultAdUnitID = "ca-app-pub-3630763098345943/5013340170"
 
     @Published private(set) var isReady = false
     private var banner: BannerView?
@@ -24,7 +23,7 @@ final class BannerAdService: NSObject, ObservableObject {
     var adUnitID: String {
         guard let stored = ApiKeyManager.shared.get(key: Self.adUnitIDKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines), !stored.isEmpty else {
-            return Self.testAdUnitID
+            return Self.defaultAdUnitID
         }
         return stored
     }

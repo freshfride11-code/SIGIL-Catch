@@ -1,0 +1,81 @@
+# Publishes the songs page: its own link, on the game's server, where a song is
+# sent to the game. It is not part of the app's site, which carries the game and
+# the privacy policy only, and nothing about it is in the app.
+#
+# Needs two repository secrets (Settings > Secrets and variables > Actions):
+#   SUPABASE_URL              - the project URL, e.g. https://abcdefgh.supabase.co
+#   SUPABASE_SERVICE_ROLE_KEY - the project's service role key (Project Settings
+#                               > API Keys). It can write the page, which the
+#                               anon key cannot; it stays in this repository
+#                               only, never in the page.
+name: Publish songs page
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "uploader/**"
+      - ".github/workflows/upload-songs-page.yml"
+
+concurrency:
+  group: publish-songs-page
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Publish the page
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_ROLE_KEY }}
+        run: |
+          set -euo pipefail
+          [ -n "$SUPABASE_URL" ] || { echo "::error::Repository secret SUPABASE_URL is not set"; exit 1; }
+          [ -n "$SERVICE_KEY" ] || { echo "::error::Repository secret SUPABASE_SERVICE_ROLE_KEY is not set"; exit 1; }
+          BASE="${SUPABASE_URL%/}"
+
+          # The bucket the page is kept in, public like the soundtrack: anyone
+          # with the link opens it, and only this key writes it, so a visitor
+          # can send a song but cannot replace the page.
+          code=$(curl -sS -o "$RUNNER_TEMP/bucket.json" -w '%{http_code}' -X POST \
+            "$BASE/storage/v1/bucket" \
+            -H "Authorization: Bearer $SERVICE_KEY" \
+            -H "Content-Type: application/json" \
+            -d '{"id":"songs","name":"songs","public":true}')
+          echo "Bucket: $code"
+          if [ "${code:0:1}" != "2" ]; then
+            head -c 400 "$RUNNER_TEMP/bucket.json" || true
+            echo
+          fi
+
+          code=$(curl -sS -o "$RUNNER_TEMP/page.json" -w '%{http_code}' -X POST \
+            "$BASE/storage/v1/object/songs/index.html" \
+            -H "Authorization: Bearer $SERVICE_KEY" \
+            -H "x-upsert: true" \
+            -H "Content-Type: text/html; charset=utf-8" \
+            --data-binary @"uploader/index.html")
+          echo "Page upload: $code"
+          if [ "${code:0:1}" != "2" ]; then
+            head -c 800 "$RUNNER_TEMP/page.json" || true
+            echo
+            exit 1
+          fi
+
+          # The page is opened without a key, the way a browser opens it: that is
+          # what proves the link works, and it must come back as HTML rather
+          # than a file to download.
+          headers=$(curl -sSI "$BASE/storage/v1/object/public/songs/index.html" | tr -d '\r')
+          type=$(printf '%s\n' "$headers" | grep -i '^content-type:' || true)
+          echo "Content type: ${type:-none}"
+          code=$(curl -sS -o /dev/null -w '%{http_code}' \
+            "$BASE/storage/v1/object/public/songs/index.html")
+          echo "Public page: $code"
+          [ "${code:0:1}" = "2" ] || { echo "::error::The page is not readable without a key ($code)"; exit 1; }
+          printf '%s\n' "$headers" | grep -qi '^content-type: text/html' \
+            || { echo "::error::The page is not served as HTML, so a browser would not open it"; exit 1; }
+
+          echo "Songs page: $BASE/storage/v1/object/public/songs/index.html"

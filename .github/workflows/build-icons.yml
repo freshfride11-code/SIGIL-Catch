@@ -1,6 +1,7 @@
 # Temporary: prints the icon App Store Connect holds for the newest builds,
 # so the icon a build carries can be looked at without a phone. Removed as soon
-# as it has answered.
+# as it has answered. A push whose message holds a skip token runs nothing, so
+# this file is touched on its own to start it.
 name: Build icons
 
 on:

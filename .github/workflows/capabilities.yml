@@ -1,0 +1,60 @@
+# Temporary: asks App Store Connect whether the app's bundle id can carry the
+# Group Activities capability, and enables it if Apple takes it. Removed once it
+# has answered; the answer decides how the profile is made.
+name: Capabilities
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  capabilities:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Ask for the capability
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -euo pipefail
+          source ci/asc-api.sh
+          make_token
+          api GET "/bundleIds?filter%5Bidentifier%5D=com.allentackie.ballastergame"
+          BUNDLE=$(json_field "$ANSWER" data.0.id)
+          echo "Bundle id resource: $BUNDLE"
+          make_token
+          api GET "/bundleIds/$BUNDLE/bundleIdCapabilities?limit=50"
+          echo "Capabilities it holds:"
+          python3 - "$ANSWER" <<'PY' || true
+          import json, sys
+          for capability in json.load(open(sys.argv[1])).get("data", []):
+              print("   ", capability.get("attributes", {}).get("capabilityType"))
+          PY
+          make_token
+          api POST /bundleIdCapabilities \
+            "{\"data\":{\"type\":\"bundleIdCapabilities\",\"attributes\":{\"capabilityType\":\"GROUP_ACTIVITIES\"},\"relationships\":{\"bundleId\":{\"data\":{\"type\":\"bundleIds\",\"id\":\"$BUNDLE\"}}}}}"
+          head -c 1200 "$ANSWER" || true
+          echo
+          make_token
+          api GET "/bundleIds/$BUNDLE/bundleIdCapabilities?limit=50"
+          echo "Capabilities it holds now:"
+          python3 - "$ANSWER" <<'PY' || true
+          import json, sys
+          for capability in json.load(open(sys.argv[1])).get("data", []):
+              print("   ", capability.get("attributes", {}).get("capabilityType"))
+          PY

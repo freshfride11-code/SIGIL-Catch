@@ -257,7 +257,9 @@ final class GameAudio {
                 self?.unheardUploads = Set(
                     loaded.arrangements.keys.filter { $0.isUploaded }.map(\.identifier)
                 )
-                self?.selectPendingArrangement()
+                // No track is chosen here: opening the app is not a run, and a
+                // pick made on the start screen would count a song the player
+                // never heard and step the shuffle on without one.
                 self?.startSelectedMusicIfReady()
                 self?.onLoaded?()
                 // A song sent while the app was closed is picked up here, off
@@ -313,12 +315,22 @@ final class GameAudio {
             ).flatMap { byIdentifier[$0] }
         }
         lastPlayedArrangement = arrangement
+        // The last song the app played is kept on the device as well, so even a
+        // session closed before the rotation was written opens on another one.
+        if let arrangement {
+            UserDefaults.standard.set(arrangement.identifier, forKey: Self.lastPlayedKey)
+        }
         // The run plays one part of its song from its first round to its last:
         // another run picks another part, so the parts vary between runs and
-        // never inside one.
+        // never inside one. A song never plays the same part twice in a row.
         if let arrangement, let parts = arrangements[arrangement],
            let count = parts.values.map(\.count).min(), count > 1 {
-            runPart = Int.random(in: 0..<count)
+            var part = Int.random(in: 0..<count)
+            if part == lastPart(of: arrangement) {
+                part = (part + Int.random(in: 1..<count)) % count
+            }
+            runPart = part
+            rememberPart(part, of: arrangement)
         } else {
             runPart = 0
         }
@@ -631,19 +643,48 @@ final class GameAudio {
     // MARK: Rotation storage
 
     private static let rotationKey = "sigil-catch-song-rotation-v1"
+    /// The track the last run played, kept on the device so the first run after
+    /// the app opens never starts on the song the session ended on.
+    private static let lastPlayedKey = "sigil-catch-last-track-v1"
+    /// The part of the song each track played last, so a song never plays the
+    /// same stretch of itself twice in a row.
+    private static let partsKey = "sigil-catch-song-parts-v1"
 
-    /// The rotation the device kept from earlier runs, or a fresh one.
+    /// The rotation the device kept from earlier runs, or a fresh one. The song
+    /// the last session ended on is put back at the front of what was heard
+    /// recently, so a launch opens on another one even if that session ended
+    /// before the rotation was written.
     private static func storedRotation() -> SongRotation {
-        guard let data = UserDefaults.standard.data(forKey: rotationKey),
-              let saved = try? JSONDecoder().decode(SongRotation.self, from: data) else {
-            return SongRotation()
+        var rotation = SongRotation()
+        if let data = UserDefaults.standard.data(forKey: rotationKey),
+           let saved = try? JSONDecoder().decode(SongRotation.self, from: data) {
+            rotation = saved
         }
-        return saved
+        if let last = UserDefaults.standard.string(forKey: lastPlayedKey) {
+            rotation.noteHeard(last)
+        }
+        return rotation
     }
 
     private func saveRotation() {
         guard let data = try? JSONEncoder().encode(rotation) else { return }
         UserDefaults.standard.set(data, forKey: Self.rotationKey)
+    }
+
+    /// The part of the song each track played last, kept across launches.
+    private static func storedParts() -> [String: Int] {
+        UserDefaults.standard.dictionary(forKey: partsKey) as? [String: Int] ?? [:]
+    }
+
+    /// The part `arrangement` played the last time it was heard, if it has been.
+    private func lastPart(of arrangement: Soundtrack) -> Int? {
+        Self.storedParts()[arrangement.identifier]
+    }
+
+    private func rememberPart(_ part: Int, of arrangement: Soundtrack) {
+        var parts = Self.storedParts()
+        parts[arrangement.identifier] = part
+        UserDefaults.standard.set(parts, forKey: Self.partsKey)
     }
 
     private static func level(of stem: Stem, in mix: MusicMix) -> Float {

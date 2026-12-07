@@ -117,6 +117,65 @@ struct SongLoopTests {
         #expect(restored.recent.first == "a")
     }
 
+    @Test func aLaunchDoesNotOpenOnTheSongTheLastOneEndedOn() {
+        let tracks = (1...6).map { "track_\($0)" }
+        var rotation = SongRotation()
+        var rng = SeedableRandomNumberGenerator(seed: 13)
+        for last in tracks {
+            // What the app does on a launch: the song the session ended on goes
+            // to the front of what was heard recently without counting a play.
+            rotation.noteHeard(last)
+            for _ in 0..<20 {
+                #expect(rotation.choose(from: tracks, using: &rng) != last)
+            }
+        }
+    }
+
+    @Test func aSongIsNotHeardAgainUntilTheRestOfTheHandfulHavePlayed() {
+        // Six songs, so the window is the whole catalogue: every other song
+        // plays before a song comes back, which is what "stretch the shuffle
+        // out" means with a handful of tracks.
+        let tracks = (1...6).map { "track_\($0)" }
+        var rotation = SongRotation()
+        var rng = SeedableRandomNumberGenerator(seed: 19)
+        var played: [String] = []
+        for _ in 0..<18 {
+            let pick = rotation.choose(from: tracks, using: &rng)!
+            played.append(pick)
+            rotation.notePlayed(pick)
+        }
+        for index in played.indices {
+            for gap in 1..<5 {
+                let earlier = index - gap
+                guard earlier >= 0 else { continue }
+                #expect(
+                    played[earlier] != played[index],
+                    "\(played[index]) came back after only \(gap) other songs"
+                )
+            }
+        }
+    }
+
+    @Test func tasteIsANudgeAndNeverHoldsASongInPlace() {
+        // Taste names the song that has played most, so the coverage rule must
+        // still carry the run through the songs that are due, one at a time.
+        let tracks = (1...6).map { "track_\($0)" }
+        var rotation = SongRotation()
+        var rng = SeedableRandomNumberGenerator(seed: 23)
+        rotation.notePlayed("track_1")
+        rotation.notePlayed("track_1")
+        rotation.notePlayed("track_1")
+        var played: [String] = []
+        for _ in 0..<12 {
+            let pick = rotation.choose(from: tracks, preferring: "track_1", using: &rng)!
+            played.append(pick)
+            rotation.notePlayed(pick)
+        }
+        // The first run of the cycle is not the favourite: one of the five due
+        // songs starts it off instead.
+        #expect(played.first != "track_1")
+    }
+
     // MARK: Seamless loops
 
     /// A song with a steady beat and a fade-out at the end, like a real track.

@@ -52,28 +52,35 @@ struct SongRotation: Codable, Equatable {
         }
 
         /// How many other tracks sit between two plays of the same one.
+        ///
+        /// The game has a handful of songs, so this is what keeps a run from
+        /// hearing the same flow again: with six songs the window is the whole
+        /// catalogue, and a song only comes back once every other one has had
+        /// its turn. It grows with the catalogue so a big one still feels new.
         var recentWindow: Int {
             switch self {
-            case .handful: 3
-            case .growing: 6
-            case .catalogue: 10
-            case .deep: 16
-            case .library: 24
-            case .archive: 36
-            case .endless: 48
+            case .handful: 6
+            case .growing: 12
+            case .catalogue: 20
+            case .deep: 32
+            case .library: 48
+            case .archive: 64
+            case .endless: 80
             }
         }
 
         /// How much the recommendation may lean a choice among unplayed tracks.
+        /// It is a nudge and never a hold: the coverage rule decides what a
+        /// run hears, and taste only tips a tie between what is due.
         var tasteWeight: Double {
             switch self {
-            case .handful: 1
-            case .growing: 0.85
-            case .catalogue: 0.7
-            case .deep: 0.55
-            case .library: 0.4
-            case .archive: 0.3
-            case .endless: 0.25
+            case .handful: 0.3
+            case .growing: 0.28
+            case .catalogue: 0.25
+            case .deep: 0.22
+            case .library: 0.2
+            case .archive: 0.18
+            case .endless: 0.15
             }
         }
     }
@@ -85,7 +92,7 @@ struct SongRotation: Codable, Equatable {
     private(set) var recent: [String] = []
 
     /// Long enough to cover the widest `Tier.recentWindow`.
-    private static let maximumRecent = 64
+    private static let maximumRecent = 96
 
     init() {}
 
@@ -94,6 +101,14 @@ struct SongRotation: Codable, Equatable {
     mutating func notePlayed(_ id: String) {
         guard !id.isEmpty else { return }
         plays[id, default: 0] += 1
+        noteHeard(id)
+    }
+
+    /// Puts a track at the front of what has been heard most recently without
+    /// counting a play. Used for the song a session ended on, so the next
+    /// launch's first run does not open on the same one again.
+    mutating func noteHeard(_ id: String) {
+        guard !id.isEmpty else { return }
         recent.removeAll { $0 == id }
         recent.insert(id, at: 0)
         if recent.count > Self.maximumRecent {

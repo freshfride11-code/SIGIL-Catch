@@ -922,7 +922,7 @@ final class GameSession: ObservableObject {
             regionCode: nil,
             candidateIDs: catalogueIDs(for: chosen),
             recentArrangementIDs: [chosen.identifier],
-            personalizationEnabled: true,
+            personalizationEnabled: personalizedMusic,
             listeningGenre: MusicListeningSignal.shared.topGenre
         )
         Task { _ = await recommender.recommendation(for: context) }
@@ -953,7 +953,7 @@ final class GameSession: ObservableObject {
             regionCode: nil,
             candidateIDs: catalogueIDs(for: chosen),
             recentArrangementIDs: [chosen.identifier],
-            personalizationEnabled: true,
+            personalizationEnabled: personalizedMusic,
             listeningGenre: MusicListeningSignal.shared.topGenre
         )
         Task {

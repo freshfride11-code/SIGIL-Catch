@@ -101,11 +101,26 @@ if has_build "$ANSWER" "$BUILD_ID"; then
   say "Build $BUILD_ID is already in the group"
 else
   say "Adding build $BUILD_ID to the group"
-  api POST "/betaGroups/$GROUP_ID/relationships/builds" \
-    "{\"data\":[{\"type\":\"builds\",\"id\":\"$BUILD_ID\"}]}"
-  api GET "/betaGroups/$GROUP_ID/builds?limit=200"
-  has_build "$ANSWER" "$BUILD_ID" \
-    || die "Build $BUILD_ID could not be added to group $GROUP_ID. Apple said: $(head -c 800 "$ANSWER" 2>/dev/null)"
+  added=0
+  for attempt in 1 2 3 4 5; do
+    api POST "/betaGroups/$GROUP_ID/relationships/builds" \
+      "{\"data\":[{\"type\":\"builds\",\"id\":\"$BUILD_ID\"}]}"
+    api GET "/betaGroups/$GROUP_ID/builds?limit=200"
+    if has_build "$ANSWER" "$BUILD_ID"; then
+      added=1
+      break
+    fi
+    # Apple answers that a build processed a moment ago does not exist, or that
+    # it cannot take the group yet: the build is looked up again and the add is
+    # retried, so a freshly processed upload is still offered to the testers.
+    say "Apple did not take the build yet (attempt $attempt of 5): waiting 20s"
+    sleep 20
+    api GET "/builds?filter%5Bapp%5D=$APP_ID&filter%5Bversion%5D=$BUILD_NUMBER&limit=1"
+    BUILD_ID=$(json_field "$ANSWER" data.0.id)
+    [ -n "$BUILD_ID" ] || break
+  done
+  [ "$added" = 1 ] \
+    || die "Build $BUILD_NUMBER could not be added to group $GROUP_ID. Apple said: $(head -c 800 "$ANSWER" 2>/dev/null)"
 fi
 
 say "TestFlight now offers build $BUILD_NUMBER to the internal testers: open TestFlight signed in with the same Apple ID and the app is listed, and Apple emails an invitation."

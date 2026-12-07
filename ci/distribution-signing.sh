@@ -37,30 +37,46 @@ say "Checking the API key"
 api GET /users
 [ -n "$(json_field "$ANSWER" data.0.id)" ] || die "The API key did not authenticate. Answer: $(head -c 400 "$ANSWER" 2>/dev/null)"
 
-# 2. One Apple Distribution certificate. Apple allows three, so a certificate an
-# earlier run made, whose key is gone, is revoked when all three are used up.
-say "Asking for an Apple Distribution certificate"
-api POST /certificates \
-  "{\"data\":{\"type\":\"certificates\",\"attributes\":{\"certificateType\":\"DISTRIBUTION\",\"csrContent\":$CSR_JSON}}}"
-chmod 600 "$RUNNER_TEMP/distribution.key"
-CERT_ID=$(json_field "$ANSWER" data.id)
-
-if [ -z "$CERT_ID" ]; then
-  OLD=$(head -c 2000 "$ANSWER" 2>/dev/null || true)
+# 2. One Apple Distribution certificate, with a key made here so this run can
+# sign with it. Apple allows three certificates; a fresh runner has none of its
+# own keys, so the certificates earlier runs made are revoked first, every one
+# Apple lists, or the account runs out of them and only a pending request is
+# left to refuse every build.
+say "Revoking the distribution certificates this account holds"
+make_token
+api GET '/certificates?filter%5BcertificateType%5D=DISTRIBUTION&limit=200'
+python3 - "$ANSWER" <<'PY' > "$RUNNER_TEMP/stale-certs.txt" || true
+import json, sys
+try:
+    for certificate in json.load(open(sys.argv[1])).get("data", []):
+        print(certificate.get("id", ""))
+except Exception:
+    pass
+PY
+while read -r stale; do
+  [ -n "$stale" ] || continue
+  say "Revoking the distribution certificate $stale"
   make_token
-  # The filter takes a value: filter[certificateType]=DISTRIBUTION, not the
-  # type appended to the key, which Apple answers with a 400.
-  api GET '/certificates?filter%5BcertificateType%5D=DISTRIBUTION&limit=200'
-  STALE=$(json_field "$RUNNER_TEMP/api.json" data.0.id)
-  [ -n "$STALE" ] || die "No distribution certificate could be made. Apple said: $OLD"
-  say "Revoking the current distribution certificate $STALE"
-  api DELETE "/certificates/$STALE"
+  api DELETE "/certificates/$stale"
+done < "$RUNNER_TEMP/stale-certs.txt"
+
+# Apple clears a revoked certificate and its pending request a moment later, so
+# the request is tried again for a while rather than stopping on its first answer.
+say "Asking for an Apple Distribution certificate"
+CERT_ID=""
+attempt=1
+while [ "$attempt" -le 4 ] && [ -z "$CERT_ID" ]; do
   make_token
   api POST /certificates \
     "{\"data\":{\"type\":\"certificates\",\"attributes\":{\"certificateType\":\"DISTRIBUTION\",\"csrContent\":$CSR_JSON}}}"
-  CERT_ID=$(json_field "$RUNNER_TEMP/api.json" data.id)
-  [ -n "$CERT_ID" ] || die "No distribution certificate could be made. Apple said: $(head -c 500 "$RUNNER_TEMP/api.json" 2>/dev/null)"
-fi
+  CERT_ID=$(json_field "$ANSWER" data.id)
+  if [ -z "$CERT_ID" ]; then
+    say "Apple did not make it yet (attempt $attempt of 4): $(head -c 400 "$ANSWER" 2>/dev/null || true)"
+    sleep 15
+  fi
+  attempt=$((attempt + 1))
+done
+[ -n "$CERT_ID" ] || die "No distribution certificate could be made. Apple kept answering that this account already has one, and every certificate it lists was revoked, so a stored certificate is the way through: export the Apple Distribution certificate with its private key from Keychain Access as a .p12 and store both secrets (SIGN_CERT_P12 and SIGN_CERT_PASSWORD)."
 
 CERT_CONTENT=$(json_field "$ANSWER" data.attributes.certificateContent)
 [ -n "$CERT_CONTENT" ] || die "The certificate came back without its content."

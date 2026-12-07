@@ -405,8 +405,16 @@ struct ContentView: View {
             together.publish(score: score, round: game.round)
         }
         .onChange(of: game.phase) { _, phase in
-            guard phase == .gameOver else { return }
-            together.publish(score: game.score, round: game.round, final: true)
+            switch phase {
+            case .running:
+                // A run starts at zero on both phones: the friend's score goes
+                // back to zero with this one rather than staying at the last run.
+                together.publish(score: game.score, round: game.round, final: true)
+            case .gameOver:
+                together.publish(score: game.score, round: game.round, final: true)
+            default:
+                break
+            }
         }
         .sheet(isPresented: $isSettingsPresented, onDismiss: game.playSettingsFeedback) {
             NavigationStack {

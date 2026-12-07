@@ -164,8 +164,11 @@ final class PlayTogether: ObservableObject {
     /// The friend's score after one of their messages arrives. A run's score
     /// only goes up, so a message that arrives late never takes it back down,
     /// and a message that belongs to another run says nothing about this one.
+    /// A run that starts again is the same run on both phones: its score goes
+    /// back to zero, so the friend's last run is put away with it.
     nonisolated static func rivalScore(after message: PlayTogetherScore, on seed: UInt64?, shown: Int) -> Int {
         guard let seed, message.seed == seed else { return shown }
+        if message.round == 1, message.score == 0 { return 0 }
         return max(shown, message.score)
     }
 

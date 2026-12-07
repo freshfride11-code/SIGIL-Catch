@@ -203,7 +203,9 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
 
       - name: Unit tests
-        if: ${{ inputs.run_tests }}
+        # Main is triggered only while this one build is being verified, and the
+        # tests run with it so the archive is not made on untested code.
+        if: ${{ inputs.run_tests || github.event_name == 'push' }}
         run: |
           set -o pipefail
           xcodebuild test \

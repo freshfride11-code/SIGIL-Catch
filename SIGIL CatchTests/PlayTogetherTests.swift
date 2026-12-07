@@ -39,6 +39,16 @@ struct PlayTogetherTests {
 
     // MARK: Messages
 
+    @Test func aRunThatStartsAgainTakesTheFriendScoreBackToZero() {
+        let run: UInt64 = 5
+        let atRestart = PlayTogether.rivalScore(
+            after: PlayTogetherScore(seed: run, score: 0, round: 1),
+            on: run,
+            shown: 3_400
+        )
+        #expect(atRestart == 0)
+    }
+
     @Test func aScoreTravelsAsTheRunAndTheScoreItIs() throws {
         let message = PlayTogetherScore(seed: 0xDEAD_BEEF, score: 12_340, round: 3)
         let data = try JSONEncoder().encode(message)

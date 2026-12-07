@@ -40,12 +40,8 @@ on:
         type: boolean
         required: false
         default: false
-  # A tag is an explicit request for a build; a branch push is not. Main is
-  # triggered only for this one TestFlight build, and the branch trigger is taken
-  # out again as soon as it has gone up.
+  # A tag is an explicit request for a build; a branch push is not.
   push:
-    branches:
-      - main
     tags:
       - "v*"
 
@@ -203,9 +199,7 @@ jobs:
           echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
 
       - name: Unit tests
-        # Main is triggered only while this one build is being verified, and the
-        # tests run with it so the archive is not made on untested code.
-        if: ${{ inputs.run_tests || github.event_name == 'push' }}
+        if: ${{ inputs.run_tests }}
         run: |
           set -o pipefail
           xcodebuild test \

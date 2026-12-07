@@ -40,12 +40,8 @@ on:
         type: boolean
         required: false
         default: false
-  # A tag is an explicit request for a build; a branch push is not. Main is
-  # triggered only for this one TestFlight build, and the branch trigger is taken
-  # out again as soon as it has gone up.
+  # A tag is an explicit request for a build; a branch push is not.
   push:
-    branches:
-      - main
     tags:
       - "v*"
 

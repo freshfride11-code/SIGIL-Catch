@@ -142,6 +142,18 @@ jobs:
           rm -f "$RUNNER_TEMP/certificate.p12"
           security find-identity -v -p codesigning "$KEYCHAIN"
 
+      - name: Register the app's capabilities
+        # An App Store profile can only carry entitlements the app's bundle id
+        # has, and Apple's API has no name for the Group Activities capability
+        # the game's SharePlay uses. Xcode is the one client that can register
+        # it, so the app is built once for a device here first.
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          bash ci/register-capabilities.sh
+
       - name: Create a distribution certificate and profile
         # Apple's API can make the Apple Distribution certificate and App Store
         # profile this account cannot make by hand without a Mac: a fresh key and
@@ -321,6 +333,7 @@ jobs:
           path: |
             ${{ runner.temp }}/test.log
             ${{ runner.temp }}/archive.log
+            ${{ runner.temp }}/capabilities.log
             ${{ runner.temp }}/export.log
             ${{ runner.temp }}/distribute.log
             ${{ runner.temp }}/public-link.log

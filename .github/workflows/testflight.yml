@@ -40,8 +40,12 @@ on:
         type: boolean
         required: false
         default: false
-  # A tag is an explicit request for a build; a branch push is not.
+  # A tag is an explicit request for a build; a branch push is not. Main is
+  # triggered only for this one TestFlight build, and the branch trigger is taken
+  # out again as soon as it has gone up.
   push:
+    branches:
+      - main
     tags:
       - "v*"
 
@@ -171,12 +175,12 @@ jobs:
       - name: Strip the alpha channel from the app icon
         # App Store Connect rejects an app icon that carries an alpha channel
         # (ITMS-90717), and a build like that never becomes installable in
-        # TestFlight. The icon is drawn fully opaque, so the channel is only
-        # metadata: pngcrush (bundled with Xcode) rewrites it as plain RGB.
+        # TestFlight. pngcrush only relabels the colour type, which shifts the
+        # colour along every row, so the icon that went up was washed out and
+        # streaked; the script rewrites the pixels as they are, without alpha.
         run: |
           ICON="SIGIL Catch/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
-          xcrun pngcrush -q -c 2 "$ICON" "$RUNNER_TEMP/AppIcon-rgb.png"
-          mv "$RUNNER_TEMP/AppIcon-rgb.png" "$ICON"
+          python3 ci/strip-alpha.py "$ICON"
           python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(33); t=struct.unpack(">IIBB", d[16:26]); print("icon:", t[0], "x", t[1], "color type", t[3], "(2 = no alpha)")' "$ICON"
           test "$(python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(33); print(struct.unpack(">IIBB", d[16:26])[3])' "$ICON")" = "2"
 

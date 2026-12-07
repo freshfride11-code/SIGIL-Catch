@@ -4,6 +4,8 @@ import SwiftUI
 struct ContentView: View {
     @StateObject private var game = GameSession()
     @StateObject private var gameCenter = GameCenterService()
+    /// The people on a FaceTime call playing the same run, when there are any.
+    @StateObject private var together = PlayTogether()
     @StateObject private var ads = RewardedAdService()
     /// The one full-screen ad between runs, loaded as the app opens so it is
     /// ready when a run ends.
@@ -25,6 +27,9 @@ struct ContentView: View {
     @State private var isPresentingReturnAd = false
     @State private var isSettingsPresented = false
     @State private var isGameCenterPresented = false
+    /// True once this launch has asked the system to share a run with a call, so
+    /// a share set aside is not asked for again until the app is opened again.
+    @State private var askedToPlayTogether = false
     @AppStorage("sigil-catch-first-launch-tutorial-completed") private var hasCompletedFirstLaunchTutorial = false
     /// The terms and the privacy policy are accepted once, on the first
     /// launch, and the game does not start before that.
@@ -117,6 +122,21 @@ struct ContentView: View {
                         .animation(.spring(response: 0.2, dampingFraction: 0.45), value: game.scorePulse)
 
                         bestPill
+
+                        // The friend's score, on a run that is the same field
+                        // on both phones: under the best, so neither score is
+                        // covered by the other.
+                        if together.isPlaying {
+                            rivalPill
+                                .transition(.scale(scale: 0.7).combined(with: .opacity))
+                        }
+
+                        // A call the run can be shared in: the game offers it
+                        // under the best while the run is still to start.
+                        if together.isOnCall, !together.isPlaying, game.phase == .ready {
+                            playTogetherButton
+                                .transition(.scale(scale: 0.7).combined(with: .opacity))
+                        }
 
                         // A new round: the countdown under the best, a circle
                         // whose line runs down 5, 4, 3, 2, 1, 0 before the
@@ -363,6 +383,31 @@ struct ContentView: View {
                 requestReview()
             }
         }
+        .onChange(of: together.isOnCall) { _, _ in
+            askToPlayTogetherIfNeeded()
+        }
+        .onChange(of: game.launchReady) { _, _ in
+            askToPlayTogetherIfNeeded()
+        }
+        .onChange(of: hasAcceptedLegalDocuments) { _, _ in
+            askToPlayTogetherIfNeeded()
+        }
+        .onChange(of: together.isPlaying) { _, playing in
+            game.sharedRunSeed = playing ? together.runSeed : nil
+        }
+        .onChange(of: together.runSeed) { _, seed in
+            guard together.isPlaying else { return }
+            game.sharedRunSeed = seed
+        }
+        .onChange(of: game.score) { _, score in
+            // The score goes out about four times a second: the friend's score
+            // stays live, and a score that is missed is replaced by the next.
+            together.publish(score: score, round: game.round)
+        }
+        .onChange(of: game.phase) { _, phase in
+            guard phase == .gameOver else { return }
+            together.publish(score: game.score, round: game.round, final: true)
+        }
         .sheet(isPresented: $isSettingsPresented, onDismiss: game.playSettingsFeedback) {
             NavigationStack {
                 GameSettingsView(game: game)
@@ -524,6 +569,13 @@ struct ContentView: View {
 
             scoreCard
                 .allowsHitTesting(false)
+
+            // The run was the same field on both phones, so the higher score is
+            // the better run of the same fall.
+            if together.isPlaying {
+                duelBadge
+                    .allowsHitTesting(false)
+            }
 
             if let hint = GameRules.nearMissHint(score: game.score, bestScore: game.bestScore) {
                 nearMissBadge(hint)
@@ -707,6 +759,103 @@ struct ContentView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Settings")
         .accessibilityHint("Opens sound, music, haptics, and gameplay settings")
+    }
+
+    // MARK: Play together
+
+    /// The system asks once whether to share the run, when the app is opened
+    /// during a call and is ready to play. Its prompt offers playing alone as
+    /// well, so a call is never turned into a game the person did not ask for,
+    /// and a share set aside is not asked for again until the app is opened
+    /// again.
+    private func askToPlayTogetherIfNeeded() {
+        guard together.isOnCall, !together.isPlaying, !askedToPlayTogether,
+              game.phase == .ready, game.launchReady,
+              hasAcceptedLegalDocuments, !shouldShowFirstLaunchTutorial else { return }
+        askedToPlayTogether = true
+        together.start()
+    }
+
+    /// The friend's score on the shared run, under the best. It is the score the
+    /// other phone last sent, a few bytes over the call, so the field here is
+    /// never sent and never waited on.
+    private var rivalPill: some View {
+        HStack(spacing: 5) {
+            Image(systemName: "shareplay")
+                .font(.system(size: 12, weight: .black))
+            Text(verbatim: "FRIEND \(together.rivalScore.formatted())")
+                .font(GameFonts.display(16))
+                .tracking(1.2)
+        }
+        .foregroundStyle(ArcadePalette.ink)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 5)
+        .background(ArcadePalette.cyan, in: Capsule())
+        .overlay(Capsule().stroke(ArcadePalette.ink, lineWidth: 2.5))
+        .compositingGroup()
+        .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+        .rotationEffect(.degrees(2))
+        .accessibilityLabel("Friend's score \(together.rivalScore)")
+    }
+
+    /// Sharing this run with the call. The system puts its own prompt over the
+    /// game, so the person chooses who to share it with and can play alone.
+    private var playTogetherButton: some View {
+        Button {
+            game.playSettingsFeedback()
+            together.start()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "shareplay")
+                    .font(.system(size: 14, weight: .black))
+                Text(verbatim: "PLAY TOGETHER")
+                    .font(GameFonts.display(16))
+                    .tracking(0.9)
+            }
+            .foregroundStyle(ArcadePalette.ink)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 6)
+            .background(
+                LinearGradient(
+                    colors: [ArcadePalette.lime, ArcadePalette.cyan],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing
+                ),
+                in: Capsule()
+            )
+            .overlay(Capsule().stroke(ArcadePalette.ink, lineWidth: 2.5))
+            .compositingGroup()
+            .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+            .shadow(color: ArcadePalette.lime.opacity(0.5), radius: 10)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Play together")
+        .accessibilityHint("Shares the same run with the people on this FaceTime call")
+    }
+
+    /// How the shared run ended: the two scores and which run is ahead. It is
+    /// the same field on both phones, so this is the same fall caught better.
+    private var duelBadge: some View {
+        let ahead = game.score >= together.rivalScore
+        return HStack(spacing: 6) {
+            Image(systemName: ahead ? "crown.fill" : "person.2.fill")
+                .font(.system(size: 13, weight: .black))
+            Text(verbatim: ahead
+                ? "YOU WIN \(game.score.formatted())-\(together.rivalScore.formatted())"
+                : "FRIEND WINS \(together.rivalScore.formatted())-\(game.score.formatted())")
+                .font(GameFonts.display(17))
+                .tracking(0.8)
+        }
+        .foregroundStyle(ArcadePalette.ink)
+        .padding(.horizontal, 15)
+        .padding(.vertical, 7)
+        .background(ahead ? ArcadePalette.yellow : ArcadePalette.cyan, in: Capsule())
+        .overlay(Capsule().stroke(ArcadePalette.ink, lineWidth: 2.5))
+        .compositingGroup()
+        .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+        .shadow(color: (ahead ? ArcadePalette.yellow : ArcadePalette.cyan).opacity(0.6), radius: 12)
+        .rotationEffect(.degrees(ahead ? 3 : -3))
+        .accessibilityLabel(ahead ? "You win" : "Your friend wins")
     }
 
     // MARK: Game Center

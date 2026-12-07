@@ -147,6 +147,13 @@ final class GameAudio {
     /// iOS taking the audio away (the app went to the background, a call came
     /// in) and giving it back, which stops the engine under the music.
     private var interruptionObserver: NSObjectProtocol?
+    /// The speaker, headphones or the call's own audio taking the sound: the
+    /// session is put back to the mixable one when that happens, so going into
+    /// a call or plugging in a headset never leaves the run silent.
+    private var routeObserver: NSObjectProtocol?
+    /// True once this run put the session's own category on it. A catch sound
+    /// is played many times a second, and the category is not set on each one.
+    private var sessionIsAwake = false
 
     private static let musicVolume: Float = 0.8
     /// Effects sit about 7 dB under the music so fast streaks don't bury it.
@@ -157,7 +164,9 @@ final class GameAudio {
     init(songParts: Int = 3, maximumUploadedSongs: Int = RemoteMusicLibrary.maximumUploads) {
         self.songParts = max(1, songParts)
         self.maximumUploadedSongs = max(1, maximumUploadedSongs)
-        try? AVAudioSession.sharedInstance().setCategory(.ambient, options: [.mixWithOthers])
+        // The music mixes with everything else, a FaceTime call included: the
+        // call never cuts the game and the game never cuts the call.
+        configureSession()
 
         // An interruption stops the engine under the music. Without this the
         // next run after the app came back played to silence.
@@ -167,6 +176,17 @@ final class GameAudio {
             queue: .main
         ) { [weak self] note in
             Task { @MainActor in self?.handleInterruption(note) }
+        }
+
+        // A call coming in or out of the speaker changes the route rather than
+        // interrupting a mixable session, and the engine stops under it: the
+        // category is put back and the music carries on from there.
+        routeObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.routeChangeNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in self?.handleRouteChange() }
         }
 
         engine.attach(musicMixer)
@@ -542,7 +562,7 @@ final class GameAudio {
         // The session is woken first: iOS deactivates it while the app is away,
         // and the engine then reports running while the run plays to silence —
         // which only a restart of the app brought back.
-        try? AVAudioSession.sharedInstance().setActive(true)
+        configureSession()
         guard engine.isRunning, isMusicPlaying,
               stemPlayers.values.contains(where: \.isPlaying) else {
             if let arrangement, let buffers = arrangements[arrangement], !buffers.isEmpty {
@@ -582,11 +602,21 @@ final class GameAudio {
               let type = AVAudioSession.InterruptionType(rawValue: raw) else { return }
         switch type {
         case .began:
-            // The engine stops under the music and stays stopped until asked.
+            // The engine stops under the music and stays stopped until asked,
+            // and the session iOS took is set up again on the way back.
+            sessionIsAwake = false
             for player in stemPlayers.values {
                 player.stop()
             }
             isMusicPlaying = false
+            // A call that takes the audio away from a session that was mixing
+            // with it still ends its own: the music is asked for again a
+            // moment later, so a run on a FaceTime call keeps its soundtrack
+            // and the music going in the call is never cut by the game.
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1.2))
+                self?.resumeMusicIfNeeded()
+            }
         case .ended:
             let options = (note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt)
                 .map(AVAudioSession.InterruptionOptions.init(rawValue:)) ?? []
@@ -665,10 +695,10 @@ final class GameAudio {
     /// while the app is away, and the engine refuses to start on a session that
     /// is not active — the run then played its whole way in silence.
     private func startEngine() -> Bool {
-        // The session is always woken first: iOS deactivates it while the app is
-        // away, and the engine then reports running on a session that is not
-        // active — the run played to silence until the app was restarted.
-        try? AVAudioSession.sharedInstance().setActive(true)
+        // The session is woken first, and only when it is asleep: a catch
+        // sound is played many times a second, and setting the session up on
+        // each one would put a cost on the frame path the run cannot take.
+        wakeSessionIfNeeded()
         if engine.isRunning { return true }
         for player in stemPlayers.values {
             player.stop()
@@ -679,6 +709,38 @@ final class GameAudio {
             return true
         } catch {
             return false
+        }
+    }
+
+    /// The game's own session: it mixes with everything else, so the music
+    /// plays under a FaceTime call and the call keeps its own audio, and it is
+    /// woken as it is set up.
+    private func configureSession() {
+        let session = AVAudioSession.sharedInstance()
+        try? session.setCategory(.ambient, options: [.mixWithOthers])
+        try? session.setActive(true)
+        sessionIsAwake = true
+    }
+
+    /// Wakes a session iOS has deactivated, without setting the category again
+    /// while it is awake.
+    private func wakeSessionIfNeeded() {
+        guard !sessionIsAwake else { return }
+        configureSession()
+    }
+
+    /// The route changed: a FaceTime call started or ended, or headphones went
+    /// in or out. The session is put back to the game's own mixable one and the
+    /// music carries on, so a call starting mid-run never silences the game for
+    /// the rest of the run and a headset is never met with a silent field.
+    private func handleRouteChange() {
+        configureSession()
+        guard wantsMusicToPlay else { return }
+        Task { [weak self] in
+            // The route settles a moment after the notification, and the
+            // engine stops under it, so the music is asked for once it has.
+            try? await Task.sleep(for: .milliseconds(400))
+            self?.resumeMusicIfNeeded()
         }
     }
 

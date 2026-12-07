@@ -158,6 +158,10 @@ final class GameSession: ObservableObject {
     private var particles: [CatchParticle] = []
     private var random = SeedableRandomNumberGenerator(seed: 1)
     private(set) var currentRunSeed: UInt64?
+    /// The seed the next run is built from when two people play the same run
+    /// over a FaceTime call: the group's seed, so both fields carry the same
+    /// tiles. Set by `PlayTogether`, and nil while the game is played alone.
+    var sharedRunSeed: UInt64?
     private var nextTileID: UInt64 = 0
     private var previousLane: Int?
     private var distanceToNextSpawn: CGFloat = 0
@@ -625,7 +629,7 @@ final class GameSession: ObservableObject {
         ballTrail.removeAll(keepingCapacity: true)
         nextTileID = 0
         previousLane = nil
-        let runSeed = seed ?? Self.randomSeed()
+        let runSeed = seed ?? sharedRunSeed ?? Self.randomSeed()
         currentRunSeed = runSeed
         random = SeedableRandomNumberGenerator(seed: runSeed)
         // The first run a player ever plays always gets a save; after that it is

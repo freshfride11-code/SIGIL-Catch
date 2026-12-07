@@ -539,9 +539,20 @@ final class GameAudio {
     /// returns: it does nothing while the music is playing.
     func resumeMusicIfNeeded() {
         guard wantsMusicToPlay else { return }
-        guard !engine.isRunning || !isMusicPlaying else { return }
-        isMusicPlaying = false
-        startSelectedMusicIfReady()
+        // The session is woken first: iOS deactivates it while the app is away,
+        // and the engine then reports running while the run plays to silence —
+        // which only a restart of the app brought back.
+        try? AVAudioSession.sharedInstance().setActive(true)
+        guard engine.isRunning, isMusicPlaying,
+              stemPlayers.values.contains(where: \.isPlaying) else {
+            if let arrangement, let buffers = arrangements[arrangement], !buffers.isEmpty {
+                // The players were stopped under a run that still believes it is
+                // playing: the run's part starts again rather than silence.
+                isMusicPlaying = false
+            }
+            startSelectedMusicIfReady()
+            return
+        }
     }
 
     /// Holds the music where it is for a paused run: the players pause on the
@@ -654,8 +665,11 @@ final class GameAudio {
     /// while the app is away, and the engine refuses to start on a session that
     /// is not active — the run then played its whole way in silence.
     private func startEngine() -> Bool {
-        if engine.isRunning { return true }
+        // The session is always woken first: iOS deactivates it while the app is
+        // away, and the engine then reports running on a session that is not
+        // active — the run played to silence until the app was restarted.
         try? AVAudioSession.sharedInstance().setActive(true)
+        if engine.isRunning { return true }
         for player in stemPlayers.values {
             player.stop()
         }

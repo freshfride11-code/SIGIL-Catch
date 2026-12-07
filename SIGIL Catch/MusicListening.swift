@@ -59,15 +59,18 @@ final class MusicListeningSignal {
     /// song still playing in another app names the taste it left.
     func refresh() {
         guard isAllowed else { return }
-        let player = MPMusicPlayerController.systemMusicPlayer
-        let item = player.nowPlayingItem
+        // The now-playing information is read, not the system music player:
+        // taking that over can move the audio session off the game, which left
+        // a run playing to silence until the app was restarted.
         let info = MPNowPlayingInfoCenter.default().nowPlayingInfo
-        let isPlaying = player.playbackState == .playing
-            || MPNowPlayingInfoCenter.default().playbackState == .playing
-        let title = item?.title ?? info?[MPMediaItemPropertyTitle] as? String
-        let artist = item?.artist ?? info?[MPMediaItemPropertyArtist] as? String
-        let genre = item?.genre ?? info?[MPMediaItemPropertyGenre] as? String
-        guard isPlaying, let title, !title.isEmpty else {
+        guard MPNowPlayingInfoCenter.default().playbackState == .playing else {
+            nowPlaying = nil
+            return
+        }
+        let title = info?[MPMediaItemPropertyTitle] as? String
+        let artist = info?[MPMediaItemPropertyArtist] as? String
+        let genre = info?[MPMediaItemPropertyGenre] as? String
+        guard let title, !title.isEmpty else {
             nowPlaying = nil
             return
         }

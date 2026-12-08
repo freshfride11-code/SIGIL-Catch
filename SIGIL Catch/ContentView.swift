@@ -236,6 +236,18 @@ struct ContentView: View {
                             )
                     }
 
+                    // Yesterday's runs, once a day when the game opens: the day
+                    // before added up, over the start screen. A tap puts it
+                    // away, so a run is still one tap from here.
+                    if let day = game.yesterday, hasAcceptedLegalDocuments,
+                       !shouldShowFirstLaunchTutorial, game.phase == .ready {
+                        YesterdayCard(day: day, onDismiss: game.dismissYesterdayCard)
+                            .frame(width: columnWidth)
+                            .position(x: fieldWidth / 2, y: fieldHeight * 0.44)
+                            .transition(.scale(scale: 0.85).combined(with: .opacity))
+                            .zIndex(9)
+                    }
+
                     if game.phase == .gameOver, let reason = game.endReason {
                         gameOverPanel(reason: reason)
                             .position(x: fieldWidth / 2, y: fieldHeight * 0.46)
@@ -386,11 +398,19 @@ struct ContentView: View {
         .onChange(of: together.isOnCall) { _, _ in
             askToPlayTogetherIfNeeded()
         }
-        .onChange(of: game.launchReady) { _, _ in
+        .onChange(of: game.launchReady) { _, ready in
             askToPlayTogetherIfNeeded()
+            // The game is ready to play: yesterday's card goes up if it has not
+            // been shown today, once the terms and the tutorial are out of the way.
+            if ready, hasAcceptedLegalDocuments, !shouldShowFirstLaunchTutorial {
+                game.showYesterdayCardIfNeeded()
+            }
         }
         .onChange(of: hasAcceptedLegalDocuments) { _, _ in
             askToPlayTogetherIfNeeded()
+            if hasAcceptedLegalDocuments, game.launchReady, !shouldShowFirstLaunchTutorial {
+                game.showYesterdayCardIfNeeded()
+            }
         }
         .onChange(of: together.isPlaying) { _, playing in
             game.sharedRunSeed = playing ? together.runSeed : nil
@@ -894,6 +914,156 @@ struct ContentView: View {
         .accessibilityLabel("Leaderboard")
         .accessibilityHint("Opens the Game Center best score leaderboard")
         .transition(.scale.combined(with: .opacity))
+    }
+}
+
+/// Yesterday on one sticker: what the day before came to when the game is opened
+/// for the first time that day. Its shape is the game's own — a candy header, the
+/// grade on a starburst, the day's rows of numbers — and a tap puts it away, so
+/// nothing here is a menu or a second screen.
+private struct YesterdayCard: View {
+    let day: DailyPerformance.Day
+    let onDismiss: () -> Void
+    @State private var shown = false
+
+    /// The card's body: a pale cream, so the numbers sit on paper of the game's
+    /// own rather than on the field's dark purple.
+    private static let cardPaper = Color(red: 0.99, green: 0.96, blue: 0.88)
+
+    var body: some View {
+        Button(action: onDismiss) {
+            VStack(spacing: 0) {
+                ArcadeLabel(
+                    "YESTERDAY",
+                    size: 30,
+                    fill: AnyShapeStyle(LinearGradient(
+                        colors: [Color.white, ArcadePalette.cyan],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )),
+                    outline: 3,
+                    depth: 4,
+                    glow: ArcadePalette.violet.opacity(0.7),
+                    tracking: 2
+                )
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 12)
+                .background(
+                    LinearGradient(
+                        colors: [ArcadePalette.violet, ArcadePalette.pink],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
+                gradeMedal
+                    .padding(.top, 14)
+
+                VStack(spacing: 0) {
+                    cardRow(title: "TOTAL", value: day.total, color: ArcadePalette.yellow)
+                    Capsule()
+                        .fill(ArcadePalette.ink.opacity(0.16))
+                        .frame(height: 2)
+                    cardRow(title: "RUNS", value: day.runs, color: ArcadePalette.cyan)
+                    Capsule()
+                        .fill(ArcadePalette.ink.opacity(0.16))
+                        .frame(height: 2)
+                    cardRow(title: "BEST", value: day.best, color: ArcadePalette.lime)
+                }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 4)
+                .background(Self.cardPaper, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(ArcadePalette.ink, lineWidth: 2.5)
+                }
+                .padding(.horizontal, 14)
+                .padding(.top, 14)
+
+                ArcadeLabel(
+                    "TAP TO PLAY ON",
+                    size: 15,
+                    fill: AnyShapeStyle(LinearGradient(
+                        colors: [ArcadePalette.lime, ArcadePalette.cyan],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )),
+                    outline: 2,
+                    depth: 2,
+                    glow: ArcadePalette.lime.opacity(0.45),
+                    tracking: 0.8
+                )
+                .padding(.vertical, 13)
+            }
+            .background(
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .fill(Self.cardPaper)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 24, style: .continuous)
+                    .stroke(ArcadePalette.ink, lineWidth: 3.5)
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .compositingGroup()
+            .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 7)
+            .shadow(color: ArcadePalette.violet.opacity(0.55), radius: 20)
+            .rotationEffect(.degrees(-1.5))
+            .scaleEffect(shown ? 1 : 0.85)
+        }
+        .buttonStyle(.plain)
+        .onAppear {
+            shown = false
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.6)) { shown = true }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(
+            "Yesterday: \(day.total) points in \(day.runs) runs, best \(day.best), grade \(day.grade). Tap to play on"
+        )
+    }
+
+    /// The day's grade on a starburst, the way a milestone is celebrated: the
+    /// letter is read at a glance, and the rows say what it was made of.
+    private var gradeMedal: some View {
+        ZStack {
+            StarburstShape(points: 14, innerRatio: 0.74)
+                .fill(LinearGradient(
+                    colors: [ArcadePalette.yellow, ArcadePalette.orange],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ))
+                .overlay {
+                    StarburstShape(points: 14, innerRatio: 0.74)
+                        .stroke(ArcadePalette.ink, lineWidth: 3)
+                }
+                .frame(width: shown ? 106 : 92, height: shown ? 106 : 92)
+                .shadow(color: ArcadePalette.orange.opacity(0.6), radius: 16)
+                .animation(.spring(response: 0.42, dampingFraction: 0.58), value: shown)
+
+            Text(verbatim: day.grade)
+                .font(GameFonts.display(38))
+                .foregroundStyle(ArcadePalette.pink)
+                .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 2)
+        }
+        .frame(width: 112, height: 112)
+    }
+
+    private func cardRow(title: String, value: Int, color: Color) -> some View {
+        HStack(spacing: 10) {
+            Text(verbatim: title)
+                .font(GameFonts.display(18))
+                .tracking(1.4)
+                .foregroundStyle(ArcadePalette.ink.opacity(0.72))
+            Spacer(minLength: 8)
+            ArcadeLabel(
+                value.formatted(),
+                size: 26,
+                fill: AnyShapeStyle(color),
+                outline: 3,
+                depth: 3,
+                tracking: 1
+            )
+        }
+        .padding(.vertical, 7)
     }
 }
 

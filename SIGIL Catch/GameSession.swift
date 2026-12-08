@@ -301,6 +301,24 @@ final class GameSession: ObservableObject {
         lastFrameTime = ProcessInfo.processInfo.systemUptime
     }
 
+    /// Puts yesterday's card up, the first time the game is opened on a day: the
+    /// runs of the day before added up. Nothing is put up when yesterday had no
+    /// run, and it is not asked for again once it has been shown today, so the
+    /// card is a moment when the game opens rather than one before every run.
+    func showYesterdayCardIfNeeded() {
+        guard yesterday == nil, launchReady, phase == .ready else { return }
+        guard let day = daily.card() else { return }
+        daily.save(in: defaults)
+        yesterday = day
+    }
+
+    /// Puts yesterday's card away, so the start screen is the game again and the
+    /// run is one tap from here.
+    func dismissYesterdayCard() {
+        guard yesterday != nil else { return }
+        yesterday = nil
+    }
+
     /// The marks a run can show: the game's own table in every other game, so
     /// a run has one moment rather than a constant reading. The first run a new
     /// player plays always has it.
@@ -393,9 +411,16 @@ final class GameSession: ObservableObject {
     }
 
     private let defaults: UserDefaults
+    /// The days this device's runs add up on, which is what the card the game
+    /// opens with is made from. Kept on the device between launches.
+    private var daily: DailyPerformance
+    /// Yesterday's runs, while its card is over the start screen: it is put up
+    /// once a day, and gone as soon as the player taps it away.
+    @Published private(set) var yesterday: DailyPerformance.Day?
 
     init(defaults: UserDefaults = .standard, haptics: HapticPlaying? = nil) {
         self.defaults = defaults
+        self.daily = DailyPerformance.stored(in: defaults)
         self.haptics = haptics ?? GameHaptics()
         // The device decides how much music it decodes: an older phone holds
         // fewer songs and fewer parts of each, so it never stutters for them.
@@ -1388,6 +1413,11 @@ final class GameSession: ObservableObject {
             runCounted = true
             runsPlayed += 1
             defaults.set(runsPlayed, forKey: ReviewPrompt.runsKey)
+            // The run is added to the day it ended on, which is what the card
+            // the game opens with adds up. Nothing about a score changes: the
+            // best score and the leaderboard are told as before.
+            daily.record(score: score)
+            daily.save(in: defaults)
         }
         if ReviewPrompt.shouldAsk(
             runsPlayed: runsPlayed,

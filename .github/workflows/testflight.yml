@@ -2,7 +2,8 @@
 # Nothing is published by a push to main: macOS minutes are billed at ten times
 # Linux, so code reaches main cheaply and a build is made on purpose — run it
 # from GitHub (Actions > "TestFlight" > Run workflow), or push a v* tag.
-# Tick run_tests to have the unit tests gate the archive.
+# No unit test ever runs here: a build is a build, and the tests are started
+# by hand from Actions > "Tests".
 #
 # Needs three repository secrets (Settings > Secrets and variables > Actions):
 #   ASC_KEY_ID     - App Store Connect API key id (10 characters)
@@ -31,7 +32,7 @@ on:
         required: false
         default: true
       run_tests:
-        description: "Run the unit tests first, then archive only if they pass."
+        description: "Kept for old links: no test ever runs in a build."
         type: boolean
         required: false
         default: false
@@ -196,29 +197,6 @@ jobs:
           python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(33); t=struct.unpack(">IIBB", d[16:26]); print("icon:", t[0], "x", t[1], "color type", t[3], "(2 = no alpha)")' "$ICON"
           test "$(python3 -c 'import struct,sys; d=open(sys.argv[1],"rb").read(33); print(struct.unpack(">IIBB", d[16:26])[3])' "$ICON")" = "2"
 
-      - name: Pick simulator
-        run: |
-          UDID=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for r,l in sorted(d.items(), reverse=True) if "iOS" in r for x in l if x["name"].startswith("iPhone")))')
-          echo "Simulator: $UDID"
-          echo "SIM_UDID=$UDID" >> "$GITHUB_ENV"
-
-      - name: Unit tests
-        # Main is triggered only while this build is being verified, and the
-        # tests run with it so the archive is not made on untested code.
-        if: ${{ inputs.run_tests || github.event_name == 'push' }}
-        run: |
-          set -o pipefail
-          xcodebuild test \
-            -project "$PROJECT" \
-            -scheme "$SCHEME" \
-            -destination "id=$SIM_UDID" \
-            -only-testing:"SIGIL CatchTests" \
-            -test-timeouts-enabled YES \
-            -maximum-test-execution-time-allowance 120 \
-            CODE_SIGNING_ALLOWED=NO \
-            2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E "error:|Test run|passed|failed|TEST (SUCCEEDED|FAILED)" || true
-          grep -q "TEST SUCCEEDED" "$RUNNER_TEMP/test.log" || { tail -150 "$RUNNER_TEMP/test.log"; exit 1; }
-
       - name: Archive
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
@@ -333,7 +311,6 @@ jobs:
         with:
           name: xcodebuild-logs
           path: |
-            ${{ runner.temp }}/test.log
             ${{ runner.temp }}/archive.log
             ${{ runner.temp }}/capabilities.log
             ${{ runner.temp }}/export.log

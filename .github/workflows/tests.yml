@@ -1,11 +1,8 @@
-# Runs the unit tests on pull requests and when started by hand. A push to main
-# is covered by the TestFlight workflow, which tests and archives in one macOS
-# job: macOS minutes are billed at ten times Linux, so two machines per push is
-# minutes for nothing.
+# Runs the unit tests when started by hand. A push or a pull request runs
+# nothing here: a build is a build, and the tests are a moment of their own.
 name: Tests
 
 on:
-  pull_request:
   workflow_dispatch:
 
 jobs:

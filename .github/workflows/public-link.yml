@@ -1,0 +1,41 @@
+# Puts one build in front of Beta App Review and adds it to the Public external
+# group, which is what its TestFlight link installs from. It uploads nothing and
+# archives nothing: the build must already be processed in App Store Connect.
+name: Public TestFlight link
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Build number already uploaded to App Store Connect"
+        required: false
+        default: "202612080948"
+  push:
+    paths:
+      - ".github/workflows/public-link.yml"
+
+jobs:
+  public-link:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BUNDLE_IDENTIFIER: "com.allentackie.ballastergame"
+      BUILD_NUMBER: ${{ inputs.build_number || '202612080948' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Put the build in front of Beta App Review
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          set -o pipefail
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          ASC_KEY_PATH="$KEY_PATH" bash ci/public-testflight-link.sh 2>&1 | tee "$RUNNER_TEMP/public-link.log"
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

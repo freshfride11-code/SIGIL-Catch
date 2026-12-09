@@ -139,4 +139,52 @@ print(f"  build {sys.argv[2]}: {state or 'not submitted to Beta App Review'}")
 PY
 done
 
+say "Beta App Review contact on file for the game"
+get "/apps/$APP_ID/betaAppReviewDetail"
+python3 - "$ANSWER" <<'PY'
+import json, sys
+try:
+    detail = json.load(open(sys.argv[1])).get("data")
+except Exception:
+    detail = None
+if not detail:
+    print("  none on file")
+else:
+    attributes = detail.get("attributes", {})
+    for key in ["contactFirstName", "contactLastName", "contactEmail", "contactPhone", "demoAccountRequired", "notes"]:
+        print(f"  {key}: {attributes.get(key)}")
+PY
+
+say "Content rights declaration for the game"
+get "/apps/$APP_ID?fields%5Bapps%5D=name,contentRightsDeclaration"
+python3 - "$ANSWER" <<'PY'
+import json, sys
+try:
+    attributes = json.load(open(sys.argv[1])).get("data", {}).get("attributes", {})
+    print(f"  contentRightsDeclaration: {attributes.get('contentRightsDeclaration')}")
+except Exception:
+    print("  could not be read")
+PY
+
+say "Privacy policy on the app information"
+get "/apps/$APP_ID/appInfos"
+APP_INFO=$(json_field "$ANSWER" data.0.id)
+if [ -n "$APP_INFO" ]; then
+  get "/appInfos/$APP_INFO/appInfoLocalizations?limit=50"
+  python3 - "$ANSWER" <<'PY'
+import json, sys
+try:
+    items = json.load(open(sys.argv[1])).get("data", [])
+except Exception:
+    items = []
+for item in items:
+    a = item.get("attributes", {})
+    print(f"  {a.get('locale')}: privacy policy {a.get('privacyPolicyUrl') or 'MISSING'}")
+if not items:
+    print("  no localisations on file")
+PY
+else
+  echo "  no app information on file"
+fi
+
 say "Report finished"

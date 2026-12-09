@@ -55,6 +55,33 @@ say "External group $GROUP_ID"
 
 # A public link needs the build approved, so it is put in front of review
 # before the group takes it. A build already in review is left alone.
+# Beta App Review will not take a build without a Beta App Description and a
+# feedback address for the app. They are set on its en-US localisation, which is
+# made once and updated on every run after that.
+BETA_DESCRIPTION="Ballaster is a one-thumb arcade game. Catch falling tiles with a glowing orb across four lanes. It has no account, no sign-in and no purchases. Play a run, try to beat your best score, and compare runs with a friend on a FaceTime call."
+BETA_EMAIL="inquiry@ballaster.app"
+say "Setting the Beta App Description"
+api GET "/apps/$APP_ID/betaAppLocalizations?limit=50"
+LOCALIZATION_ID=$(python3 - "$ANSWER" <<'PY'
+import json, sys
+try:
+    items = json.load(open(sys.argv[1])).get("data", [])
+except Exception:
+    items = []
+for item in items:
+    if item.get("attributes", {}).get("locale") == "en-US":
+        print(item["id"])
+        break
+PY
+)
+if [ -n "$LOCALIZATION_ID" ]; then
+  api PATCH "/betaAppLocalizations/$LOCALIZATION_ID" \
+    "{\"data\":{\"type\":\"betaAppLocalizations\",\"id\":\"$LOCALIZATION_ID\",\"attributes\":{\"description\":\"$BETA_DESCRIPTION\",\"feedbackEmail\":\"$BETA_EMAIL\"}}}"
+else
+  api POST /betaAppLocalizations \
+    "{\"data\":{\"type\":\"betaAppLocalizations\",\"attributes\":{\"locale\":\"en-US\",\"description\":\"$BETA_DESCRIPTION\",\"feedbackEmail\":\"$BETA_EMAIL\"},\"relationships\":{\"app\":{\"data\":{\"type\":\"apps\",\"id\":\"$APP_ID\"}}}}}"
+fi
+
 say "Putting build $BUILD_ID in front of Beta App Review"
 api POST /betaAppReviewSubmissions \
   "{\"data\":{\"type\":\"betaAppReviewSubmissions\",\"relationships\":{\"build\":{\"data\":{\"type\":\"builds\",\"id\":\"$BUILD_ID\"}}}}}"

@@ -51,8 +51,10 @@ struct FirstCourseTests {
         #expect(seconds > 20 && seconds < 30)
     }
 
-    @MainActor private func newPlayerSession() -> GameSession {
-        let session = GameSession(defaults: freshDefaults())
+    @MainActor private func newPlayerSession(
+        defaults: UserDefaults? = nil
+    ) -> GameSession {
+        let session = GameSession(defaults: defaults ?? freshDefaults())
         session.prepareFirstCourse()
         return session
     }
@@ -146,5 +148,104 @@ struct FirstCourseTests {
         #expect(GameRules.endReason(for: .completedCourse) == .courseCompleted)
         #expect(GameEndReason.courseCompleted.rawValue == "YOU'VE GOT IT")
         #expect(GameRules.endReason(for: .missedTile) == .missed)
+    }
+
+    // MARK: The first run's retry and quiet assist
+
+    @Test func theQuietAssistWidensAndSlowsTheCourseOnlyAfterEarlyMisses() {
+        // Nothing is widened or slowed before the first run keeps missing.
+        let fresh = GameRules.firstRunAssist(forMisses: 0)
+        #expect(fresh.widen == 0 && fresh.speed == 1)
+        let two = GameRules.firstRunAssist(forMisses: 2)
+        #expect(two.widen == 0 && two.speed == 1)
+
+        // Three misses widen every tile by 4 units and slow the fall by 15%.
+        let three = GameRules.firstRunAssist(forMisses: 3)
+        #expect(abs(three.widen - 0.04) < 0.0001)
+        #expect(abs(three.speed - 0.85) < 0.0001)
+
+        // Five widen by 6 units and slow it by 25%, and it never grows past that.
+        for misses in 5...40 {
+            let assist = GameRules.firstRunAssist(forMisses: misses)
+            #expect(abs(assist.widen - 0.06) < 0.0001)
+            #expect(abs(assist.speed - 0.75) < 0.0001)
+        }
+    }
+
+    @MainActor private func runUntilMiss(
+        _ session: GameSession,
+        size: CGSize,
+        from start: TimeInterval
+    ) -> TimeInterval {
+        var now = start
+        while session.phase == .running && now < start + 30 {
+            now += 1.0 / 60.0
+            session.update(at: now, size: size)
+        }
+        return now
+    }
+
+    @MainActor @Test func aFirstRunLeftShortOfItsHitsOffersOneMore() {
+        let defaults = freshDefaults()
+        let session = newPlayerSession(defaults: defaults)
+        let size = phone
+        // The orb waits out on the left, so the course's first tile is missed
+        // before a single hit: that is the try again, not a loss.
+        session.beginTouch(x: 20, size: size, now: 0, seed: 7)
+        let now = runUntilMiss(session, size: size, from: 0)
+
+        #expect(session.phase == .gameOver)
+        #expect(session.tilesCaught == 0)
+        #expect(session.isFirstRunRetry)
+        #expect(session.showsTryAgain)
+        #expect(session.gameOverHeadline == "SO CLOSE — ONE MORE?")
+        #expect(!session.isPartTwoUnlocked)
+
+        // The retry plays the same course again from its first tile.
+        session.restartRunFromPanel(now: now + 1)
+        #expect(session.phase == .running)
+        #expect(session.tilesCaught == 0)
+        #expect(session.isFirstCourseRun)
+    }
+
+    @MainActor @Test func aFirstRunThatReachesItsHitsOpensPartTwoForGood() {
+        let defaults = freshDefaults()
+        let session = newPlayerSession(defaults: defaults)
+        let size = phone
+        session.beginTouch(x: size.width / 2, size: size, now: 0, seed: 7)
+
+        // Keep every tile until the run has its hits.
+        var steering = DragSteering(startX: size.width / 2, size: size)
+        var now: TimeInterval = 0
+        while session.phase == .running && session.tilesCaught < GameRules.firstRunHitsToKeep && now < 60 {
+            now += 1.0 / 120.0
+            if let x = session.lowestTileCenterX(size: size) {
+                steering.steer(session, toward: x)
+            }
+            session.update(at: now, size: size)
+        }
+        #expect(session.tilesCaught == GameRules.firstRunHitsToKeep)
+
+        // Then stop steering: the next tile is missed, which is not a try again.
+        now = runUntilMiss(session, size: size, from: now)
+        #expect(session.phase == .gameOver)
+        #expect(!session.isFirstRunRetry)
+        #expect(session.isPartTwoUnlocked)
+        #expect(GameSession(defaults: defaults).isPartTwoUnlocked)
+    }
+
+    @MainActor @Test func replayingTheFirstRunNeverTakesPartTwoAway() {
+        let defaults = freshDefaults()
+        defaults.set(3, forKey: "sigil-catch-first-run-misses")
+        defaults.set(true, forKey: "sigil-catch-first-course-completed")
+        defaults.set(true, forKey: "sigil-catch-part-two-unlocked")
+        let session = newPlayerSession(defaults: defaults)
+        #expect(!session.isFirstCoursePending)
+
+        session.replayFirstRun()
+
+        #expect(session.isFirstCoursePending)
+        #expect(session.isPartTwoUnlocked)
+        #expect(session.firstRunMisses == 0)
     }
 }

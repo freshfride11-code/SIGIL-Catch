@@ -176,6 +176,15 @@ final class GameSession: ObservableObject {
     /// True while this run is the scripted first course: the same tiles, in the
     /// same order, at a steady pace, the one time a new player meets the game.
     private(set) var isFirstCourseRun = false
+    /// True when the first run that just ended was short of its hits: the panel
+    /// offers one large Try again, and Part Two stays hidden.
+    @Published private(set) var isFirstRunRetry = false
+    /// How many first runs have been left short of their hits, which the quiet
+    /// assist follows. Saved on the device.
+    private(set) var firstRunMisses: Int
+    /// True once a first run has reached its hits, which parts the game in two
+    /// and opens Part Two. It is never taken away again.
+    @Published private(set) var isPartTwoUnlocked: Bool
     /// The scripted first course has not been finished on this device yet, so
     /// the next run is the course and the start screen holds its first tile.
     var isFirstCoursePending: Bool { playsFirstCourse && !hasCompletedFirstCourse }
@@ -210,6 +219,8 @@ final class GameSession: ObservableObject {
     private static let personalizedMusicKey = "sigil-catch-personalized-music"
     private static let firstCourseKey = "sigil-catch-first-course-completed"
     private static let firstCourseStartedKey = "sigil-catch-first-course-started"
+    private static let firstRunMissesKey = "sigil-catch-first-run-misses"
+    private static let partTwoUnlockedKey = "sigil-catch-part-two-unlocked"
 
     private let audio: GameAudio
     private var combo = ComboTracker()
@@ -536,6 +547,8 @@ final class GameSession: ObservableObject {
         screenShakeEnabled = defaults.object(forKey: Self.screenShakeKey) as? Bool ?? true
         runsPlayed = defaults.integer(forKey: ReviewPrompt.runsKey)
         hasCompletedFirstCourse = defaults.bool(forKey: Self.firstCourseKey)
+        firstRunMisses = defaults.integer(forKey: Self.firstRunMissesKey)
+        isPartTwoUnlocked = defaults.bool(forKey: Self.partTwoUnlockedKey)
         personalizedMusic = defaults.object(forKey: Self.personalizedMusicKey) as? Bool ?? true
         recommender = SupabaseMusicRecommender(
             local: LocalMusicRecommender(defaults: defaults),
@@ -721,6 +734,7 @@ final class GameSession: ObservableObject {
         isNewBest = false
         // A prompt the player skipped by playing again can be earned again next run.
         reviewPromptPending = false
+        isFirstRunRetry = false
         themeIndex = 0
         themeChanges = 0
         themeFlashRemaining = 0
@@ -996,8 +1010,11 @@ final class GameSession: ObservableObject {
         // The scripted course falls at a pace of its own, so the first run is
         // the same run whatever song happens to be playing under it.
         let fieldScale = GameRules.fieldScale(forFieldHeight: size.height)
+        // The quiet assist slows the course as the first run keeps being left
+        // short, without a word being said about it.
+        let assist = GameRules.firstRunAssist(forMisses: firstRunMisses)
         let speed = isFirstCourseRun
-            ? GameRules.courseFallSpeed * fieldScale
+            ? GameRules.courseFallSpeed * fieldScale * assist.speed
             : GameRules.fallSpeed(
                 forTilesCaught: tilesCaught,
                 beatsPerMinute: audio.beatsPerMinute,
@@ -1424,6 +1441,18 @@ final class GameSession: ObservableObject {
                 isGold: tile.isGold
             )
         }
+        // The quiet assist widens the course as the first run keeps being left
+        // short: it is never announced, and it starts over with the course.
+        let assist = GameRules.firstRunAssist(forMisses: firstRunMisses)
+        if assist.widen > 0 {
+            tile = GameRules.CourseTile(
+                center: tile.center,
+                width: tile.width + assist.widen,
+                drift: tile.drift,
+                hasCentreStripe: tile.hasCentreStripe,
+                isGold: tile.isGold
+            )
+        }
         let element = SigilElement.allCases.randomElement(using: &random) ?? .fire
         let lane = Int((tile.center * CGFloat(GameRules.laneCount)).rounded())
         tiles.append(FallingTile(
@@ -1754,6 +1783,11 @@ final class GameSession: ObservableObject {
     private func playFirstCourseFlourish() {
         hasCompletedFirstCourse = true
         defaults.set(true, forKey: Self.firstCourseKey)
+        // The course is finished, so the quiet assist starts over for the next
+        // player who plays it, exactly as if it had never been used.
+        firstRunMisses = 0
+        defaults.set(0, forKey: Self.firstRunMissesKey)
+        isFirstRunRetry = false
         let origin = CGPoint(x: playSize.width / 2, y: GameRules.ballY(fieldHeight: playSize.height))
         let count = DeviceProfile.shared.sparkCount(perfect: true)
         for _ in 0..<count {
@@ -1847,9 +1881,57 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// Starts the next run from the panel's own button, on the field it was last
+    /// played on, so one tap is all a try again asks for. It is the same as
+    /// touching the field, only reached without one.
+    func restartRunFromPanel(now: TimeInterval) {
+        guard phase == .gameOver,
+              GameRules.canRestart(now: now, deathTime: lastDeathTime),
+              playSize.width > 0 else { return }
+        beginTouch(x: playSize.width / 2, size: playSize, now: now)
+    }
+
+    /// Makes the next run the first course again, from Settings: the lesson plays
+    /// from its first tile, and Part Two stays unlocked. The quiet assist starts
+    /// over with it, so the course is the one a new player meets.
+    func replayFirstRun() {
+        hasCompletedFirstCourse = false
+        defaults.set(false, forKey: Self.firstCourseKey)
+        playsFirstCourse = true
+        firstRunMisses = 0
+        defaults.set(0, forKey: Self.firstRunMissesKey)
+        isFirstRunRetry = false
+        isFirstCourseRun = false
+    }
+
+    /// The game-over panel's headline: a first run left short of its hits is not
+    /// a loss, it is one more try; a finished course is its own words.
+    var gameOverHeadline: String {
+        if isFirstRunRetry { return "SO CLOSE — ONE MORE?" }
+        return endReason?.rawValue ?? ""
+    }
+
+    /// True on a first run that was left short: the panel offers one large Try
+    /// again, and nothing from Part Two is shown.
+    var showsTryAgain: Bool { isFirstRunRetry }
+
     private func finish(with cause: GameEndCause, at now: TimeInterval) {
         guard phase == .running else { return }
         endReason = GameRules.endReason(for: cause)
+        // A first run left short of its hits is the try again: one more is
+        // offered, and Part Two stays hidden. A first run that reaches them has
+        // taught the game, and Part Two opens for good.
+        if isFirstCourseRun, cause == .missedTile {
+            if tilesCaught < GameRules.firstRunHitsToKeep {
+                isFirstRunRetry = true
+                firstRunMisses += 1
+                defaults.set(firstRunMisses, forKey: Self.firstRunMissesKey)
+            } else {
+                isFirstRunRetry = false
+                isPartTwoUnlocked = true
+                defaults.set(true, forKey: Self.partTwoUnlockedKey)
+            }
+        }
         lastDeathTime = now
         lastFrameTime = now
         // A missed tile dims the field for a moment; the scripted course's own

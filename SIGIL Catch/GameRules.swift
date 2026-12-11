@@ -314,6 +314,27 @@ enum GameRules {
         max(0, fieldHeight) * 0.12
     }
 
+    /// Hits a first run must reach before it counts as taught: short of this a
+    /// miss is a try again, and at this the player has got it.
+    static let firstRunHitsToKeep = 5
+
+    /// The quiet assist the first run gives, by the misses it has taken: every
+    /// tile of the course widens by these units and the course falls by this
+    /// share of its pace. It is never announced, and it starts over when the
+    /// course is finished.
+    static let firstRunAssists: [(misses: Int, widenUnits: CGFloat, speedScale: CGFloat)] = [
+        (5, 6, 0.75),
+        (3, 4, 0.85),
+    ]
+
+    static func firstRunAssist(forMisses misses: Int) -> (widen: CGFloat, speed: CGFloat) {
+        guard let assist = firstRunAssists
+            .last(where: { misses >= $0.misses }) else { return (0, 1) }
+        // The widen is a share of the field's width, which is how a course tile
+        // is placed, so four units is four hundredths of the field.
+        return (assist.widenUnits / 100, assist.speedScale)
+    }
+
     // MARK: Field
 
     /// The widest the field is drawn. On an iPhone Duo's inner display, or an

@@ -582,10 +582,13 @@ struct ContentView: View {
     private func gameOverPanel(reason: GameEndReason) -> some View {
         VStack(spacing: 12) {
             ArcadeLabel(
-                // The scripted first course is not a loss: it ends on its own
-                // finish, with the same words the flourish used.
-                reason == .courseCompleted ? reason.rawValue : "\(reason.rawValue)!",
-                size: 54,
+                // A first run left short of its hits is not a loss: it is one
+                // more try. A finished course says its own words, and any other
+                // run says why it ended.
+                game.showsTryAgain
+                    ? game.gameOverHeadline
+                    : (reason == .courseCompleted ? reason.rawValue : "\(reason.rawValue)!"),
+                size: game.showsTryAgain ? 34 : 54,
                 fill: AnyShapeStyle(LinearGradient(
                     colors: [ArcadePalette.yellow, ArcadePalette.orange, ArcadePalette.red],
                     startPoint: .top,
@@ -622,27 +625,55 @@ struct ContentView: View {
                     .transition(.scale(scale: 0.6).combined(with: .opacity))
             }
 
-            ArcadeLabel(
-                "Tap to play again",
-                size: 22,
-                fill: AnyShapeStyle(ArcadePalette.lime),
-                outline: 3,
-                depth: 3,
-                glow: ArcadePalette.lime.opacity(0.45)
-            )
-            .scaleEffect(retryPulse ? 1.07 : 0.95)
-            .onAppear {
-                retryPulse = false
-                withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
-                    retryPulse = true
+            if game.showsTryAgain {
+                // One large Try again, at least 56 pt tall, which starts the
+                // next run from the panel itself rather than the field behind it.
+                Button {
+                    game.playSettingsFeedback()
+                    game.restartRunFromPanel(now: ProcessInfo.processInfo.systemUptime)
+                } label: {
+                    Text(verbatim: "TRY AGAIN")
+                        .font(GameFonts.display(26))
+                        .tracking(1.5)
+                        .foregroundStyle(ArcadePalette.ink)
+                        .frame(maxWidth: .infinity)
+                        .frame(minHeight: 56)
+                        .background(ArcadePalette.lime, in: Capsule())
+                        .overlay(Capsule().stroke(ArcadePalette.ink, lineWidth: 3))
+                        .compositingGroup()
+                        .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 4)
+                        .shadow(color: ArcadePalette.lime.opacity(0.5), radius: 12)
                 }
+                .buttonStyle(.plain)
+                .padding(.top, 2)
+                .accessibilityLabel("Try again")
             }
-            .onDisappear { retryPulse = false }
-            .allowsHitTesting(false)
+
+            // A try again already has its one large button, so the panel says it
+            // once; every other run is still one tap on the field away.
+            if !game.showsTryAgain {
+                ArcadeLabel(
+                    "Tap to play again",
+                    size: 22,
+                    fill: AnyShapeStyle(ArcadePalette.lime),
+                    outline: 3,
+                    depth: 3,
+                    glow: ArcadePalette.lime.opacity(0.45)
+                )
+                .scaleEffect(retryPulse ? 1.07 : 0.95)
+                .onAppear {
+                    retryPulse = false
+                    withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) {
+                        retryPulse = true
+                    }
+                }
+                .onDisappear { retryPulse = false }
+                .allowsHitTesting(false)
+            }
         }
         .multilineTextAlignment(.center)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(reason.rawValue). Score \(game.score), best \(game.bestScore). Tap to play again")
+        .accessibilityLabel("\(game.gameOverHeadline). Score \(game.score), best \(game.bestScore). Tap to play again")
     }
 
     /// One optional reward a run, and the only place an ad can appear: a

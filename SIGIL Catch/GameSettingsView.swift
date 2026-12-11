@@ -141,6 +141,20 @@ struct GameSettingsView: View {
                             }
                             .buttonStyle(.plain)
                             rowDivider
+                            Button {
+                                game.replayFirstRun()
+                                dismiss()
+                            } label: {
+                                SettingsLinkRow(
+                                    title: "Replay first run",
+                                    subtitle: "Play the lesson from its first tile again",
+                                    symbol: "arrow.counterclockwise.circle.fill",
+                                    tint: ArcadePalette.cyan,
+                                    trailing: "REPLAY"
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            rowDivider
                             Button(action: game.restoreDefaultSettings) {
                                 SettingsLinkRow(
                                     title: "Restore defaults",

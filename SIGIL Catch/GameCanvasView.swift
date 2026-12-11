@@ -212,7 +212,8 @@ final class GameCanvasView: UIView {
         session.beginTouch(
             x: fieldX(of: point),
             size: fieldSize,
-            now: ProcessInfo.processInfo.systemUptime
+            now: ProcessInfo.processInfo.systemUptime,
+            y: point.y
         )
         setNeedsDisplay()
     }

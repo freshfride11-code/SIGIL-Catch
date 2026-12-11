@@ -170,9 +170,12 @@ struct ContentView: View {
                         // them, and its banner is only shown once it has a
                         // fill rather than as an empty box.
                         if game.isPaused {
-                            PauseOverlay(bannerAd: bannerAd)
-                                .padding(.top, 10)
-                                .transition(.opacity)
+                            PauseOverlay(bannerAd: bannerAd) {
+                                game.playSettingsFeedback()
+                                game.endRun()
+                            }
+                            .padding(.top, 10)
+                            .transition(.opacity)
                         }
                     }
                     .padding(.top, insets.top + 8)
@@ -344,10 +347,11 @@ struct ContentView: View {
                 // An ad over the game can take the app away and back around
                 // it; that is the ad's own doing, not the player leaving.
                 guard !isPresentingReturnAd else { return }
-                // The player left the game for another app: the run is held
-                // where it is, and the moment it was left is remembered, so a
-                // glance is told from a return from another app.
+                // The player left the game for another app: the run pauses
+                // fully and waits for their hand, and the moment it was left is
+                // remembered, so a glance is told from a return from another app.
                 leftGameAt = ProcessInfo.processInfo.systemUptime
+                game.pauseForSystem()
                 game.suspend()
             default:
                 break
@@ -1073,11 +1077,14 @@ private struct YesterdayCard: View {
 /// leaving an empty ad box on the page.
 private struct PauseOverlay: View {
     @ObservedObject var bannerAd: BannerAdService
+    /// Ends the run from the pause, which is the only place it can be done: the
+    /// field is held, so nothing is lost by stopping here.
+    let onEndRun: () -> Void
 
     var body: some View {
         VStack(spacing: 10) {
             ArcadeLabel(
-                "PAUSED — TOUCH TO PLAY ON",
+                "PAUSED — TOUCH TO RESUME",
                 size: 15,
                 fill: AnyShapeStyle(ArcadePalette.cyan),
                 outline: 2,
@@ -1099,10 +1106,24 @@ private struct PauseOverlay: View {
                     }
                 }
                 .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+
+            Button(action: onEndRun) {
+                Text(verbatim: "END RUN")
+                    .font(GameFonts.display(15))
+                    .tracking(1)
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 20)
+                    .padding(.vertical, 10)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .background(ArcadePalette.ink.opacity(0.55), in: Capsule())
+                    .overlay(Capsule().stroke(ArcadePalette.cyan.opacity(0.7), lineWidth: 2))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("End this run")
+            .accessibilityHint("Stops the run and shows the score")
         }
         .animation(.snappy(duration: 0.25), value: bannerAd.isReady)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Paused. Touch the screen to play on")
+        .accessibilityElement(children: .contain)
     }
 }
 

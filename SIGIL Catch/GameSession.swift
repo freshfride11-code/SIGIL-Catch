@@ -82,6 +82,21 @@ private struct CatchParticle {
     let color: UIColor
 }
 
+/// A tile answering the hit: it flashes white and pops for a moment where it
+/// was struck, so the contact is seen at the spot it happened.
+private struct CatchFlash {
+    let rect: CGRect
+    var age: CGFloat
+    let quality: CatchQuality
+}
+
+/// The ring a Perfect throws off the orb, growing out of the catch point.
+private struct PerfectRing {
+    let x: CGFloat
+    let y: CGFloat
+    var age: CGFloat
+}
+
 /// "PERFECT" / "x2" text that pops up where a tile was caught.
 private struct FloatingLabel {
     let text: String
@@ -212,6 +227,12 @@ final class GameSession: ObservableObject {
     private var patternWarningRemaining: CGFloat = 0
     private var tiles: [FallingTile] = []
     private var particles: [CatchParticle] = []
+    /// The tiles answering a hit, and the rings Perfects throw off.
+    private var catchFlashes: [CatchFlash] = []
+    private var rings: [PerfectRing] = []
+    /// The system's Reduce Motion setting: it takes away the shake, the ring and
+    /// the confetti, and leaves the flash that says the tile was struck.
+    private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
     private var random = SeedableRandomNumberGenerator(seed: 1)
     private(set) var currentRunSeed: UInt64?
     /// The seed the next run is built from when two people play the same run
@@ -226,6 +247,13 @@ final class GameSession: ObservableObject {
     private var playSize = CGSize.zero
     private(set) var ballX: CGFloat = 0
     private var targetBallX: CGFloat = 0
+    /// Where the orb and the thumb were when this drag began, which is what the
+    /// relative drag measures the thumb's movement from.
+    private var dragStartBallX: CGFloat = 0
+    private var dragStartX: CGFloat?
+    /// Seconds left of the ramp from standing still back to the run's pace after
+    /// a pause, so a resumed run eases in rather than jolting.
+    private var resumeRampRemaining: Double = 0
     private var ballTrail: [BallTrailPoint] = []
     private var deathFlashRemaining: CGFloat = 0
     private var deathShakeRemaining: CGFloat = 0
@@ -475,7 +503,7 @@ final class GameSession: ObservableObject {
     /// none has been used. Whether an ad is ready never changes this. The
     /// scripted first course is never revived: it is one short lesson.
     var canRevive: Bool {
-        phase == .gameOver && !revivesUsed && endReason != .courseCompleted
+        phase == .gameOver && !revivesUsed && endReason != .courseCompleted && endReason != .runEnded
     }
 
     private let defaults: UserDefaults
@@ -629,8 +657,14 @@ final class GameSession: ObservableObject {
     /// - While running it takes back control of the orb (no restart).
     /// - On the game-over screen it starts the next run straight away, once the
     ///   short restart delay has passed, so a run is one tap from the last.
-    func beginTouch(x: CGFloat, size: CGSize, now: TimeInterval, seed: UInt64? = nil) {
+    func beginTouch(x: CGFloat, size: CGSize, now: TimeInterval, y: CGFloat? = nil, seed: UInt64? = nil) {
         guard size.width > 0, size.height > 0 else { return }
+        // A touch on the score, the best pill or a corner button is not a touch
+        // on the field: the run is steered from below that band, so the hand
+        // never takes the orb by reaching for the HUD.
+        if phase == .running, let y, !GameRules.isOnField(y: y, fieldHeight: size.height) {
+            return
+        }
         // A revived run starts on the player's hand: the ad is gone, and a
         // 3, 2, 1 countdown runs before the tiles fall again, so play never
         // begins behind the ad or without the player ready for it.
@@ -639,6 +673,7 @@ final class GameSession: ObservableObject {
             reviveCountdownRemaining = Self.reviveCountdownSeconds
             lastFrameTime = now
             distanceToNextSpawn = 0
+            beginDrag(x: x, size: size)
             if musicAllowed {
                 audio.startMusic(mix: currentMusicMix)
             }
@@ -647,16 +682,17 @@ final class GameSession: ObservableObject {
             }
             return
         }
-        // A paused run takes the touch back where it paused: the orb picks up
-        // from the spot it was left, and the run carries on from there rather
-        // than restarting or jumping for the time it waited.
+        // A paused run takes the touch back where it paused: the orb stays on
+        // the spot it was left, and the drag starts from there, so resuming
+        // never jumps it. The tiles ramp back to their pace over a moment.
         if phase == .running, isPaused {
             isPaused = false
             lastFrameTime = now
+            resumeRampRemaining = GameRules.resumeRampSeconds
             if musicAllowed {
                 audio.resumePausedMusic()
             }
-            moveTouch(x: x, size: size)
+            beginDrag(x: x, size: size)
             if hapticsEnabled {
                 haptics.play(.menuTap)
             }
@@ -750,6 +786,10 @@ final class GameSession: ObservableObject {
         let radius = ballRadius(in: size)
         ballX = min(max(x, radius), size.width - radius)
         targetBallX = ballX
+        // The first touch of a run is where its drag starts from.
+        dragStartBallX = ballX
+        dragStartX = x
+        resumeRampRemaining = 0
         let height = GameRules.tileHeight(laneWidth: size.width / CGFloat(GameRules.laneCount), screenHeight: size.height)
         if isFirstCourseRun {
             // The first tile is put where the start screen already showed it,
@@ -796,11 +836,31 @@ final class GameSession: ObservableObject {
         }
     }
 
+    /// Starts a drag from where the hand is now: the orb's own position and the
+    /// thumb's are the two ends the relative drag measures from.
+    private func beginDrag(x: CGFloat, size: CGSize) {
+        playSize = size
+        dragStartBallX = ballX
+        dragStartX = x
+    }
+
     func moveTouch(x: CGFloat, size: CGSize) {
         guard phase == .running else { return }
         playSize = size
         let radius = ballRadius(in: size)
-        targetBallX = min(max(x, radius), size.width - radius)
+        guard let startX = dragStartX else {
+            // A run steered without a drag of its own (a keyboard, a revived
+            // run's countdown) takes the finger as an absolute position.
+            targetBallX = GameRules.clampedBallX(x, fieldWidth: size.width, radius: radius)
+            return
+        }
+        targetBallX = GameRules.dragTarget(
+            startBallX: dragStartBallX,
+            startX: startX,
+            thumbX: x,
+            fieldWidth: size.width,
+            radius: radius
+        )
     }
 
     /// Moves the orb a lane with the arrow keys, so an iPad with a keyboard
@@ -811,7 +871,9 @@ final class GameSession: ObservableObject {
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         let radius = ballRadius(in: size)
         let next = targetBallX + CGFloat(lanes) * laneWidth
-        moveTouch(x: min(max(next, radius), max(radius, size.width - radius)), size: size)
+        targetBallX = GameRules.clampedBallX(next, fieldWidth: size.width, radius: radius)
+        // The keys are not a drag: the next finger starts its own.
+        dragStartX = nil
     }
 
     /// True while the run is held: the app is away from the screen, or an ad is
@@ -853,7 +915,7 @@ final class GameSession: ObservableObject {
         let edgeRadius = min(ballRadius(in: size), size.width / 2)
         if ballX < edgeRadius { ballX = edgeRadius }
         if ballX > size.width - edgeRadius { ballX = size.width - edgeRadius }
-        targetBallX = min(max(targetBallX, edgeRadius), max(edgeRadius, size.width - edgeRadius))
+        targetBallX = GameRules.clampedBallX(targetBallX, fieldWidth: size.width, radius: edgeRadius)
 
         let dt = lastFrameTime.map { GameRules.frameDelta(previousTime: $0, currentTime: now) } ?? 0
         lastFrameTime = now
@@ -941,7 +1003,16 @@ final class GameSession: ObservableObject {
                 beatsPerMinute: audio.beatsPerMinute,
                 fieldHeight: size.height
             )
-        let travel = speed * delta
+        // A resumed run ramps back to its pace over a moment: the tiles are
+        // already moving, so they ease in rather than jolt from a standstill.
+        var ramp: CGFloat = 1
+        if resumeRampRemaining > 0 {
+            resumeRampRemaining = max(0, resumeRampRemaining - dt)
+            ramp = GameRules.resumeRamp(
+                fraction: 1 - resumeRampRemaining / GameRules.resumeRampSeconds
+            )
+        }
+        let travel = speed * delta * ramp
 
         for index in tiles.indices {
             tiles[index].top += travel
@@ -1182,6 +1253,24 @@ final class GameSession: ObservableObject {
             .map { rect(for: $0, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width).midX }
     }
 
+    /// Ends the run from the pause: the field is held, so nothing is lost by
+    /// stopping here, and the panel shows the score the run reached.
+    func endRun() {
+        guard phase == .running else { return }
+        isPaused = false
+        finish(with: .endedRun, at: ProcessInfo.processInfo.systemUptime)
+    }
+
+    /// The app went away or something took the screen: the run pauses fully and
+    /// does not start itself again when the player comes back. Only their touch
+    /// does, from the pause, exactly where they left it.
+    func pauseForSystem() {
+        guard phase == .running, !isPaused else { return }
+        isPaused = true
+        lastFrameTime = ProcessInfo.processInfo.systemUptime
+        audio.pauseMusic()
+    }
+
     /// True while the field itself is moving, which is the only time the canvas
     /// is redrawn: a paused run, a round breather, a celebration and the start
     /// screen keep the frame they have, so a still screen costs the phone
@@ -1223,7 +1312,7 @@ final class GameSession: ObservableObject {
         let deathShake = deathShakeRemaining / 0.34
         let roundShake = roundShakeRemaining / Self.roundShakeSeconds
         let strength = max(deathShake, roundShake)
-        if screenShakeEnabled && strength > 0 {
+        if screenShakeEnabled && !reduceMotion && strength > 0 {
             context.translateBy(x: sin(now * (roundShake > deathShake ? 70 : 95)) * 7 * strength, y: 0)
         }
 
@@ -1252,6 +1341,9 @@ final class GameSession: ObservableObject {
         let radius = ballRadius(in: size)
         let ballY = GameRules.ballY(fieldHeight: size.height)
         let ballDrawX = phase == .ready ? size.width / 2 : ballX
+        // The tiles answering their hit sit over the field, under the orb.
+        drawCatchFlashes(in: context)
+        drawPerfectRings(in: context)
         drawBallTrail(y: ballY, radius: radius, in: context)
         drawParticles(in: context)
 
@@ -1275,9 +1367,11 @@ final class GameSession: ObservableObject {
             context.fill(CGRect(origin: .zero, size: size))
         }
 
+        // A miss dims the field and nothing else: no shake, no red flash, no
+        // explosion. The run is over, and the panel is what says so.
         if deathFlashRemaining > 0 {
-            let alpha = 0.20 * (deathFlashRemaining / 0.30)
-            context.setFillColor(UIColor(red: 0.92, green: 0.06, blue: 0.15, alpha: alpha).cgColor)
+            let alpha = GameRules.missDimAlpha * (deathFlashRemaining / CGFloat(GameRules.missDimSeconds))
+            context.setFillColor(UIColor.black.withAlphaComponent(alpha).cgColor)
             context.fill(CGRect(origin: .zero, size: size))
         }
 
@@ -1447,26 +1541,40 @@ final class GameSession: ObservableObject {
         let themeChanged = advanceThemeIfNeeded()
         let tileColors = GameThemes.theme(at: tile.theme)?.tileColors ?? []
         let sparkColor = tileColors.indices.contains(tile.element.rawValue) ? tileColors[tile.element.rawValue] : tile.element.color
-        // The burst is what this device can draw: a perfect catch throws the
-        // most sparks, and an older phone throws fewer rather than dropping
-        // frames as the run goes on.
-        let burst = DeviceProfile.shared.sparkCount(perfect: quality == .perfect)
+        // The tile itself answers the hit: it flashes white and pops, so the
+        // contact is seen at the spot it happened, on the tile that was struck.
+        let laneWidth = playSize.width / CGFloat(GameRules.laneCount)
+        let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: playSize.height)
+        catchFlashes.append(CatchFlash(
+            rect: rect(for: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: playSize.width),
+            age: 0,
+            quality: quality
+        ))
+        // Sparks: six off a Good, ten off a Perfect, gone in 350 ms. Reduce
+        // Motion keeps the flash and drops the confetti.
+        let burst = reduceMotion
+            ? 0
+            : (quality == .perfect ? GameRules.perfectSparkCount : GameRules.goodSparkCount)
         for _ in 0..<burst {
             let angle = CGFloat.random(in: 0...(2 * .pi), using: &random)
-            let velocity = CGFloat.random(in: 42...(quality == .perfect ? 260 : 190), using: &random)
+            let velocity = CGFloat.random(in: 90...(quality == .perfect ? 260 : 190), using: &random)
             particles.append(CatchParticle(
                 x: point.x,
                 y: point.y,
                 velocityX: cos(angle) * velocity,
                 velocityY: sin(angle) * velocity,
                 age: 0,
-                lifetime: CGFloat.random(in: 0.28...0.60, using: &random),
+                lifetime: CGFloat.random(in: 0.24...GameRules.sparkLifeSeconds, using: &random),
                 color: sparkColor
             ))
         }
 
         if quality == .perfect {
             perfectFlashRemaining = 0.22
+            // The ring grows off the orb, unless Reduce Motion is on.
+            if !reduceMotion {
+                rings.append(PerfectRing(x: point.x, y: point.y, age: 0))
+            }
             let text = award.multiplier > 1 ? "PERFECT! x\(award.multiplier)" : "PERFECT!"
             floatingLabels.append(FloatingLabel(
                 text: text,
@@ -1474,7 +1582,7 @@ final class GameSession: ObservableObject {
                 y: point.y - 46,
                 age: 0,
                 lifetime: 0.7,
-                color: award.multiplier > 1 ? UIColor(red: 1, green: 0.89, blue: 0.22, alpha: 1) : UIColor(red: 1, green: 0.36, blue: 0.75, alpha: 1),
+                color: award.multiplier > 1 ? UIColor(red: 1, green: 0.89, blue: 0.22, alpha: 1) : UIColor(red: 1, green: 0.72, blue: 0.2, alpha: 1),
                 size: award.multiplierIncreased ? 30 : 25,
                 tilt: perfectCatches.isMultiple(of: 2) ? -0.09 : 0.09
             ))
@@ -1592,14 +1700,21 @@ final class GameSession: ObservableObject {
         }
 
         if soundEnabled {
-            if GameRules.shouldPlay(now: now, lastPlayed: lastElementSoundTime, minimumGap: GameRules.minimumElementSoundGap) {
-                audio.play(tile.element.catchEffect, volume: 0.25, vary: true)
-                lastElementSoundTime = now
-            }
-            // The rising tune is the Perfect reward: each Perfect plays the next note.
+            // The hit itself: the tile's own element at 0.7, which is the sound
+            // of the contact and plays on every catch.
+            audio.play(tile.element.catchEffect, volume: 0.7, vary: true)
+            lastElementSoundTime = now
+            // The Perfect tune is a ladder: 0, 2, 4, 7, 9, 12 semitones up the
+            // chain, holding the top note until a Good starts it over.
             if quality == .perfect,
                GameRules.shouldPlay(now: now, lastPlayed: lastCatchToneTime, minimumGap: GameRules.minimumCatchToneGap) {
-                audio.playTone(frequency: GameRules.catchFrequency(forCatch: perfectCatches, transposedBy: audio.catchToneSemitones), volume: 0.55)
+                audio.playTone(
+                    frequency: GameRules.perfectLadderFrequency(
+                        step: perfectStreak - 1,
+                        transposedBy: audio.catchToneSemitones
+                    ),
+                    volume: 0.55
+                )
                 lastCatchToneTime = now
             }
             if award.multiplierIncreased || speedingUp || themeChanged || streakMilestone || earnedShield {
@@ -1618,6 +1733,11 @@ final class GameSession: ObservableObject {
                 levelUp: award.multiplierIncreased || speedingUp || streakMilestone || earnedShield,
                 themeChanged: themeChanged
             ))
+            // A chained Perfect earns one extra tap at 6, 12 and 20 in a row,
+            // so a long chain is felt as well as heard.
+            if quality == .perfect, GameRules.chainTapStrengths.contains(perfectStreak) {
+                haptics.play(.chainTap)
+            }
         }
 
         // The scripted course's last tile was the gold one: it is caught with a
@@ -1732,11 +1852,12 @@ final class GameSession: ObservableObject {
         endReason = GameRules.endReason(for: cause)
         lastDeathTime = now
         lastFrameTime = now
-        // A missed tile shakes and flashes red; the scripted course's own
-        // finish is a warm ending, so it gets neither.
-        let isCourseFinish = cause == .completedCourse
-        deathFlashRemaining = isCourseFinish ? 0 : 0.30
-        deathShakeRemaining = isCourseFinish ? 0 : 0.34
+        // A missed tile dims the field for a moment; the scripted course's own
+        // finish and a run the player ended are quiet endings, so they get
+        // neither.
+        let isQuietFinish = cause == .completedCourse || cause == .endedRun
+        deathFlashRemaining = cause == .missedTile ? CGFloat(GameRules.missDimSeconds) : 0
+        deathShakeRemaining = 0
         isPaused = false
         pendingRound = nil
         revivePending = false
@@ -1766,11 +1887,11 @@ final class GameSession: ObservableObject {
             reviewPromptPending = true
         }
 
-        audio.stopMusic(dramatic: !isCourseFinish)
-        if soundEnabled, !isCourseFinish {
+        audio.stopMusic(dramatic: !isQuietFinish)
+        if soundEnabled, !isQuietFinish {
             audio.play(.gameOver, volume: 0.9)
         }
-        if hapticsEnabled, !isCourseFinish {
+        if hapticsEnabled, !isQuietFinish {
             haptics.play(.gameOver)
         }
         scheduleComebackReminder()
@@ -1825,6 +1946,16 @@ final class GameSession: ObservableObject {
         perfectFlashRemaining = max(0, perfectFlashRemaining - delta)
         themeFlashRemaining = max(0, themeFlashRemaining - delta)
         patternWarningRemaining = max(0, patternWarningRemaining - delta)
+        // The tiles answering a hit, and the rings Perfects throw off, live for
+        // the moment they were made for and are gone.
+        for index in catchFlashes.indices {
+            catchFlashes[index].age += delta
+        }
+        catchFlashes.removeAll { $0.age >= GameRules.hitPopSeconds }
+        for index in rings.indices {
+            rings[index].age += delta
+        }
+        rings.removeAll { $0.age >= GameRules.perfectRingSeconds }
         shieldFlashRemaining = max(0, shieldFlashRemaining - delta)
         let glowTarget: CGFloat = phase == .running ? min(1, CGFloat(multiplier - 1) / 2) : 0
         comboGlow += (glowTarget - comboGlow) * min(1, delta * 6)
@@ -2065,6 +2196,58 @@ final class GameSession: ObservableObject {
     /// The gold of the course's last tile: the tone the start screen's trophy
     /// and the score wear, so the finish reads as a reward.
     private static let courseGold = UIColor(red: 1, green: 0.82, blue: 0.20, alpha: 1)
+
+    /// The tile that was struck, flashing white and popping where it was: the
+    /// contact is seen on the tile itself rather than somewhere else on screen.
+    private func drawCatchFlashes(in context: CGContext) {
+        guard !catchFlashes.isEmpty else { return }
+        for flash in catchFlashes {
+            let popProgress = min(1, flash.age / GameRules.hitPopSeconds)
+            let scale = GameRules.hitPopScale - (GameRules.hitPopScale - 1) * popProgress
+            let rect = flash.rect.insetBy(
+                dx: -flash.rect.width * (scale - 1) / 2,
+                dy: -flash.rect.height * (scale - 1) / 2
+            )
+            let flashProgress = min(1, flash.age / GameRules.hitFlashSeconds)
+            let alpha = (1 - flashProgress) * 0.9
+            guard alpha > 0.01 else { continue }
+            context.saveGState()
+            context.setFillColor(UIColor.white.withAlphaComponent(alpha).cgColor)
+            let cornerRadius = min(16, rect.width * 0.20)
+            context.addPath(CGPath(
+                roundedRect: rect,
+                cornerWidth: cornerRadius,
+                cornerHeight: cornerRadius,
+                transform: nil
+            ))
+            context.fillPath()
+            context.restoreGState()
+        }
+    }
+
+    /// The ring a Perfect throws off: it grows out of the catch point over
+    /// 300 ms and fades as it goes.
+    private func drawPerfectRings(in context: CGContext) {
+        guard !reduceMotion, !rings.isEmpty, playSize.width > 0 else { return }
+        for ring in rings {
+            let progress = min(1, ring.age / GameRules.perfectRingSeconds)
+            let units = GameRules.perfectRingStartUnits
+                + (GameRules.perfectRingEndUnits - GameRules.perfectRingStartUnits) * progress
+            let ringRadius = units / 100 * playSize.width
+            let alpha = (1 - progress) * 0.85
+            guard alpha > 0.01 else { continue }
+            context.saveGState()
+            context.setStrokeColor(UIColor(red: 1, green: 0.78, blue: 0.24, alpha: alpha).cgColor)
+            context.setLineWidth(3)
+            context.strokeEllipse(in: CGRect(
+                x: ring.x - ringRadius,
+                y: ring.y - ringRadius,
+                width: ringRadius * 2,
+                height: ringRadius * 2
+            ))
+            context.restoreGState()
+        }
+    }
 
     /// A cyan ring around the orb while its save is armed, breathing gently so
     /// it reads as a shield and not as another glow.

@@ -3,6 +3,12 @@ import UIKit
 
 /// Every buzz the game asks for.
 enum HapticEvent: Equatable, CaseIterable {
+    /// A tile caught off centre: the light tap of the hit itself.
+    case hitLight
+    /// A dead-centre hit: the same tap, firmer and brighter.
+    case hitPerfect
+    /// The extra tap a chained Perfect earns at 6, 12 and 20 in a row.
+    case chainTap
     /// The orb hits a tile.
     case tileCatch
     /// A dead-centre hit.
@@ -163,6 +169,16 @@ final class GameHaptics: HapticPlaying {
 
     nonisolated static func pattern(for event: HapticEvent) throws -> CHHapticPattern {
         switch event {
+        case .hitLight:
+            // The hit itself: light (0.55) and soft-edged (0.6), so a fast run
+            // of catches reads as taps rather than as a rattle.
+            return try CHHapticPattern(events: [tap(0.55, 0.6)], parameters: [])
+        case .hitPerfect:
+            // A centre hit: the same tap, firmer and brighter.
+            return try CHHapticPattern(events: [tap(0.85, 0.8)], parameters: [])
+        case .chainTap:
+            // The extra tap a chain earns, right behind the hit.
+            return try CHHapticPattern(events: [tap(0.9, 0.95, at: 0.07)], parameters: [])
         case .tileCatch:
             // A solid "tock" on every hit.
             return try CHHapticPattern(events: [tap(0.85, 0.45)], parameters: [])
@@ -195,10 +211,10 @@ final class GameHaptics: HapticPlaying {
 
     private func playFallback(_ event: HapticEvent) {
         switch event {
-        case .tileCatch, .menuTap:
+        case .hitLight, .tileCatch, .menuTap:
             fallbackTap.impactOccurred(intensity: 1)
             fallbackTap.prepare()
-        case .perfect, .levelUp, .switchedOn:
+        case .hitPerfect, .chainTap, .perfect, .levelUp, .switchedOn:
             fallbackRigid.impactOccurred(intensity: 1)
             fallbackRigid.prepare()
         case .themeChange, .gameOver:

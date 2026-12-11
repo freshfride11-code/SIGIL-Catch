@@ -88,8 +88,9 @@ struct RoundTests {
         // The tiles are held, but the hand still owns the orb: a drag during the
         // count moves it, and the field is drawn while it moves.
         let startX = session.ballX
-        let targetX: CGFloat = startX < size.width / 2 ? size.width - 60 : 60
-        session.moveTouch(x: targetX, size: size)
+        let targetX: CGFloat = startX < size.width / 2 ? size.width - 90 : 90
+        var steering = DragSteering(startX: startX, size: size)
+        steering.steer(session, toward: targetX)
         var frames = 0
         while frames < 40 && abs(session.ballX - targetX) > 1 {
             now += 1.0 / 60.0

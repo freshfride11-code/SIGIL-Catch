@@ -142,18 +142,26 @@ struct SIGIL_CatchTests {
         session.beginTouch(x: 100, size: size, now: 0, seed: 7)
         session.endTouch(now: 0)
         let seed = session.currentRunSeed
+        let ballXAtPause = session.ballX
 
+        // The touch takes the run back, and the drag starts from where the orb
+        // was left: the orb does not jump to the finger.
         session.beginTouch(x: 300, size: size, now: 0.05, seed: 99)
-        session.moveTouch(x: 300, size: size)
+        var steering = DragSteering(startX: 300, size: size)
         var now: TimeInterval = 0.05
-        for _ in 0..<12 {
+        session.update(at: now, size: size)
+        #expect(abs(session.ballX - ballXAtPause) < 1)
+
+        // From there the thumb moves the orb, a little further than it travels.
+        steering.steer(session, toward: ballXAtPause + 120)
+        for _ in 0..<30 {
             now += 1.0 / 60.0
             session.update(at: now, size: size)
         }
 
         #expect(session.phase == .running)
         #expect(session.currentRunSeed == seed)
-        #expect(abs(session.ballX - 300) < 1)
+        #expect(abs(session.ballX - (ballXAtPause + 120)) < 4)
     }
 
     @Test func runStartsSlowAndSpeedsUpGradually() {
@@ -256,15 +264,83 @@ struct SIGIL_CatchTests {
     }
 
     @Test func ballFollowEasesTowardTheFingerWithoutSnappingOrOvershooting() {
+        // A 45 ms time constant: a frame gets a little under a third of the way.
         let firstFrame = GameRules.easedPosition(current: 0, target: 100, delta: 1.0 / 60.0)
-        #expect(firstFrame > 45)
-        #expect(firstFrame < 100)
+        #expect(firstFrame > 25)
+        #expect(firstFrame < 45)
 
         let settled = (0..<120).reduce(CGFloat(0)) { position, _ in
             GameRules.easedPosition(current: position, target: 100, delta: 1.0 / 60.0)
         }
         #expect(settled <= 100)
         #expect(abs(settled - 100) < 0.01)
+    }
+
+    // MARK: Touch control
+
+    @Test func theThumbMovesTheOrbFurtherThanItTravels() {
+        let width: CGFloat = 390
+        let radius = GameRules.ballRadius(fieldWidth: width)
+        // Started with the orb in the middle and the thumb in the middle, a
+        // thumb that moves 40 points carries the orb 46.
+        let target = GameRules.dragTarget(
+            startBallX: 195,
+            startX: 195,
+            thumbX: 235,
+            fieldWidth: width,
+            radius: radius
+        )
+        #expect(abs(target - (195 + 40 * GameRules.dragGain)) < 0.5)
+    }
+
+    @Test func theOrbNeverLeavesTheField() {
+        let width: CGFloat = 390
+        let radius = GameRules.ballRadius(fieldWidth: width)
+        let far = GameRules.dragTarget(
+            startBallX: 195,
+            startX: 195,
+            thumbX: 100_000,
+            fieldWidth: width,
+            radius: radius
+        )
+        #expect(far <= width * GameRules.ballClampHigh + 0.5)
+        let near = GameRules.dragTarget(
+            startBallX: 195,
+            startX: 195,
+            thumbX: -100_000,
+            fieldWidth: width,
+            radius: radius
+        )
+        #expect(near >= width * GameRules.ballClampLow - 0.5)
+    }
+
+    @Test func theTopOfTheScreenIsNotTheField() {
+        // The score and the corner buttons live above the field, so a touch
+        // there never takes the orb.
+        #expect(!GameRules.isOnField(y: 100, fieldHeight: 844))
+        #expect(!GameRules.isOnField(y: 253, fieldHeight: 844))
+        #expect(GameRules.isOnField(y: 300, fieldHeight: 844))
+        #expect(GameRules.isOnField(y: 800, fieldHeight: 844))
+    }
+
+    @Test func aResumedRunEasesBackToItsPace() {
+        #expect(GameRules.resumeRamp(fraction: 0) == 0)
+        #expect(GameRules.resumeRamp(fraction: 0.5) == 0.5)
+        #expect(GameRules.resumeRamp(fraction: 1) == 1)
+        #expect(GameRules.resumeRamp(fraction: 2) == 1)
+    }
+
+    @Test func thePerfectTuneClimbsAndHoldsItsTopNote() {
+        let ladder = (0..<9).map { GameRules.perfectLadderFrequency(step: $0) }
+        #expect(ladder[0] == 261.63)
+        #expect(ladder[0] < ladder[1])
+        #expect(ladder[5] > ladder[4])
+        // Past the top of the ladder it holds rather than climbing on.
+        #expect(ladder[6] == ladder[5])
+        #expect(ladder[8] == ladder[5])
+        // In the music's key, the whole ladder moves by the same amount.
+        let shifted = GameRules.perfectLadderFrequency(step: 0, transposedBy: -4)
+        #expect(abs(shifted - 261.63 * pow(2, -4.0 / 12)) < 0.01)
     }
 
     @Test func bestScoreProgressStopsAtTheSavedRecord() {
@@ -617,11 +693,12 @@ struct SIGIL_CatchTests {
 
         let size = CGSize(width: 390, height: 844)
         session.beginTouch(x: 195, size: size, now: 0, seed: 5)
+        var steering = DragSteering(startX: 195, size: size)
         var now: TimeInterval = 0
         while session.phase == .running && session.tilesCaught < 4 && now < 30 {
             now += 1.0 / 120.0
             if let x = session.lowestTileCenterX(size: size) {
-                session.moveTouch(x: x, size: size)
+                steering.steer(session, toward: x)
             }
             session.update(at: now, size: size)
         }
@@ -651,12 +728,13 @@ struct SIGIL_CatchTests {
         let session = GameSession(defaults: defaults, haptics: haptics)
         let size = CGSize(width: 390, height: 844)
         session.beginTouch(x: 390 / 8, size: size, now: 0, seed: 11)
+        var steering = DragSteering(startX: 390 / 8, size: size)
         var now: TimeInterval = 0
         var maxMultiplier = 1
         while session.phase == .running && session.tilesCaught < tiles && now < 60 {
             now += 1.0 / 120.0
             if let x = session.lowestTileCenterX(size: size) {
-                session.moveTouch(x: x + offset, size: size)
+                steering.steer(session, toward: x + offset)
             }
             session.update(at: now, size: size)
             maxMultiplier = max(maxMultiplier, session.multiplier)
@@ -897,8 +975,8 @@ struct SIGIL_CatchTests {
     // MARK: Haptics
 
     @Test func eachCatchBuzzesOnceWithTheBiggestMomentWinning() {
-        #expect(GameRules.catchHaptic(quality: .good, levelUp: false, themeChanged: false) == .tileCatch)
-        #expect(GameRules.catchHaptic(quality: .perfect, levelUp: false, themeChanged: false) == .perfect)
+        #expect(GameRules.catchHaptic(quality: .good, levelUp: false, themeChanged: false) == .hitLight)
+        #expect(GameRules.catchHaptic(quality: .perfect, levelUp: false, themeChanged: false) == .hitPerfect)
         #expect(GameRules.catchHaptic(quality: .perfect, levelUp: true, themeChanged: false) == .levelUp)
         #expect(GameRules.catchHaptic(quality: .good, levelUp: true, themeChanged: true) == .themeChange)
     }
@@ -909,9 +987,12 @@ struct SIGIL_CatchTests {
         let (session, _) = autopilotRun(offset: 0, tiles: 30, defaults: defaults, haptics: haptics)
         #expect(session.hapticsEnabled)
         #expect(haptics.prepareCount >= 1)
-        #expect(haptics.played.count == session.tilesCaught)
-        #expect(haptics.played.contains(.perfect))
+        // One buzz a catch, plus the extra tap a chained Perfect earns at 6, 12
+        // and 20 in a row.
+        #expect(haptics.played.count >= session.tilesCaught)
+        #expect(haptics.played.contains(.hitPerfect))
         #expect(haptics.played.contains(.levelUp))
+        #expect(haptics.played.contains(.chainTap))
         #expect(haptics.played.filter { $0 == .themeChange }.count == session.themeChanges)
 
         let size = CGSize(width: 390, height: 844)
@@ -925,8 +1006,8 @@ struct SIGIL_CatchTests {
         let before = haptics.played.count
         let (offCentre, _) = autopilotRun(offset: 30, tiles: 10, defaults: defaults, haptics: haptics)
         #expect(offCentre.tilesCaught >= 10)
-        #expect(haptics.played.count - before == offCentre.tilesCaught)
-        #expect(haptics.played.suffix(offCentre.tilesCaught).filter { $0 == .tileCatch }.count >= 7)
+        #expect(haptics.played.count - before >= offCentre.tilesCaught)
+        #expect(haptics.played.suffix(offCentre.tilesCaught).filter { $0 == .hitLight }.count >= 7)
     }
 
     @MainActor @Test func theHapticsButtonSilencesBuzzesAndTurningItBackOnGivesASampleBuzz() {

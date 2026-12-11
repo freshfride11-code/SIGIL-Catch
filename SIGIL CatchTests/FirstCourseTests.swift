@@ -81,11 +81,12 @@ struct FirstCourseTests {
         session.beginTouch(x: size.width / 2, size: size, now: 0, seed: 7)
 
         // Steer to keep every tile: the course is short enough to autopilot.
+        var steering = DragSteering(startX: size.width / 2, size: size)
         var now: TimeInterval = 0
         while session.phase == .running && now < 90 {
             now += 1.0 / 120.0
             if let x = session.lowestTileCenterX(size: size) {
-                session.moveTouch(x: x, size: size)
+                steering.steer(session, toward: x)
             }
             session.update(at: now, size: size)
         }
@@ -104,11 +105,12 @@ struct FirstCourseTests {
         session.prepareFirstCourse()
         let size = phone
         session.beginTouch(x: size.width / 2, size: size, now: 0, seed: 7)
+        var steering = DragSteering(startX: size.width / 2, size: size)
         var now: TimeInterval = 0
         while session.phase == .running && now < 90 {
             now += 1.0 / 120.0
             if let x = session.lowestTileCenterX(size: size) {
-                session.moveTouch(x: x, size: size)
+                steering.steer(session, toward: x)
             }
             session.update(at: now, size: size)
         }

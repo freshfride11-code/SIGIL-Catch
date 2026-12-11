@@ -7,24 +7,87 @@ enum GameEndCause {
     case missedTile
     /// The scripted first course is finished: its last tile was caught.
     case completedCourse
+    /// The player ended the run themselves, from the pause.
+    case endedRun
 }
 
 enum GameEndReason: String, Equatable {
     case missed = "MISSED"
     case courseCompleted = "YOU'VE GOT IT"
+    case runEnded = "RUN ENDED"
 }
 
 enum GameRules {
     static let laneCount = 4
     static let restartDelay: TimeInterval = 0.45
     static let maximumFrameDelta: TimeInterval = 0.033
-    static let ballFollowResponse: CGFloat = 0.024
+    /// How long the orb takes to close most of the distance to where the hand
+    /// has asked it to go: a 45 ms time constant is a critically damped follow
+    /// with no overshoot, so the orb never rings around the finger.
+    static let ballFollowResponse: CGFloat = 0.045
+
+    /// The orb moves by this share of the thumb's own movement. The hand can
+    /// stay low and near the middle of the screen while the orb crosses the
+    /// whole field, which is what a fast game asks for.
+    static let dragGain: CGFloat = 1.15
+
+    /// The orb's centre stays this far inside the field, as a share of its
+    /// width: it is never pinned against an edge the tiles cannot reach from.
+    static let ballClampLow: CGFloat = 0.05
+    static let ballClampHigh: CGFloat = 0.95
+
+    /// A touch in the top 30% of the screen is the score and the corner
+    /// buttons, not the field: it never takes the orb.
+    static let ignoredTopShare: CGFloat = 0.3
+
+    /// After a pause, the tiles ramp from standing still back to full speed over
+    /// this long, so a resumed run does not jolt.
+    static let resumeRampSeconds: Double = 0.3
 
     static func easedPosition(current: CGFloat, target: CGFloat, delta: CGFloat) -> CGFloat {
         guard delta > 0 else { return current }
         let safeResponse = max(ballFollowResponse, 0.001)
         let progress = 1 - exp(-Double(delta / safeResponse))
         return current + (target - current) * CGFloat(progress)
+    }
+
+    // MARK: Hit feedback
+
+    /// The white flash a tile gives as it is struck, and the pop it does with
+    /// it: the flash is gone in 60 ms, the pop is back to its size in 120 ms.
+    static let hitFlashSeconds: CGFloat = 0.06
+    static let hitPopSeconds: CGFloat = 0.12
+    static let hitPopScale: CGFloat = 1.06
+
+    /// The ring a Perfect throws off the orb: it starts at 4 units and grows to
+    /// 14 over 300 ms, where a unit is a hundredth of the field's width.
+    static let perfectRingStartUnits: CGFloat = 4
+    static let perfectRingEndUnits: CGFloat = 14
+    static let perfectRingSeconds: CGFloat = 0.3
+
+    /// Sparks a catch throws, and how long they live.
+    static let goodSparkCount = 6
+    static let perfectSparkCount = 10
+    static let sparkLifeSeconds: CGFloat = 0.35
+
+    /// The Perfect tune climbs these semitones, one note per Perfect in a row,
+    /// and holds the last one until a Good starts it over.
+    static let perfectLadderSemitones: [Int] = [0, 2, 4, 7, 9, 12]
+
+    /// Chained Perfects that earn an extra tap on the hit.
+    static let chainTapStrengths: [Int] = [6, 12, 20]
+
+    /// How far a missed tile dims the field, and for how long. No shake: a miss
+    /// is a quiet end, not an explosion.
+    static let missDimAlpha: CGFloat = 0.25
+    static let missDimSeconds: CGFloat = 0.25
+
+    /// The note a Perfect in a row plays: the ladder above, held at its top, in
+    /// the music's key so a chain stays musical.
+    static func perfectLadderFrequency(step: Int, transposedBy semitones: Int = 0) -> Double {
+        let index = min(max(step, 0), perfectLadderSemitones.count - 1)
+        let semitone = perfectLadderSemitones[index] + semitones
+        return 261.63 * pow(2, Double(semitone) / 12)
     }
 
     // MARK: Pace
@@ -390,6 +453,8 @@ enum GameRules {
             return .missed
         case .completedCourse:
             return .courseCompleted
+        case .endedRun:
+            return .runEnded
         }
     }
 
@@ -825,7 +890,7 @@ extension GameRules {
     static func catchHaptic(quality: CatchQuality, levelUp: Bool, themeChanged: Bool) -> HapticEvent {
         if themeChanged { return .themeChange }
         if levelUp { return .levelUp }
-        return quality == .perfect ? .perfect : .tileCatch
+        return quality == .perfect ? .hitPerfect : .hitLight
     }
 }
 
@@ -844,6 +909,46 @@ extension GameRules {
 
     static func ballRadius(fieldWidth: CGFloat) -> CGFloat {
         min((fieldWidth / CGFloat(laneCount)) * 0.28, 34)
+    }
+
+    /// Where the orb's centre is allowed to sit across the field: a share of the
+    /// field's width, which keeps it clear of both edges whatever its size. This
+    /// is the drag's own limit, and the radius is clamped to it as well, so a
+    /// narrow field never produces a range that runs backwards.
+    static func clampedBallX(_ x: CGFloat, fieldWidth: CGFloat, radius: CGFloat) -> CGFloat {
+        let low = max(radius, fieldWidth * ballClampLow)
+        let high = min(fieldWidth - radius, fieldWidth * ballClampHigh)
+        guard high >= low else { return fieldWidth / 2 }
+        return min(max(x, low), high)
+    }
+
+    /// The orb's target for a thumb at `x` that started at `startX` while the
+    /// orb was at `startBallX`. The orb moves by the thumb's own movement times
+    /// the drag gain, so the hand never has to travel the whole field.
+    static func dragTarget(
+        startBallX: CGFloat,
+        startX: CGFloat,
+        thumbX: CGFloat,
+        fieldWidth: CGFloat,
+        radius: CGFloat
+    ) -> CGFloat {
+        let moved = startBallX + (thumbX - startX) * dragGain
+        return clampedBallX(moved, fieldWidth: fieldWidth, radius: radius)
+    }
+
+    /// True when a touch at this height is on the field rather than on the score
+    /// and the corner buttons above it.
+    static func isOnField(y: CGFloat, fieldHeight: CGFloat) -> Bool {
+        guard fieldHeight > 0 else { return true }
+        return y >= fieldHeight * ignoredTopShare
+    }
+
+    /// How much of full speed the tiles fall at, `ramp` seconds into a run that
+    /// has just been resumed: 0 is standing still, 1 is the run's own pace.
+    static func resumeRamp(fraction: Double) -> CGFloat {
+        guard fraction > 0 else { return 0 }
+        guard fraction < 1 else { return 1 }
+        return CGFloat(fraction)
     }
 
     /// Centre y of the "Hold to start" prompt: below the orb with `startPromptGap`

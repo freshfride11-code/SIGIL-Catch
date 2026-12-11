@@ -413,6 +413,7 @@ final class GameAudio {
         tempo.rate = tempoRate(for: targetMix, in: arrangement)
         musicMixer.outputVolume = Self.musicVolume
         musicFadeOutRemaining = nil
+        isMusicPaused = false
 
         // All layers start on the same sample so they stay locked together.
         let startTime = AVAudioTime(hostTime: mach_absolute_time() + AVAudioTime.hostTime(forSeconds: 0.06))
@@ -559,6 +560,7 @@ final class GameAudio {
         }
         musicFadeOutRemaining = nil
         isMusicPlaying = false
+        isMusicPaused = false
         musicMixer.outputVolume = Self.musicVolume
         round = 1
     }
@@ -571,6 +573,9 @@ final class GameAudio {
     /// returns: it does nothing while the music is playing.
     func resumeMusicIfNeeded() {
         guard wantsMusicToPlay else { return }
+        // A paused run keeps its music held: a route change, a call ending or
+        // the app coming back must not start the song over a stopped field.
+        guard !isMusicPaused else { return }
         // The session is woken first: iOS deactivates it while the app is away,
         // and the engine then reports running while the run plays to silence —
         // which only a restart of the app brought back.
@@ -587,11 +592,18 @@ final class GameAudio {
         }
     }
 
+    /// True while a paused run has the music held: nothing starts it again
+    /// until the run says so, whatever the audio session does in the meantime.
+    private(set) var isMusicPaused = false
+
     /// Holds the music where it is for a paused run: the players pause on the
     /// sample they are on, so the music picks up where it stopped rather than
-    /// starting the round's part again.
+    /// starting the round's part again. The music bus is silenced too, so a
+    /// player that is scheduled behind the pause cannot be heard either.
     func pauseMusic() {
-        guard isMusicPlaying else { return }
+        guard wantsMusicToPlay else { return }
+        isMusicPaused = true
+        musicMixer.outputVolume = 0
         for player in stemPlayers.values {
             player.pause()
         }
@@ -600,6 +612,12 @@ final class GameAudio {
     /// Carries the music on from the sample it was paused on, so a pause never
     /// cuts the round's part short.
     func resumePausedMusic() {
+        guard isMusicPaused else {
+            resumeMusicIfNeeded()
+            return
+        }
+        isMusicPaused = false
+        musicMixer.outputVolume = Self.musicVolume
         guard wantsMusicToPlay, isMusicPlaying, engine.isRunning else {
             resumeMusicIfNeeded()
             return

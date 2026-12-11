@@ -412,17 +412,22 @@ final class GameSession: ObservableObject {
     /// normally do: nothing new falls, the run carries on, and the field is
     /// prepared for the next round only once the last tile is caught or has
     /// passed the orb, so no tile is wiped in front of the player.
-    private func beginRound(_ round: Int) {
+    ///
+    /// The next round is this run's round plus one, never a number the music
+    /// hands over: a track that is restarted under a run counts its parts from
+    /// one again, and a round that read two twice would be no round at all.
+    func beginRound() {
         // The scripted first course is one short lesson with its own pace: the
         // song's rounds do not break into it, so the 18 tiles run through at
         // the pace they were written at.
         guard phase == .running, !isFirstCourseRun,
               roundBreakRemaining == 0, pendingRound == nil else { return }
+        let next = round + 1
         guard !tiles.isEmpty else {
-            startRoundBreak(round)
+            startRoundBreak(next)
             return
         }
-        pendingRound = round
+        pendingRound = next
         distanceToNextSpawn = 0
     }
 
@@ -513,8 +518,11 @@ final class GameSession: ObservableObject {
         // ready before the player can tap.
         audio.onLoaded = { [weak self] in self?.audioReady = true }
         // The song's parts play one after another: at each hand-over the run
-        // shakes, says get ready for the next round and speeds up with it.
-        audio.onRoundChanged = { [weak self] round in self?.beginRound(round) }
+        // shakes, says get ready for the next round and speeds up with it. The
+        // run counts its own rounds rather than taking the music's number: the
+        // music starts again at one whenever it is restarted under a run, and a
+        // round is a round of this run, not of the track's own count.
+        audio.onRoundChanged = { [weak self] _ in self?.beginRound() }
         if audio.isLoaded { audioReady = true }
     }
 
@@ -861,6 +869,17 @@ final class GameSession: ObservableObject {
         // pause never costs the run a tile or a moment of the song.
         guard !isPaused else { return }
 
+        // The orb follows the hand whenever the run is on screen. A celebration
+        // or a round breather holds the tiles, never the player's control of the
+        // orb: waiting for the next round is still playing, and the orb is the
+        // one thing the hand owns the whole time.
+        let delta = CGFloat(dt)
+        let previousBallX = ballX
+        if phase == .running {
+            ballX = GameRules.easedPosition(current: ballX, target: targetBallX, delta: delta)
+            updateBallTrail(from: previousBallX, to: ballX)
+        }
+
         // A celebration holds the run for its breather: the field is empty and
         // nothing falls, so no tile behind the popup can end the run it
         // celebrates. A hundred thousand is a banner over a run that carries on.
@@ -907,11 +926,6 @@ final class GameSession: ObservableObject {
             }
             return
         }
-
-        let delta = CGFloat(dt)
-        let previousBallX = ballX
-        ballX = GameRules.easedPosition(current: ballX, target: targetBallX, delta: delta)
-        updateBallTrail(from: previousBallX, to: ballX)
 
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
@@ -1175,8 +1189,12 @@ final class GameSession: ObservableObject {
     var isFieldMoving: Bool {
         switch phase {
         case .running:
-            guard !isPaused, !isSuspended,
-                  reviveCountdownRemaining == 0,
+            guard !isPaused, !isSuspended else { return false }
+            // The orb follows the hand even while the tiles are held for a
+            // breather, so the field is drawn while it is on its way to the
+            // finger rather than left where it was.
+            if abs(targetBallX - ballX) > 0.5 { return true }
+            guard reviveCountdownRemaining == 0,
                   roundBreakRemaining == 0 else { return false }
             if let celebration, celebration.holdsTheRun { return false }
             return true

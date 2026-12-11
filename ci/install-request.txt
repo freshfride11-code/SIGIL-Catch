@@ -7,4 +7,5 @@ as a GitHub release, and prints an install link in the run's summary.
 It exists because GitHub's phone layout has no Run workflow button. Open this
 file on github.com, tap the pencil, change a character, and commit to main.
 
-Last build asked for: the export check now reads the app out of the .ipa.
+Last build asked for: a pause now silences the music, the orb keeps moving
+during a round's breather, and a round number never repeats.

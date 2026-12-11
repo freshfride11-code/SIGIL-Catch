@@ -1,0 +1,8 @@
+Change this file and commit to main to start an "Install on iPhone" build.
+
+The build is the same one the workflow's Run workflow button starts: it archives
+SIGIL Catch signed for the iPhones registered with the team, publishes the .ipa
+as a GitHub release, and prints an install link in the run's summary.
+
+It exists because GitHub's phone layout has no Run workflow button. Open this
+file on github.com, tap the pencil, change a character, and commit to main.

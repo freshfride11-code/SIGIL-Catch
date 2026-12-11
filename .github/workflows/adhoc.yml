@@ -34,6 +34,12 @@ on:
         description: "Optional: register this iPhone's UDID with Apple before building."
         required: false
         default: ""
+  # The Run workflow button is not on GitHub's phone layout, so a commit to this
+  # one file starts the same build: open ci/install-request.txt on github.com,
+  # tap the pencil, change anything and commit to main.
+  push:
+    paths:
+      - "ci/install-request.txt"
 
 permissions:
   contents: write

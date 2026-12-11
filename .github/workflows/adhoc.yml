@@ -1,0 +1,291 @@
+# Builds SIGIL Catch as an Ad Hoc .ipa for the iPhones registered with this team
+# and publishes it as a GitHub release with its OTA manifest, so the phone
+# installs it from a link in Safari. Nothing is uploaded to App Store Connect and
+# nothing goes to Beta App Review: the build is signed for the devices it names
+# and installs straight from the release.
+#
+# Run it from GitHub (Actions > "Install on iPhone" > Run workflow) and open the
+# install link the run prints, on the phone.
+#
+# An iPhone only installs a build whose provisioning profile lists its UDID, so
+# the device has to be registered with Apple first. The run reads the team's
+# registered devices and stops with their names and UDIDs when there are none;
+# fill in the run's udid box to register one from here.
+#
+# Needs the same three repository secrets as TestFlight (Settings > Secrets and
+# variables > Actions), with the Admin role on the key:
+#   ASC_KEY_ID     - App Store Connect API key id (10 characters)
+#   ASC_ISSUER_ID  - App Store Connect issuer id (UUID)
+#   ASC_KEY_P8     - full text of the AuthKey_<id>.p8 file
+#
+# Note: this run makes its own Apple Distribution certificate, and
+# ci/distribution-signing.sh revokes the account's other distribution
+# certificates first. A stored SIGN_CERT_P12 is not used here.
+name: Install on iPhone
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Build number (CFBundleVersion). Leave empty to use a timestamp."
+        required: false
+        default: ""
+      udid:
+        description: "Optional: register this iPhone's UDID with Apple before building."
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+concurrency:
+  group: adhoc
+  cancel-in-progress: false
+
+jobs:
+  adhoc:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      PROJECT: "SIGIL Catch.xcodeproj"
+      SCHEME: "Ballaster"
+      TEAM_ID: "24TJHWVK8T"
+      BUNDLE_IDENTIFIER: "com.allentackie.ballastergame"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check secrets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          missing=0
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8; do
+            if [ -z "${!v}" ]; then echo "::error::Repository secret $v is not set"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+          [ -n "$XCODE" ] || XCODE=/Applications/Xcode.app
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Register this iPhone
+        if: ${{ inputs.udid != '' }}
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          bash ci/register-device.sh "${{ inputs.udid }}"
+
+      - name: Register the app's capabilities
+        # An Ad Hoc profile can only carry entitlements the app's bundle id has,
+        # and Apple's API has no name for the Group Activities capability the
+        # game's SharePlay uses. Xcode is the one client that can register it, so
+        # the app is built once for a device here first.
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          bash ci/register-capabilities.sh
+
+      - name: Make an Ad Hoc certificate and profile
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          PROFILE_TYPE: IOS_APP_ADHOC
+        run: |
+          set -o pipefail
+          bash ci/distribution-signing.sh
+
+      - name: Pick build number
+        run: |
+          BUILD="${{ inputs.build_number }}"
+          if [ -z "$BUILD" ]; then BUILD=$(date -u +%Y%m%d%H%M); fi
+          echo "BUILD_NUMBER=$BUILD" >> "$GITHUB_ENV"
+          echo "Build number: $BUILD"
+
+      - name: Archive
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          echo "Signing with the Ad Hoc profile: $SIGN_PROFILE_NAME"
+          xcodebuild archive \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/Ballaster.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            DEVELOPMENT_TEAM="$TEAM_ID" \
+            CODE_SIGN_STYLE=Manual \
+            "PROVISIONING_PROFILE_SPECIFIER=$SIGN_PROFILE_NAME" \
+            "CODE_SIGN_IDENTITY=Apple Distribution" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            | tee "$RUNNER_TEMP/archive.log" | grep -E "error|warning: .*sign|ARCHIVE" || true
+          test -d "$RUNNER_TEMP/Ballaster.xcarchive" || { tail -200 "$RUNNER_TEMP/archive.log"; exit 1; }
+
+      - name: Export the .ipa
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          # The export options name the Ad Hoc profile this run made, which the
+          # build number is part of, so they are written here rather than kept in
+          # the repository. Manual signing keeps the export on that profile
+          # instead of letting Xcode reach for an App Store one.
+          cat > "$RUNNER_TEMP/AdHocExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>release-testing</string>
+            <key>destination</key>
+            <string>export</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>$TEAM_ID</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>$BUNDLE_IDENTIFIER</key>
+              <string>$SIGN_PROFILE_NAME</string>
+            </dict>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/Ballaster.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/AdHocExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            2>&1 | tee "$RUNNER_TEMP/export.log"
+          IPA=$(ls "$RUNNER_TEMP/export/"*.ipa 2>/dev/null | head -1)
+          [ -n "$IPA" ] || { echo "::error::No .ipa was exported."; tail -120 "$RUNNER_TEMP/export.log"; exit 1; }
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+          echo "Exported $(basename "$IPA") ($(du -h "$IPA" | cut -f1))"
+          # What the phone will check before it installs: the profile must list
+          # the device, and the build must not be a development one.
+          APP=$(ls -d "$RUNNER_TEMP/export/Payload/"*.app | head -1)
+          if [ -d "$APP" ]; then
+            codesign -dvvv "$APP" 2>&1 | grep -E "Authority|TeamIdentifier" || true
+            if [ -f "$APP/embedded.mobileprovision" ]; then
+              security cms -D -i "$APP/embedded.mobileprovision" > "$RUNNER_TEMP/profile.plist" 2>/dev/null || true
+              echo "Profile: $(plutil -extract Name raw "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo '?')"
+              echo "Devices in the profile: $(plutil -extract ProvisionedDevices raw "$RUNNER_TEMP/profile.plist" 2>/dev/null | grep -c '<string>' || echo 0)"
+            fi
+          fi
+
+      - name: Publish the .ipa with its install manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="adhoc-$BUILD_NUMBER"
+          ASSET="SIGIL-Catch-$BUILD_NUMBER.ipa"
+          cp "$IPA" "$RUNNER_TEMP/$ASSET"
+          IPA_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
+          MANIFEST_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/manifest.plist"
+          cat > "$RUNNER_TEMP/manifest.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>items</key>
+            <array>
+              <dict>
+                <key>assets</key>
+                <array>
+                  <dict>
+                    <key>kind</key>
+                    <string>software-package</string>
+                    <key>url</key>
+                    <string>$IPA_URL</string>
+                  </dict>
+                </array>
+                <key>metadata</key>
+                <dict>
+                  <key>bundle-identifier</key>
+                  <string>$BUNDLE_IDENTIFIER</string>
+                  <key>bundle-version</key>
+                  <string>$BUILD_NUMBER</string>
+                  <key>kind</key>
+                  <string>software</string>
+                  <key>title</key>
+                  <string>SIGIL Catch</string>
+                </dict>
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          PLIST
+          # A re-run of the same build number replaces the release it made.
+          gh release delete "$TAG" --yes >/dev/null 2>&1 || true
+          gh release create "$TAG" "$RUNNER_TEMP/$ASSET" "$RUNNER_TEMP/manifest.plist" \
+            --title "SIGIL Catch $BUILD_NUMBER" \
+            --notes "Ad Hoc build $BUILD_NUMBER for the registered iPhones. Install it from the run's summary, or open the install link below in Safari on the phone."
+          ENCODED=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$MANIFEST_URL")
+          echo "INSTALL_LINK=itms-services://?action=download-manifest&url=$ENCODED" >> "$GITHUB_ENV"
+          echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+
+      - name: Print the install link
+        run: |
+          {
+            echo "## SIGIL Catch $BUILD_NUMBER is ready to install"
+            echo ""
+            echo "On the iPhone: copy the link below, open **Safari**, paste it into the"
+            echo "address bar and go. iOS asks whether to install the app; say yes, then"
+            echo "open it from the Home Screen."
+            echo ""
+            echo '```'
+            echo "$INSTALL_LINK"
+            echo '```'
+            echo ""
+            echo "The .ipa itself: https://github.com/$GITHUB_REPOSITORY/releases/tag/adhoc-$BUILD_NUMBER"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Install link: $INSTALL_LINK"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: adhoc-logs
+          path: |
+            ${{ runner.temp }}/archive.log
+            ${{ runner.temp }}/capabilities.log
+            ${{ runner.temp }}/export.log
+          if-no-files-found: ignore
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

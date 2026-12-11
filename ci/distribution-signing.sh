@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Creates the Apple Distribution certificate and App Store provisioning profile
-# this account needs, straight through the App Store Connect API, so a run on a
-# fresh cloud Mac signs a TestFlight build without anyone owning a Mac.
+# Creates the Apple Distribution certificate and provisioning profile this
+# account needs, straight through the App Store Connect API, so a run on a
+# fresh cloud Mac signs a build without anyone owning a Mac.
 #
 # It also stops before the archive when the app has no record in App Store
 # Connect: a registered bundle id alone cannot take an upload, and the export
@@ -9,6 +9,11 @@
 #
 # Needs ASC_KEY_ID, ASC_ISSUER_ID and ASC_KEY_PATH, set by the workflow, and an
 # Admin role on that key. Leaves SIGN_PROFILE_NAME for the archive step.
+#
+# PROFILE_TYPE picks what the profile is for: IOS_APP_STORE (the default) for a
+# TestFlight upload, or IOS_APP_ADHOC for a build an iPhone installs straight
+# from a link. An Ad Hoc profile names the devices it may install on, so the
+# team's registered iPhones are read here and the run stops if there are none.
 #
 # Every step says what it is doing and prints Apple's own answer, so a failure
 # names its cause instead of ending with an exit code.
@@ -19,8 +24,13 @@ source "$(dirname "$0")/asc-api.sh"
 
 BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.allentackie.ballastergame}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
+PROFILE_TYPE="${PROFILE_TYPE:-IOS_APP_STORE}"
 KEYCHAIN="$RUNNER_TEMP/distribution.keychain-db"
-PROFILE_NAME="SIGIL Catch App Store $BUILD_NUMBER"
+case "$PROFILE_TYPE" in
+  IOS_APP_ADHOC) PROFILE_LABEL="Ad Hoc" ;;
+  *) PROFILE_LABEL="App Store" ;;
+esac
+PROFILE_NAME="SIGIL Catch $PROFILE_LABEL $BUILD_NUMBER"
 
 # 1. A key and its request, made here, so the certificate can sign here.
 say "Making a certificate request"
@@ -138,23 +148,25 @@ security find-identity -v -p codesigning "$KEYCHAIN" || true
 security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "Apple Distribution" \
   || die "The distribution certificate could not be installed in the keychain. Identities: $(security find-identity -v -p codesigning "$KEYCHAIN" 2>&1)"
 
-# 4. The app's own App Store profile, using that certificate.
+# 4. The app's own profile, using that certificate.
 say "Looking up the app's bundle id"
 api GET "/bundleIds?filter%5Bidentifier%5D=$BUNDLE_IDENTIFIER"
 BUNDLE_ID=$(json_field "$ANSWER" data.0.id)
 [ -n "$BUNDLE_ID" ] || die "The app ($BUNDLE_IDENTIFIER) is not in App Store Connect: $(head -c 400 "$ANSWER" 2>/dev/null)"
 
-# 4b. A registered bundle id is not an app record. The export looks the app
-# up by its bundle id and stops with "App record ... not found" without one,
-# so the account's records are named here, before anything is archived.
-make_token
-say "Looking up the app record for $BUNDLE_IDENTIFIER"
-api GET "/apps?filter%5BbundleId%5D=$BUNDLE_IDENTIFIER&limit=1"
-APP_ID=$(json_field "$ANSWER" data.0.id)
-if [ -z "$APP_ID" ]; then
-  say "App records this key can see"
-  api GET '/apps?fields%5Bapps%5D=bundleId&limit=200'
-  python3 - "$ANSWER" <<'PY' || true
+# 4b. A registered bundle id is not an app record. An App Store export looks the
+# app up by its bundle id and stops with "App record ... not found" without one,
+# so the account's records are named here, before anything is archived. An Ad
+# Hoc build is installed from a link and uploaded nowhere, so it needs none.
+if [ "$PROFILE_TYPE" = "IOS_APP_STORE" ]; then
+  make_token
+  say "Looking up the app record for $BUNDLE_IDENTIFIER"
+  api GET "/apps?filter%5BbundleId%5D=$BUNDLE_IDENTIFIER&limit=1"
+  APP_ID=$(json_field "$ANSWER" data.0.id)
+  if [ -z "$APP_ID" ]; then
+    say "App records this key can see"
+    api GET '/apps?fields%5Bapps%5D=bundleId&limit=200'
+    python3 - "$ANSWER" <<'PY' || true
 import json, sys
 try:
     for app in json.load(open(sys.argv[1])).get("data", []):
@@ -163,18 +175,65 @@ try:
 except Exception:
     pass
 PY
-  die "No app record uses $BUNDLE_IDENTIFIER, so the export would stop with \"App record not found\". Open App Store Connect > Apps > +, choose iOS, name it Ballaster, give it this bundle id and a new SKU, then run this again."
+    die "No app record uses $BUNDLE_IDENTIFIER, so the export would stop with \"App record not found\". Open App Store Connect > Apps > +, choose iOS, name it Ballaster, give it this bundle id and a new SKU, then run this again."
+  fi
+  say "App record $APP_ID is $BUNDLE_IDENTIFIER"
 fi
-say "App record $APP_ID is $BUNDLE_IDENTIFIER"
 
 make_token
-say "Asking for an App Store profile"
-api POST /profiles \
-  "{\"data\":{\"type\":\"profiles\",\"attributes\":{\"name\":\"$PROFILE_NAME\",\"profileType\":\"IOS_APP_STORE\"},\"relationships\":{\"bundleId\":{\"data\":{\"type\":\"bundleIds\",\"id\":\"$BUNDLE_ID\"}},\"certificates\":{\"data\":[{\"type\":\"certificates\",\"id\":\"$CERT_ID\"}]}}}}"
+say "Asking for an $PROFILE_LABEL profile"
+# An Ad Hoc profile installs only on the iPhones the team has registered, so
+# they are read here and the run stops before anything is built when none are.
+DEVICES_JSON="[]"
+if [ "$PROFILE_TYPE" = "IOS_APP_ADHOC" ]; then
+  make_token
+  say "Reading the iPhones registered with this team"
+  api GET '/devices?limit=200'
+  python3 - "$ANSWER" <<'PY' || true
+import json, sys
+try:
+    for device in json.load(open(sys.argv[1])).get("data", []):
+        attributes = device.get("attributes", {})
+        print(f"    {attributes.get('name', '?')} — {attributes.get('udid', '?')} — {attributes.get('status', '?')}")
+except Exception:
+    pass
+PY
+  DEVICES_JSON=$(python3 - "$ANSWER" <<'PY'
+import json, sys
+try:
+    devices = json.load(open(sys.argv[1])).get("data", [])
+except Exception:
+    devices = []
+print(json.dumps([{"type": "devices", "id": device.get("id", "")} for device in devices]))
+PY
+)
+  [ "$DEVICES_JSON" != "[]" ] \
+    || die "No iPhone is registered with this team, so an Ad Hoc build would install nowhere. Register the phone's UDID at developer.apple.com > Certificates, Identifiers & Profiles > Devices, or run this workflow again with the udid filled in."
+fi
+PROFILE_BODY=$(python3 - "$PROFILE_NAME" "$PROFILE_TYPE" "$BUNDLE_ID" "$CERT_ID" "$DEVICES_JSON" <<'PY'
+import json, sys
+name, kind, bundle, certificate, devices = sys.argv[1:6]
+relationships = {
+    "bundleId": {"data": {"type": "bundleIds", "id": bundle}},
+    "certificates": {"data": [{"type": "certificates", "id": certificate}]},
+}
+registered = json.loads(devices)
+if registered:
+    relationships["devices"] = {"data": registered}
+print(json.dumps({
+    "data": {
+        "type": "profiles",
+        "attributes": {"name": name, "profileType": kind},
+        "relationships": relationships,
+    }
+}))
+PY
+)
+api POST /profiles "$PROFILE_BODY"
 PROFILE_ID=$(json_field "$ANSWER" data.id)
 PROFILE_CONTENT=$(json_field "$ANSWER" data.attributes.profileContent)
 [ -n "$PROFILE_ID" ] && [ -n "$PROFILE_CONTENT" ] \
-  || die "No App Store profile could be made. Apple said: $(head -c 400 "$ANSWER" 2>/dev/null)"
+  || die "No $PROFILE_LABEL profile could be made. Apple said: $(head -c 400 "$ANSWER" 2>/dev/null)"
 
 mkdir -p "$HOME/Library/MobileDevice/Provisioning Profiles"
 printf '%s' "$PROFILE_CONTENT" | base64 -D \

@@ -165,6 +165,15 @@ struct ContentView: View {
                                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
 
+                        // The Perfects in a row, under the multiplier: it pops
+                        // with every one, so a chain is seen climbing rather
+                        // than only felt in the hand.
+                        if game.phase == .running && game.perfectStreak > 1 {
+                            perfectStreakBadge
+                                .padding(.top, 6)
+                                .transition(.scale(scale: 0.6).combined(with: .opacity))
+                        }
+
                         // A run pauses when the finger lifts. The pause sits
                         // under the score and the best, so it never covers
                         // them, and its banner is only shown once it has a
@@ -520,6 +529,34 @@ struct ContentView: View {
             .rotationEffect(.degrees(gold ? 4 : -4))
             .id(game.multiplier)
             .accessibilityLabel("Combo multiplier \(game.multiplier)")
+    }
+
+    /// The Perfects in a row, on their own pill under the multiplier: it pops
+    /// with every one and turns gold at five, and a Good takes it away, so the
+    /// chain is seen climbing rather than only felt in the hand.
+    private var perfectStreakBadge: some View {
+        let hot = game.perfectStreak >= 5
+        let color = hot ? ArcadePalette.yellow : ArcadePalette.cyan
+        return HStack(spacing: 5) {
+            Image(systemName: "sparkles")
+                .font(.system(size: 12, weight: .black))
+            Text(verbatim: "PERFECT x\(game.perfectStreak)")
+                .font(GameFonts.display(16))
+                .tracking(1)
+        }
+        .foregroundStyle(ArcadePalette.ink)
+        .padding(.horizontal, 13)
+        .padding(.vertical, 5)
+        .background(color, in: Capsule())
+        .overlay(Capsule().stroke(ArcadePalette.ink, lineWidth: 2.5))
+        .compositingGroup()
+        .shadow(color: ArcadePalette.ink, radius: 0, x: 0, y: 3)
+        .shadow(color: color.opacity(0.7), radius: 12)
+        .rotationEffect(.degrees(hot ? 3 : -3))
+        // Every Perfect pops the pill, so the count is felt as it climbs.
+        .scaleEffect(game.streakPulse.isMultiple(of: 2) ? 1 : GameRules.streakPopScale)
+        .animation(.spring(response: 0.18, dampingFraction: 0.42), value: game.streakPulse)
+        .accessibilityLabel("\(game.perfectStreak) Perfects in a row")
     }
 
     /// The round's number on its own, for the rounds that do not count down:

@@ -97,6 +97,14 @@ private struct PerfectRing {
     var age: CGFloat
 }
 
+/// The lane a Perfect landed in, washing in the look's own accent for a moment,
+/// so the chain is read on the field as well as on the tile that was struck.
+private struct LaneFlash {
+    let lane: Int
+    var age: CGFloat
+    let color: UIColor
+}
+
 /// "PERFECT" / "x2" text that pops up where a tile was caught.
 private struct FloatingLabel {
     let text: String
@@ -128,6 +136,8 @@ final class GameSession: ObservableObject {
     @Published private(set) var screenShakeEnabled: Bool
     @Published private(set) var multiplier = 1
     @Published private(set) var perfectStreak = 0
+    /// Counts Perfects, so the Perfect counter in the HUD pops on each one.
+    @Published private(set) var streakPulse = 0
     /// A save earned by a long Perfect streak: the next missed tile breaks it
     /// instead of ending the run.
     @Published private(set) var shieldArmed = false
@@ -251,6 +261,12 @@ final class GameSession: ObservableObject {
     /// The tiles answering a hit, and the rings Perfects throw off.
     private var catchFlashes: [CatchFlash] = []
     private var rings: [PerfectRing] = []
+    /// The lanes Perfects washed, and the seconds left of the screen's nudge.
+    private var laneFlashes: [LaneFlash] = []
+    private var perfectNudgeRemaining: CGFloat = 0
+    /// How hard the nudge in progress shakes, fixed as the Perfect landed: it
+    /// grows with the streak, so a longer chain is felt harder.
+    private var perfectNudgeStrength: CGFloat = 0
     /// The system's Reduce Motion setting: it takes away the shake, the ring and
     /// the confetti, and leaves the flash that says the tile was struck.
     private var reduceMotion: Bool { UIAccessibility.isReduceMotionEnabled }
@@ -782,8 +798,12 @@ final class GameSession: ObservableObject {
         combo.reset()
         multiplier = 1
         perfectStreak = 0
+        streakPulse = 0
         comboGlow = 0
         floatingLabels.removeAll(keepingCapacity: true)
+        laneFlashes.removeAll(keepingCapacity: true)
+        perfectNudgeRemaining = 0
+        perfectNudgeStrength = 0
         endReason = nil
         tiles.removeAll(keepingCapacity: true)
         particles.removeAll(keepingCapacity: true)
@@ -1340,12 +1360,22 @@ final class GameSession: ObservableObject {
 
         context.saveGState()
         // The field shakes when the run ends, and hard when the song comes
-        // round into another round: the stronger of the two wins.
+        // round into another round: the stronger of the two wins. A Perfect adds
+        // a nudge of its own that grows with the chain, so a long run of them
+        // is felt in the field as well as in the hand.
         let deathShake = deathShakeRemaining / 0.34
         let roundShake = roundShakeRemaining / Self.roundShakeSeconds
         let strength = max(deathShake, roundShake)
-        if screenShakeEnabled && !reduceMotion && strength > 0 {
-            context.translateBy(x: sin(now * (roundShake > deathShake ? 70 : 95)) * 7 * strength, y: 0)
+        let nudge = min(1, perfectNudgeRemaining / GameRules.perfectNudgeSeconds)
+        if screenShakeEnabled && !reduceMotion && (strength > 0 || nudge > 0) {
+            var offset: CGFloat = 0
+            if strength > 0 {
+                offset += sin(now * (roundShake > deathShake ? 70 : 95)) * 7 * strength
+            }
+            if nudge > 0 {
+                offset += sin(now * 120) * perfectNudgeStrength * nudge
+            }
+            context.translateBy(x: offset, y: 0)
         }
 
         // The lanes light up in the theme's accent while a pattern is announced.
@@ -1361,6 +1391,10 @@ final class GameSession: ObservableObject {
             context.addLine(to: CGPoint(x: x, y: size.height))
             context.strokePath()
         }
+
+        // A Perfect washes the lane it landed in, under the tiles, so the chain
+        // is read on the field without hiding the tiles that follow it.
+        drawLaneFlashes(laneWidth: laneWidth, fieldHeight: size.height, in: context)
 
         for tile in tiles {
             draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, in: context)
@@ -1552,6 +1586,7 @@ final class GameSession: ObservableObject {
         perfectStreak = combo.perfectStreak
         if quality == .perfect {
             perfectCatches += 1
+            streakPulse &+= 1
         }
 
         // Every fifth Perfect in a row pays a bonus, so a long streak keeps
@@ -1597,6 +1632,11 @@ final class GameSession: ObservableObject {
         }
 
         let themeChanged = advanceThemeIfNeeded()
+        // A Perfect washes its own lane and nudges the whole screen, so a chain
+        // of them is felt in the field and not only in the tile.
+        if quality == .perfect {
+            notePerfectFeedback(inLane: tile.lane)
+        }
         let tileColors = GameThemes.theme(at: tile.theme)?.tileColors ?? []
         let sparkColor = tileColors.indices.contains(tile.element.rawValue) ? tileColors[tile.element.rawValue] : tile.element.color
         // The tile itself answers the hit: it flashes white and pops, so the
@@ -1822,7 +1862,14 @@ final class GameSession: ObservableObject {
                 )
                 lastCatchToneTime = now
             }
-            if award.multiplierIncreased || speedingUp || themeChanged || streakMilestone || earnedShield {
+            if streakMilestone {
+                // Every fifth Perfect in a row is brighter: the fanfare with the
+                // chain's own chime over it, so the fifth is heard as the
+                // chain's biggest note rather than as one more of the same.
+                audio.play(.comboUp, volume: 0.7)
+                audio.play(.perfect, volume: 0.7)
+                lastPerfectChimeTime = now
+            } else if award.multiplierIncreased || speedingUp || themeChanged || earnedShield {
                 audio.play(.comboUp, volume: 0.5)
             } else if quality == .perfect,
                       GameRules.shouldPlay(now: now, lastPlayed: lastPerfectChimeTime, minimumGap: GameRules.minimumPerfectChimeGap) {
@@ -1843,6 +1890,10 @@ final class GameSession: ObservableObject {
             if quality == .perfect, GameRules.chainTapStrengths.contains(perfectStreak) {
                 haptics.play(.chainTap)
             }
+            // And the fifth in a row is the chain's biggest hit of all.
+            if streakMilestone {
+                haptics.play(.perfectChain)
+            }
         }
 
         // The scripted course's last tile was the gold one: it is caught with a
@@ -1850,6 +1901,19 @@ final class GameSession: ObservableObject {
         if tile.course?.isGold == true {
             playFirstCourseFlourish()
         }
+    }
+
+    /// A Perfect has landed: its lane washes in the look's accent and the whole
+    /// screen nudges. The nudge grows with the length of the chain, so a long
+    /// run of Perfects is felt harder than a short one, and neither ever holds
+    /// the field or reaches the next tile.
+    private func notePerfectFeedback(inLane lane: Int) {
+        laneFlashes.append(LaneFlash(lane: lane, age: 0, color: theme.accent))
+        // Reduce Motion takes the screen's nudge away and keeps the wash, which
+        // says the chain landed without moving the field under it.
+        guard !reduceMotion else { return }
+        perfectNudgeRemaining = GameRules.perfectNudgeSeconds
+        perfectNudgeStrength = GameRules.perfectNudgeStrength(forStreak: perfectStreak)
     }
 
     /// The flourish the scripted first course finishes on: a burst of gold from
@@ -2025,6 +2089,11 @@ final class GameSession: ObservableObject {
         perfectStreak = 0
         shieldArmed = false
         combo.reset()
+        // The field is finished: nothing is left of a Perfect's wash or the
+        // nudge it gave, so the panel sits on a still field.
+        laneFlashes.removeAll(keepingCapacity: true)
+        perfectNudgeRemaining = 0
+        perfectNudgeStrength = 0
 
         // A run revived once still counts as a single run played.
         if !runCounted {
@@ -2114,6 +2183,13 @@ final class GameSession: ObservableObject {
             rings[index].age += delta
         }
         rings.removeAll { $0.age >= GameRules.perfectRingSeconds }
+        // The lanes a Perfect washed, and the screen's nudge, are gone in the
+        // moment they were made for.
+        for index in laneFlashes.indices {
+            laneFlashes[index].age += delta
+        }
+        laneFlashes.removeAll { $0.age >= GameRules.laneFlashSeconds }
+        perfectNudgeRemaining = max(0, perfectNudgeRemaining - delta)
         shieldFlashRemaining = max(0, shieldFlashRemaining - delta)
         let glowTarget: CGFloat = phase == .running ? min(1, CGFloat(multiplier - 1) / 2) : 0
         comboGlow += (glowTarget - comboGlow) * min(1, delta * 6)
@@ -2418,6 +2494,37 @@ final class GameSession: ObservableObject {
                 transform: nil
             ))
             context.fillPath()
+            context.restoreGState()
+        }
+    }
+
+    /// A lane a Perfect landed in, washing in the look's own accent and fading
+    /// away: the wash falls off either side of the lane, so it reads as light on
+    /// the field rather than as a band drawn across it.
+    private func drawLaneFlashes(laneWidth: CGFloat, fieldHeight: CGFloat, in context: CGContext) {
+        guard !laneFlashes.isEmpty else { return }
+        for flash in laneFlashes {
+            let progress = min(1, flash.age / GameRules.laneFlashSeconds)
+            let alpha = GameRules.laneFlashAlpha * (1 - progress)
+            guard alpha > 0.01 else { continue }
+            let laneX = CGFloat(flash.lane) * laneWidth
+            let colors = [
+                flash.color.withAlphaComponent(0).cgColor,
+                flash.color.withAlphaComponent(alpha).cgColor,
+                flash.color.withAlphaComponent(0).cgColor,
+            ] as CFArray
+            guard let gradient = CGGradient(
+                colorsSpace: CGColorSpaceCreateDeviceRGB(),
+                colors: colors,
+                locations: [0, 0.5, 1]
+            ) else { continue }
+            context.saveGState()
+            context.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: laneX, y: 0),
+                end: CGPoint(x: laneX + laneWidth, y: 0),
+                options: []
+            )
             context.restoreGState()
         }
     }

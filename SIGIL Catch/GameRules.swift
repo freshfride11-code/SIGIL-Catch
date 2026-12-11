@@ -82,6 +82,29 @@ enum GameRules {
     static let missDimAlpha: CGFloat = 0.25
     static let missDimSeconds: CGFloat = 0.25
 
+    /// The lane a Perfect landed in washes in the look's accent for this long, at
+    /// this strength: the chain is read on the field, not only on the tile.
+    static let laneFlashSeconds: CGFloat = 0.28
+    static let laneFlashAlpha: CGFloat = 0.30
+
+    /// The whole screen nudges on a Perfect, for this long. The nudge starts
+    /// small and grows with the streak, up to a point, so a long chain is felt
+    /// without the field ever being hard to read.
+    static let perfectNudgeSeconds: CGFloat = 0.16
+    static let perfectNudgeStartPoints: CGFloat = 1.4
+    static let perfectNudgePerStreak: CGFloat = 0.7
+    static let perfectNudgeMaximumPoints: CGFloat = 6
+
+    /// How far the Perfect counter pops as another one lands.
+    static let streakPopScale: CGFloat = 1.2
+
+    /// The share of the screen's nudge a streak of this length earns: it grows
+    /// with every Perfect in a row and stops before the field is hard to follow.
+    static func perfectNudgeStrength(forStreak streak: Int) -> CGFloat {
+        let steps = CGFloat(max(0, streak - 1))
+        return min(perfectNudgeMaximumPoints, perfectNudgeStartPoints + steps * perfectNudgePerStreak)
+    }
+
     /// The note a Perfect in a row plays: the ladder above, held at its top, in
     /// the music's key so a chain stays musical.
     static func perfectLadderFrequency(step: Int, transposedBy semitones: Int = 0) -> Double {

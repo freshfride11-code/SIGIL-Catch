@@ -9,6 +9,8 @@ enum HapticEvent: Equatable, CaseIterable {
     case hitPerfect
     /// The extra tap a chained Perfect earns at 6, 12 and 20 in a row.
     case chainTap
+    /// Every fifth Perfect in a row: the chain's biggest hit.
+    case perfectChain
     /// The orb hits a tile.
     case tileCatch
     /// A dead-centre hit.
@@ -179,6 +181,14 @@ final class GameHaptics: HapticPlaying {
         case .chainTap:
             // The extra tap a chain earns, right behind the hit.
             return try CHHapticPattern(events: [tap(0.9, 0.95, at: 0.07)], parameters: [])
+        case .perfectChain:
+            // Five in a row: the chain's own hit with a swell behind it and a
+            // brighter tap on the end, so the fifth is felt as more than a fifth
+            // tap rather than as one more of the same.
+            return try CHHapticPattern(
+                events: [tap(1, 0.85), rumble(0.8, 0.5, at: 0.02, for: 0.18), tap(0.9, 1, at: 0.2)],
+                parameterCurves: [fadeOut(from: 0.02, over: 0.18)]
+            )
         case .tileCatch:
             // A solid "tock" on every hit.
             return try CHHapticPattern(events: [tap(0.85, 0.45)], parameters: [])
@@ -217,7 +227,7 @@ final class GameHaptics: HapticPlaying {
         case .hitPerfect, .chainTap, .perfect, .levelUp, .switchedOn:
             fallbackRigid.impactOccurred(intensity: 1)
             fallbackRigid.prepare()
-        case .themeChange, .gameOver:
+        case .themeChange, .gameOver, .perfectChain:
             fallbackHeavy.impactOccurred(intensity: 1)
             fallbackHeavy.prepare()
         }

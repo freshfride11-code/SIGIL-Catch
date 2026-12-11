@@ -581,6 +581,23 @@ struct SIGIL_CatchTests {
         #expect(GameRules.streakBonus(forMultiplier: 3) == 900)
     }
 
+    @Test func theScreenNudgeGrowsWithTheChainAndStopsBeforeItIsTooMuch() {
+        // The first Perfect of a chain is the smallest nudge, and every one after
+        // it shakes the field a little harder...
+        #expect(GameRules.perfectNudgeStrength(forStreak: 1) == GameRules.perfectNudgeStartPoints)
+        #expect(GameRules.perfectNudgeStrength(forStreak: 2) > GameRules.perfectNudgeStrength(forStreak: 1))
+        #expect(GameRules.perfectNudgeStrength(forStreak: 6) > GameRules.perfectNudgeStrength(forStreak: 3))
+        // ...up to a point, so a long chain never makes the field unreadable.
+        #expect(GameRules.perfectNudgeStrength(forStreak: 200) == GameRules.perfectNudgeMaximumPoints)
+        #expect(GameRules.perfectNudgeStrength(forStreak: 200)
+                == GameRules.perfectNudgeStrength(forStreak: 100))
+        // A wash is a moment, and it is never drawn as a band across the field.
+        #expect(GameRules.laneFlashSeconds < GameRules.hitPopSeconds * 4)
+        #expect(GameRules.laneFlashAlpha < 0.5)
+        // The Perfect counter pops, and never pops so far that it covers a lane.
+        #expect(GameRules.streakPopScale > 1 && GameRules.streakPopScale < 1.4)
+    }
+
     @MainActor @Test func aLongPerfectStreakPaysMilestonesAndArmsOneShield() {
         let (session, _) = autopilotRun(offset: 0, tiles: 40)
         #expect(session.perfectCatches >= GameRules.deepRunShieldStreak)

@@ -1,9 +1,13 @@
-# Runs the unit tests when started by hand. A push or a pull request runs
-# nothing here: a build is a build, and the tests are a moment of their own.
+# Runs the unit tests when started by hand, or by a change to
+# ci/test-request.txt. A push or a pull request runs nothing here: a build is a
+# build, and the tests are a moment of their own. The file exists because
+# GitHub's phone layout has no Run workflow button.
 name: Tests
 
 on:
   workflow_dispatch:
+  push:
+    paths: ["ci/test-request.txt"]
 
 jobs:
   unit-tests:

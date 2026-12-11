@@ -120,6 +120,34 @@ final class GameAudio {
     var selectedArrangement: MusicArrangement? { arrangement?.arrangement }
     /// The track the current run plays: a bundled arrangement or a sent song.
     var selectedSoundtrack: Soundtrack? { arrangement }
+    /// How long the part this round plays lasts, in the song's own seconds. A
+    /// chart is shaped to it, so its last note is never after the music has run
+    /// out. Nil while no part is scheduled.
+    var roundPartSeconds: Double? {
+        guard let arrangement, let buffers = arrangements[arrangement],
+              let clock = Self.clockStem(parts: buffers),
+              let parts = buffers[clock], !parts.isEmpty else { return nil }
+        let part = parts[runPart % parts.count]
+        guard part.format.sampleRate > 0 else { return nil }
+        return Double(part.frameLength) / part.format.sampleRate
+    }
+
+    /// The music's own clock: seconds into the part the round plays, read from
+    /// the player that clocks the round. A chart's notes are placed by it, so a
+    /// tile is caught on its note whatever the frame rate does, and a faster run
+    /// spreads its tiles rather than hitting them sooner. Nil while the music is
+    /// not playing, and while a paused run is holding it.
+    func musicTime() -> Double? {
+        guard isMusicPlaying, !isMusicPaused, let arrangement,
+              let buffers = arrangements[arrangement],
+              let clock = Self.clockStem(parts: buffers),
+              let player = stemPlayers[clock],
+              let nodeTime = player.lastRenderTime,
+              nodeTime.isSampleTimeValid,
+              let playerTime = player.playerTime(forNodeTime: nodeTime),
+              playerTime.sampleRate > 0 else { return nil }
+        return Double(playerTime.sampleTime) / playerTime.sampleRate
+    }
     /// Every track a run can play right now, newest sent songs included. The
     /// music recommendation chooses only from these, so a song sent off the
     /// songs page is recommended like one from the build.

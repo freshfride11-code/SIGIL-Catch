@@ -45,13 +45,18 @@ private struct FallingTile {
     /// as new tiles arrive instead of repainting tiles mid-fall.
     let theme: Int
     var top: CGFloat
-    /// Set on the tiles of the scripted first course, which are placed by their
-    /// own centre and width rather than by a lane, and may sway on the way down.
-    var course: CoursePlacement?
+    /// Where the tile sits across the field, when it is placed by its own centre
+    /// rather than by a lane: a chart's tile, or one of the scripted course's.
+    var place: TilePlacement?
+    /// The music-clock time of the note the tile is caught on, when the tile is
+    /// the song's chart: it is put that far from the orb on every frame, so it
+    /// reaches the orb exactly on its note rather than when the frames happen to
+    /// get it there.
+    var noteTime: Double?
 }
 
-/// A tile of the scripted first course, as it falls.
-private struct CoursePlacement {
+/// Where a tile sits across the field, and the marks it carries, as it falls.
+private struct TilePlacement {
     /// Its centre and width, as shares of the field's width.
     let center: CGFloat
     let width: CGFloat
@@ -62,13 +67,31 @@ private struct CoursePlacement {
     /// Seconds this tile has been falling, which drives its sway.
     var age: CGFloat
 
-    init(_ tile: GameRules.CourseTile, age: CGFloat = 0) {
-        center = tile.center
-        width = tile.width
-        drift = tile.drift
-        hasCentreStripe = tile.hasCentreStripe
-        isGold = tile.isGold
+    init(
+        center: CGFloat,
+        width: CGFloat,
+        drift: CGFloat = 0,
+        hasCentreStripe: Bool = false,
+        isGold: Bool = false,
+        age: CGFloat = 0
+    ) {
+        self.center = center
+        self.width = width
+        self.drift = drift
+        self.hasCentreStripe = hasCentreStripe
+        self.isGold = isGold
         self.age = age
+    }
+
+    init(_ tile: GameRules.CourseTile, age: CGFloat = 0) {
+        self.init(
+            center: tile.center,
+            width: tile.width,
+            drift: tile.drift,
+            hasCentreStripe: tile.hasCentreStripe,
+            isGold: tile.isGold,
+            age: age
+        )
     }
 }
 
@@ -257,6 +280,22 @@ final class GameSession: ObservableObject {
     /// Lesson tiles caught this run, so the second one is the last lesson.
     private var lessonCatches = 0
     private var tiles: [FallingTile] = []
+    /// The song's chart for this run, and the next tile of it that has not been
+    /// put on the field. A song gives the same chart every time, so a run that
+    /// practices the same track practices the same fall.
+    private(set) var chart = SongChart.empty
+    private var chartIndex = 0
+    /// The music's own clock, in seconds into the part this round plays, read
+    /// from the music's player on every frame and never counted in frames.
+    private var musicClock: Double = 0
+    /// The music's clock at the start of the part this round plays, so the chart
+    /// counts its beats from the start of its own part.
+    private var roundStartClock: Double = 0
+    /// The chart's own time: it follows the music's clock while the run is live,
+    /// and is held while the field is held, so a breather never costs a note.
+    private var chartPosition: Double = 0
+    private var chartAnchorClock: Double = 0
+    private var chartAnchorPosition: Double = 0
     private var particles: [CatchParticle] = []
     /// The tiles answering a hit, and the rings Perfects throw off.
     private var catchFlashes: [CatchFlash] = []
@@ -512,6 +551,15 @@ final class GameSession: ObservableObject {
         // tile can end the run behind the banner the player is reading.
         tiles.removeAll(keepingCapacity: true)
         distanceToNextSpawn = 0
+        // The song's part has started again under the banner: the chart begins
+        // at its first note once the count ends, so the new round is the same
+        // chart as the last one, one step faster.
+        chartIndex = 0
+        roundStartClock = audio.musicTime() ?? 0
+        musicClock = 0
+        chartPosition = 0
+        chartAnchorClock = 0
+        chartAnchorPosition = 0
         if soundEnabled {
             audio.play(.comboUp, volume: 0.7)
         }
@@ -729,6 +777,9 @@ final class GameSession: ObservableObject {
             isPaused = false
             lastFrameTime = now
             resumeRampRemaining = GameRules.resumeRampSeconds
+            // The chart is anchored where the pause left it, so the music that
+            // played on under the held field never counts a note twice.
+            anchorChart()
             if musicAllowed {
                 audio.resumePausedMusic()
             }
@@ -846,10 +897,17 @@ final class GameSession: ObservableObject {
             distanceToNextSpawn = GameRules.courseSpawnGap
                 * GameRules.fieldScale(forFieldHeight: size.height)
         } else {
-            spawnTile(top: -height, in: size)
-            distanceToNextSpawn = height * GameRules.spawnGapMultiplier(
-                forTilesCaught: 0,
-                beatsPerMinute: audio.beatsPerMinute
+            // The run's first tile is the chart's first note, put on the field
+            // the way every other tile of the song is.
+            let ballY = GameRules.ballY(fieldHeight: size.height)
+            spawnChartTiles(
+                ballY: ballY,
+                tileHeight: height,
+                speed: GameRules.fallSpeed(
+                    forTilesCaught: 0,
+                    beatsPerMinute: audio.beatsPerMinute,
+                    fieldHeight: size.height
+                )
             )
         }
         lastFrameTime = now
@@ -873,6 +931,17 @@ final class GameSession: ObservableObject {
         audio.selectTrackForNewRun()
         notedArrangementForRun = false
         notedMilestoneForRun = false
+        // The run plays the song's own chart: every tile of it carries the beat
+        // it is caught on, so the run is the music it is played to.
+        chart = makeChartForRun()
+        chartIndex = 0
+        musicClock = 0
+        // The music starts from its part's first sample with the run, so the
+        // chart counts its beats from there.
+        roundStartClock = 0
+        chartPosition = 0
+        chartAnchorClock = 0
+        chartAnchorPosition = 0
         // A run has started: the reminder that brought the player back has
         // done its job.
         UNUserNotificationCenter.current()
@@ -968,6 +1037,9 @@ final class GameSession: ObservableObject {
         lastFrameTime = now
         updateVisualEffects(delta: CGFloat(dt))
         audio.update(delta: dt)
+        // The music's own clock is read on every frame, held run or not: a tile
+        // is placed by it, so the chart never loses the music it is played to.
+        advanceMusicClock(by: dt)
 
         // A run that is held does not move: the app is away or an ad is over
         // the game, so no tile falls behind another app or behind the ad.
@@ -998,6 +1070,9 @@ final class GameSession: ObservableObject {
                 celebration = nil
                 celebrationRemaining = 0
                 distanceToNextSpawn = 0
+                // The field is let go of: the chart is anchored to the music
+                // again rather than counting the notes the banner held.
+                anchorChart()
             }
             return
         }
@@ -1017,6 +1092,10 @@ final class GameSession: ObservableObject {
             if roundBreakRemaining <= 0 {
                 roundBreakRemaining = 0
                 distanceToNextSpawn = 0
+                // The new part of the song has started under the banner: the
+                // chart begins again at its first note rather than reading the
+                // beats the banner held the run over.
+                anchorChart()
             }
             return
         }
@@ -1032,9 +1111,14 @@ final class GameSession: ObservableObject {
             if reviveCountdownRemaining <= 0 {
                 reviveCountdownRemaining = 0
                 distanceToNextSpawn = 0
+                anchorChart()
             }
             return
         }
+
+        // The run is live: the chart is moved on to the music's own clock, so
+        // its tiles are placed by the beats of the song that is playing.
+        advanceChart()
 
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
@@ -1067,43 +1151,45 @@ final class GameSession: ObservableObject {
         let travel = speed * delta * ramp
 
         for index in tiles.indices {
-            tiles[index].top += travel
-            if tiles[index].course != nil {
-                tiles[index].course?.age += delta
+            if let noteTime = tiles[index].noteTime {
+                // A tile of the song's chart is put where its note says, on
+                // every frame: it reaches the orb exactly on its beat, so a
+                // faster run spreads its tiles further apart instead of hitting
+                // them sooner, and a stalled frame never lands a tile early.
+                tiles[index].top = ballY - tileHeight / 2
+                    - CGFloat(noteTime - chartPosition) * speed
+            } else {
+                tiles[index].top += travel
+            }
+            if tiles[index].place != nil {
+                tiles[index].place?.age += delta
             }
         }
 
-        distanceToNextSpawn -= travel
-        if pendingRound == nil {
-            // The scripted course stops asking for tiles once its last one is
-            // on the field: nothing more falls, so the run ends on that tile.
-            let courseHasMore = !isFirstCourseRun || courseIndex < GameRules.firstCourse.count
-            while distanceToNextSpawn <= 0, courseHasMore {
-                let pairOffset = isFirstCourseRun
-                    ? spawnCourseTile(top: -tileHeight)
-                    : spawnTile(top: -tileHeight, in: size)
-                var gap = isFirstCourseRun
-                    ? GameRules.courseSpawnGap * fieldScale
-                    : tileHeight * GameRules.spawnGapMultiplier(
-                        forTilesCaught: tilesCaught,
-                        beatsPerMinute: audio.beatsPerMinute
-                    )
-                if !isFirstCourseRun, GameRules.stageKind(forTilesCaught: tilesCaught) == .zigzag {
-                    gap = max(gap, tileHeight * GameRules.zigzagMinimumGap)
-                }
-                distanceToNextSpawn += gap + pairOffset
-                if isFirstCourseRun && courseIndex >= GameRules.firstCourse.count {
-                    distanceToNextSpawn = 0
-                    break
-                }
-            }
-            if !courseHasMore {
-                distanceToNextSpawn = 0
-            }
-        } else {
+        if pendingRound != nil {
             // The field is finishing for the next round: nothing new falls, so
             // the last tile on screen is the last one the player sees.
             distanceToNextSpawn = 0
+        } else if isFirstCourseRun {
+            // The scripted course keeps its own pace and stops asking for tiles
+            // once its last one is on the field: nothing more falls, so the run
+            // ends on that tile.
+            distanceToNextSpawn -= travel
+            while distanceToNextSpawn <= 0, courseIndex < GameRules.firstCourse.count {
+                spawnCourseTile(top: -tileHeight)
+                distanceToNextSpawn += GameRules.courseSpawnGap * fieldScale
+                if courseIndex >= GameRules.firstCourse.count {
+                    distanceToNextSpawn = 0
+                }
+            }
+            if courseIndex >= GameRules.firstCourse.count {
+                distanceToNextSpawn = 0
+            }
+        } else {
+            // Every other run plays the song's chart: its tiles are put on the
+            // field a look-ahead before their own notes.
+            distanceToNextSpawn = 0
+            spawnChartTiles(ballY: ballY, tileHeight: tileHeight, speed: speed)
         }
 
         let catchRadius = radius * 1.08
@@ -1265,6 +1351,9 @@ final class GameSession: ObservableObject {
         guard isSuspended else { return }
         isSuspended = false
         lastFrameTime = ProcessInfo.processInfo.systemUptime
+        // The chart is anchored where the hold left it, so the music that kept
+        // playing while the app was away never counts against the run.
+        anchorChart()
         // A run paused by a lifted finger stays paused: its music waits with
         // it, and starting it here would play over a stopped field.
         if musicAllowed, !isPaused {
@@ -1445,29 +1534,122 @@ final class GameSession: ObservableObject {
         beam.drawFrame(in: context, size: size, now: now, style: style)
     }
 
-    @discardableResult
-    private func spawnTile(top: CGFloat, in size: CGSize) -> CGFloat {
-        // A zigzag stage sets each lane from the one before it; plain stages
-        // keep the random lane they always had.
-        let kind = GameRules.stageKind(forTilesCaught: tilesCaught)
-        let firstLane = kind == .zigzag
-            ? GameRules.zigzagLane(previousLane: previousLane)
-            : GameRules.nextLane(previousLane: previousLane, using: &random)
-        let firstElement = SigilElement.allCases.randomElement(using: &random) ?? .fire
-        tiles.append(FallingTile(id: nextTileID, lane: firstLane, element: firstElement, theme: themeIndex, top: top, course: nil))
-        nextTileID &+= 1
-        previousLane = firstLane
+    /// The song's chart for the run that is starting: every tile of the run is
+    /// the song's own, so the same song gives the same chart and practice pays.
+    /// A new player's first run is the scripted course, which is one chart too.
+    private func makeChartForRun() -> SongChart {
+        guard !isFirstCourseRun else { return SongChart.firstCourse }
+        let song = audio.selectedSoundtrack
+        let beatsPerMinute = song?.beatsPerMinute ?? SongChart.fallbackBeatsPerMinute
+        // The chart covers the part the round plays, so its last note is never
+        // after the music has run out.
+        let beats = audio.roundPartSeconds.map { $0 * beatsPerMinute / 60 }
+        return SongChart.make(
+            identifier: song?.identifier ?? SongChart.fallbackIdentifier,
+            beatsPerMinute: beatsPerMinute,
+            beats: beats
+        )
+    }
 
-        guard kind == .plain, GameRules.shouldSpawnDoubleTile(forTilesCaught: tilesCaught, using: &random) else { return 0 }
-        let laneWidth = size.width / CGFloat(GameRules.laneCount)
-        let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
-        let pairOffset = tileHeight * 0.85
-        let secondLane = GameRules.differentLane(from: firstLane, using: &random)
-        let secondElement = SigilElement.allCases.randomElement(using: &random) ?? .fire
-        tiles.append(FallingTile(id: nextTileID, lane: secondLane, element: secondElement, theme: themeIndex, top: top - pairOffset, course: nil))
+    /// Reads the music's own clock for this frame. A run with no music keeps a
+    /// clock of its own, so a silent run still plays to its chart.
+    private func advanceMusicClock(by delta: Double) {
+        guard let clock = audio.musicTime() else {
+            musicClock += delta
+            return
+        }
+        let intoPart = max(0, clock - roundStartClock)
+        // A player the engine restarted under the run starts its clock again —
+        // the app came back from another app, or a call ended mid-run. The
+        // chart goes back to the song's opening with it, so its tiles are on
+        // the beats again rather than half a song behind them.
+        if intoPart < musicClock - 0.25 {
+            musicClock = intoPart
+            rewindChart()
+            return
+        }
+        // A stalled frame must not eat the notes it skipped: the chart waits
+        // where it is and the music catches up to it.
+        if intoPart - musicClock > 0.2 {
+            musicClock = intoPart
+            anchorChart()
+            return
+        }
+        musicClock = intoPart
+    }
+
+    /// Puts the chart back to the opening of a music that just restarted under
+    /// the run: the tiles of the part before it are cleared, so every tile on
+    /// the field is the song's own again.
+    private func rewindChart() {
+        chartIndex = 0
+        chartPosition = musicClock
+        chartAnchorPosition = chartPosition
+        chartAnchorClock = musicClock
+        tiles.removeAll { $0.noteTime != nil }
+        distanceToNextSpawn = 0
+    }
+
+    /// Moves the chart on to the music's clock, so a tile lands on its note.
+    private func advanceChart() {
+        chartPosition = chartAnchorPosition + max(0, musicClock - chartAnchorClock)
+    }
+
+    /// Anchors the chart to the music's clock wherever the field is held, so a
+    /// breather, a pause or a revival never costs the run a note.
+    private func anchorChart() {
+        chartAnchorPosition = chartPosition
+        chartAnchorClock = musicClock
+    }
+
+    /// Puts the chart's tiles on the field a look-ahead before their notes, so a
+    /// tile is seen falling well before the beat it is caught on. A note whose
+    /// beat was passed while the field was held is left out rather than thrown
+    /// in behind the orb.
+    private func spawnChartTiles(ballY: CGFloat, tileHeight: CGFloat, speed: CGFloat) {
+        guard !chart.tiles.isEmpty else { return }
+        // The field above the orb is the look-ahead: a note is put on the field
+        // when the top of the screen is as far from the orb as the note is
+        // from now. A faster run therefore sees its tiles further ahead.
+        let lead = Double((ballY + tileHeight) / max(1, speed))
+        while chartIndex < chart.tiles.count {
+            let chartTile = chart.tiles[chartIndex]
+            let note = chart.noteTime(of: chartTile)
+            if note - chartPosition > lead { break }
+            chartIndex += 1
+            guard note > chartPosition else { continue }
+            appendTile(for: chartTile, noteTime: note)
+        }
+    }
+
+    /// Puts one tile of the chart on the field, at the place and with the shape
+    /// the song itself gives it. A pattern stage draws the chart's ribbon across
+    /// the lanes, so the stage follows the song rather than inventing a path.
+    private func appendTile(for chartTile: ChartTile, noteTime: Double) {
+        let lane: Int
+        let place: TilePlacement
+        if GameRules.stageKind(forTilesCaught: tilesCaught) == .zigzag {
+            lane = GameRules.zigzagLane(previousLane: previousLane)
+            place = TilePlacement(
+                center: SongChart.centre(ofLane: lane),
+                width: chartTile.kind == .ribbon ? chartTile.width : SongChart.ribbonWidth
+            )
+        } else {
+            lane = SongChart.lane(ofCentre: chartTile.center)
+            place = TilePlacement(center: chartTile.center, width: chartTile.width)
+        }
+        let element = SigilElement.allCases.randomElement(using: &random) ?? .fire
+        tiles.append(FallingTile(
+            id: nextTileID,
+            lane: lane,
+            element: element,
+            theme: themeIndex,
+            top: 0,
+            place: place,
+            noteTime: noteTime
+        ))
         nextTileID &+= 1
-        previousLane = secondLane
-        return pairOffset
+        previousLane = lane
     }
 
     /// Puts the next tile of the scripted first course on the field. The course
@@ -1478,6 +1660,18 @@ final class GameSession: ObservableObject {
     private func spawnCourseTile(top: CGFloat) -> CGFloat {
         guard isFirstCourseRun, courseIndex < GameRules.firstCourse.count else { return 0 }
         var tile = GameRules.firstCourse[courseIndex]
+        // The course's place comes from its chart, so the lesson a new player
+        // plays is the one chart they are given, not a second copy of it.
+        if courseIndex < chart.tiles.count {
+            let chartTile = chart.tiles[courseIndex]
+            tile = GameRules.CourseTile(
+                center: chartTile.center,
+                width: chartTile.width,
+                drift: tile.drift,
+                hasCentreStripe: tile.hasCentreStripe,
+                isGold: tile.isGold
+            )
+        }
         courseIndex += 1
         // A swaying tile only comes once a tile has landed: a player who has
         // not caught one yet gets a straight tile, so the lesson never asks for
@@ -1515,7 +1709,8 @@ final class GameSession: ObservableObject {
             element: element,
             theme: themeIndex,
             top: top,
-            course: CoursePlacement(tile)
+            place: TilePlacement(tile),
+            noteTime: nil
         ))
         nextTileID &+= 1
         return 0
@@ -1527,11 +1722,11 @@ final class GameSession: ObservableObject {
         isFirstCourseRun && courseIndex >= GameRules.firstCourse.count && tiles.isEmpty
     }
 
-    /// Where a tile is on the field. A course tile is placed by its own centre
-    /// and width, and a swaying one has moved a little either side of it; every
-    /// other tile fills its lane the way it always has.
+    /// Where a tile is on the field. A tile placed by its own centre and width
+    /// sits where its place says, and a swaying one has moved a little either
+    /// side of it; a tile with no place fills its lane the way it always has.
     private func rect(for tile: FallingTile, laneWidth: CGFloat, tileHeight: CGFloat, fieldWidth: CGFloat) -> CGRect {
-        guard let course = tile.course else {
+        guard let place = tile.place else {
             return CGRect(
                 x: CGFloat(tile.lane) * laneWidth + 4,
                 y: tile.top,
@@ -1539,9 +1734,9 @@ final class GameSession: ObservableObject {
                 height: tileHeight
             )
         }
-        let width = max(1, course.width * fieldWidth)
-        let sway = course.drift * fieldWidth * sin(course.age * GameRules.courseDriftRate)
-        let center = course.center * fieldWidth + sway
+        let width = max(1, place.width * fieldWidth)
+        let sway = place.drift * fieldWidth * sin(place.age * GameRules.courseDriftRate)
+        let center = place.center * fieldWidth + sway
         return CGRect(
             x: center - width / 2,
             y: tile.top,
@@ -1563,7 +1758,8 @@ final class GameSession: ObservableObject {
             element: .fire,
             theme: 0,
             top: GameRules.courseStartTop(fieldHeight: size.height),
-            course: CoursePlacement(first)
+            place: TilePlacement(first),
+            noteTime: nil
         )
         draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, in: context)
     }
@@ -1670,7 +1866,7 @@ final class GameSession: ObservableObject {
         // The two lesson tiles teach the centre hit. A Perfect on one says the
         // centre scores more, and a Good says how close it was; the second tile
         // repeats it, and after that the lesson is never said again.
-        let isLesson = tile.course?.hasCentreStripe == true && !hasLearnedCentre
+        let isLesson = tile.place?.hasCentreStripe == true && !hasLearnedCentre
         if isLesson {
             if quality == .perfect {
                 perfectFlashRemaining = 0.22
@@ -1898,7 +2094,7 @@ final class GameSession: ObservableObject {
 
         // The scripted course's last tile was the gold one: it is caught with a
         // flourish of its own, so a new player's first run ends on a reward.
-        if tile.course?.isGold == true {
+        if tile.place?.isGold == true {
             playFirstCourseFlourish()
         }
     }
@@ -2359,10 +2555,10 @@ final class GameSession: ObservableObject {
     private func draw(tile: FallingTile, laneWidth: CGFloat, tileHeight: CGFloat, fieldWidth: CGFloat, in context: CGContext) {
         let rect = rect(for: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: fieldWidth)
         drawTileBody(tile, in: rect, context: context)
-        // The course's own marks go over the art: the gold of its last tile and
-        // the bright middle that teaches a centre hit.
-        guard let course = tile.course else { return }
-        if course.isGold {
+        // The marks a placed tile carries go over the art: the gold of the
+        // course's last tile and the bright middle that teaches a centre hit.
+        guard let place = tile.place else { return }
+        if place.isGold {
             context.saveGState()
             context.setShadow(offset: .zero, blur: 24, color: Self.courseGold.cgColor)
             context.setStrokeColor(Self.courseGold.cgColor)
@@ -2372,7 +2568,7 @@ final class GameSession: ObservableObject {
             context.strokePath()
             context.restoreGState()
         }
-        if course.hasCentreStripe {
+        if place.hasCentreStripe {
             let stripe = CGRect(
                 x: rect.midX - rect.width * 0.09,
                 y: rect.minY + rect.height * 0.12,

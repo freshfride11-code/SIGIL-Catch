@@ -1,0 +1,8 @@
+Change this file and commit to main to run the unit tests.
+
+The run is the same one the workflow's Run workflow button starts: the whole
+test target on an iPhone simulator, and the log is kept as an artifact.
+
+It exists because GitHub's phone layout has no Run workflow button.
+
+Last test run asked for: the song charts.

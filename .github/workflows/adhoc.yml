@@ -201,14 +201,16 @@ jobs:
           echo "IPA=$IPA" >> "$GITHUB_ENV"
           echo "Exported $(basename "$IPA") ($(du -h "$IPA" | cut -f1))"
           # What the phone will check before it installs: the profile must list
-          # the device, and the build must not be a development one.
-          APP=$(ls -d "$RUNNER_TEMP/export/Payload/"*.app | head -1)
-          if [ -d "$APP" ]; then
+          # the device, and the build must not be a development one. The app is
+          # inside the .ipa, so it is unpacked to be read.
+          unzip -q -o "$IPA" -d "$RUNNER_TEMP/ipa-check" 2>/dev/null || true
+          APP=$(ls -d "$RUNNER_TEMP/ipa-check/Payload/"*.app 2>/dev/null | head -1 || true)
+          if [ -n "$APP" ] && [ -d "$APP" ]; then
             codesign -dvvv "$APP" 2>&1 | grep -E "Authority|TeamIdentifier" || true
             if [ -f "$APP/embedded.mobileprovision" ]; then
               security cms -D -i "$APP/embedded.mobileprovision" > "$RUNNER_TEMP/profile.plist" 2>/dev/null || true
               echo "Profile: $(plutil -extract Name raw "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo '?')"
-              echo "Devices in the profile: $(plutil -extract ProvisionedDevices raw "$RUNNER_TEMP/profile.plist" 2>/dev/null | grep -c '<string>' || echo 0)"
+              echo "Devices in the profile: $(plutil -extract ProvisionedDevices raw "$RUNNER_TEMP/profile.plist" 2>/dev/null | grep -c '<string>' || true)"
             fi
           fi
 

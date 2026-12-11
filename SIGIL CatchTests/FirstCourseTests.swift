@@ -248,4 +248,49 @@ struct FirstCourseTests {
         #expect(session.isPartTwoUnlocked)
         #expect(session.firstRunMisses == 0)
     }
+
+    // MARK: The centre lesson
+
+    @Test func theCentreLessonIsTheTwoStripedTilesFallingSlowly() {
+        let striped = GameRules.firstCourse.filter(\.hasCentreStripe)
+        #expect(striped.count == GameRules.lessonTiles)
+        // The lesson tiles are 26 wide, so a lesson is not a different course.
+        #expect(striped.allSatisfy { abs($0.width - 0.26) < 0.0001 })
+
+        // They fall at 13 units a second, where a unit is a hundredth of the
+        // field's height, which is slower than the rest of the course.
+        let height: CGFloat = 844
+        let lesson = GameRules.lessonFallSpeed(fieldHeight: height)
+        let course = GameRules.courseFallSpeed * GameRules.fieldScale(forFieldHeight: height)
+        #expect(abs(lesson - height * 0.13) < 0.001)
+        #expect(lesson < course)
+
+        // Once taught, the stripe is a hint rather than a lesson.
+        #expect(GameRules.taughtStripeAlpha < GameRules.lessonStripeAlpha)
+    }
+
+    @MainActor @Test func theTwoCentreTilesTeachTheLessonOnceAndItIsNeverSaidAgain() {
+        let defaults = freshDefaults()
+        let session = newPlayerSession(defaults: defaults)
+        let size = phone
+        #expect(!session.hasLearnedCentre)
+
+        session.beginTouch(x: size.width / 2, size: size, now: 0, seed: 7)
+        var steering = DragSteering(startX: size.width / 2, size: size)
+        // The lesson tiles fall at the lesson's slow pace, so the run is given
+        // time to reach past them.
+        var now: TimeInterval = 0
+        while session.phase == .running && session.tilesCaught < GameRules.lessonTiles + 3 && now < 180 {
+            now += 1.0 / 120.0
+            if let x = session.lowestTileCenterX(size: size) {
+                steering.steer(session, toward: x)
+            }
+            session.update(at: now, size: size)
+        }
+
+        #expect(session.tilesCaught >= GameRules.lessonTiles + 3)
+        #expect(session.hasLearnedCentre)
+        // It is said once, ever: the stripes stay a hint in every later run.
+        #expect(GameSession(defaults: defaults).hasLearnedCentre)
+    }
 }

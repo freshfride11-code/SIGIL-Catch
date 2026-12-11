@@ -335,6 +335,28 @@ enum GameRules {
         return (assist.widenUnits / 100, assist.speedScale)
     }
 
+    /// The two tiles of the first course that teach the centre hit, told by the
+    /// bright stripe down their middle. They fall at 13 units a second, where a
+    /// unit is a hundredth of the field's height, so the caption on them can be
+    /// read while they come down.
+    static let lessonFallUnitsPerSecond: CGFloat = 13
+
+    static func lessonFallSpeed(fieldHeight: CGFloat) -> CGFloat {
+        max(0, fieldHeight) * lessonFallUnitsPerSecond / 100
+    }
+
+    /// The lesson is taught on one tile and repeated on the next, and the second
+    /// is the last time it is ever said.
+    static let lessonTiles = 2
+
+    /// What the stripe fades to once the lesson has been taught: the middle of a
+    /// tile is a hint from then on, not a lesson.
+    static let taughtStripeAlpha: CGFloat = 0.15
+    static let lessonStripeAlpha: CGFloat = 0.85
+
+    /// How long the captions stay up after a lesson tile is caught.
+    static let lessonCaptionSeconds: CGFloat = 1.6
+
     // MARK: Field
 
     /// The widest the field is drawn. On an iPhone Duo's inner display, or an

@@ -7,4 +7,4 @@ as a GitHub release, and prints an install link in the run's summary.
 It exists because GitHub's phone layout has no Run workflow button. Open this
 file on github.com, tap the pencil, change a character, and commit to main.
 
-Last build asked for: the first run's one more try and its quiet assist.
+Last build asked for: the lesson on tiles 4 and 5.

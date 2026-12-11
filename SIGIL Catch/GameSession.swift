@@ -209,6 +209,10 @@ final class GameSession: ObservableObject {
     /// True once the scripted first course has been finished on this device.
     private var hasCompletedFirstCourse = false
 
+    /// True once the two lesson tiles have taught the centre hit on this device:
+    /// after them nothing more is said about the centre and the stripe fades.
+    @Published private(set) var hasLearnedCentre: Bool
+
     /// Best score in 60-per-tile points. The old key held single points.
     private static let bestKey = "sigil-catch-best-v2"
     private static let legacyBestKey = "sigil-catch-best"
@@ -221,6 +225,7 @@ final class GameSession: ObservableObject {
     private static let firstCourseStartedKey = "sigil-catch-first-course-started"
     private static let firstRunMissesKey = "sigil-catch-first-run-misses"
     private static let partTwoUnlockedKey = "sigil-catch-part-two-unlocked"
+    private static let learnedCentreKey = "sigil-catch-learned-centre"
 
     private let audio: GameAudio
     private var combo = ComboTracker()
@@ -236,6 +241,11 @@ final class GameSession: ObservableObject {
     private var themeFlashRemaining: CGFloat = 0
     /// Seconds left of a pattern stage's announcement, while the lanes are lit.
     private var patternWarningRemaining: CGFloat = 0
+    /// True while a lesson tile is on the field, which falls at the lesson's own
+    /// slower pace so the caption on it can be read.
+    private var lessonOnField = false
+    /// Lesson tiles caught this run, so the second one is the last lesson.
+    private var lessonCatches = 0
     private var tiles: [FallingTile] = []
     private var particles: [CatchParticle] = []
     /// The tiles answering a hit, and the rings Perfects throw off.
@@ -549,6 +559,7 @@ final class GameSession: ObservableObject {
         hasCompletedFirstCourse = defaults.bool(forKey: Self.firstCourseKey)
         firstRunMisses = defaults.integer(forKey: Self.firstRunMissesKey)
         isPartTwoUnlocked = defaults.bool(forKey: Self.partTwoUnlockedKey)
+        hasLearnedCentre = defaults.bool(forKey: Self.learnedCentreKey)
         personalizedMusic = defaults.object(forKey: Self.personalizedMusicKey) as? Bool ?? true
         recommender = SupabaseMusicRecommender(
             local: LocalMusicRecommender(defaults: defaults),
@@ -735,6 +746,8 @@ final class GameSession: ObservableObject {
         // A prompt the player skipped by playing again can be earned again next run.
         reviewPromptPending = false
         isFirstRunRetry = false
+        lessonCatches = 0
+        lessonOnField = false
         themeIndex = 0
         themeChanges = 0
         themeFlashRemaining = 0
@@ -1013,13 +1026,15 @@ final class GameSession: ObservableObject {
         // The quiet assist slows the course as the first run keeps being left
         // short, without a word being said about it.
         let assist = GameRules.firstRunAssist(forMisses: firstRunMisses)
-        let speed = isFirstCourseRun
-            ? GameRules.courseFallSpeed * fieldScale * assist.speed
-            : GameRules.fallSpeed(
-                forTilesCaught: tilesCaught,
-                beatsPerMinute: audio.beatsPerMinute,
-                fieldHeight: size.height
-            )
+        let speed = lessonOnField
+            ? GameRules.lessonFallSpeed(fieldHeight: size.height)
+            : (isFirstCourseRun
+                ? GameRules.courseFallSpeed * fieldScale * assist.speed
+                : GameRules.fallSpeed(
+                    forTilesCaught: tilesCaught,
+                    beatsPerMinute: audio.beatsPerMinute,
+                    fieldHeight: size.height
+                ))
         // A resumed run ramps back to its pace over a moment: the tiles are
         // already moving, so they ease in rather than jolt from a standstill.
         var ramp: CGFloat = 1
@@ -1455,6 +1470,11 @@ final class GameSession: ObservableObject {
         }
         let element = SigilElement.allCases.randomElement(using: &random) ?? .fire
         let lane = Int((tile.center * CGFloat(GameRules.laneCount)).rounded())
+        // A lesson tile comes down at the lesson's own pace, so what it says on
+        // it can be read before it is caught.
+        if tile.hasCentreStripe, !hasLearnedCentre {
+            lessonOnField = true
+        }
         tiles.append(FallingTile(
             id: nextTileID,
             lane: min(max(lane, 0), GameRules.laneCount - 1),
@@ -1512,6 +1532,15 @@ final class GameSession: ObservableObject {
             course: CoursePlacement(first)
         )
         draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, in: context)
+    }
+
+    /// Adds a callout over the field, keeping the newest few rather than letting
+    /// a long streak cost the frame its labels.
+    private func appendLabel(_ label: FloatingLabel) {
+        floatingLabels.append(label)
+        if floatingLabels.count > 6 {
+            floatingLabels.removeFirst(floatingLabels.count - 6)
+        }
     }
 
     private func catchTile(_ tile: FallingTile, quality: CatchQuality, at point: CGPoint, now: TimeInterval) {
@@ -1598,14 +1627,64 @@ final class GameSession: ObservableObject {
             ))
         }
 
-        if quality == .perfect {
+        // The two lesson tiles teach the centre hit. A Perfect on one says the
+        // centre scores more, and a Good says how close it was; the second tile
+        // repeats it, and after that the lesson is never said again.
+        let isLesson = tile.course?.hasCentreStripe == true && !hasLearnedCentre
+        if isLesson {
+            if quality == .perfect {
+                perfectFlashRemaining = 0.22
+                if !reduceMotion {
+                    rings.append(PerfectRing(x: point.x, y: point.y, age: 0))
+                }
+                appendLabel(FloatingLabel(
+                    text: "PERFECT",
+                    x: point.x,
+                    y: point.y - 46,
+                    age: 0,
+                    lifetime: 0.7,
+                    color: UIColor(red: 1, green: 0.72, blue: 0.2, alpha: 1),
+                    size: 27,
+                    tilt: 0.08
+                ))
+            } else {
+                appendLabel(FloatingLabel(
+                    text: "GOOD",
+                    x: point.x,
+                    y: point.y - 46,
+                    age: 0,
+                    lifetime: 0.7,
+                    color: UIColor(red: 0.27, green: 0.90, blue: 1, alpha: 1),
+                    size: 25,
+                    tilt: -0.08
+                ))
+            }
+            appendLabel(FloatingLabel(
+                text: quality == .perfect
+                    ? "Centre hits score more."
+                    : "Closer to the centre = Perfect.",
+                x: playSize.width / 2,
+                y: playSize.height * 0.52,
+                age: 0,
+                lifetime: GameRules.lessonCaptionSeconds,
+                color: UIColor.white,
+                size: 22,
+                tilt: 0
+            ))
+            lessonCatches += 1
+            if lessonCatches >= GameRules.lessonTiles {
+                hasLearnedCentre = true
+                defaults.set(true, forKey: Self.learnedCentreKey)
+                lessonOnField = false
+            }
+        } else if quality == .perfect {
             perfectFlashRemaining = 0.22
             // The ring grows off the orb, unless Reduce Motion is on.
             if !reduceMotion {
                 rings.append(PerfectRing(x: point.x, y: point.y, age: 0))
             }
             let text = award.multiplier > 1 ? "PERFECT! x\(award.multiplier)" : "PERFECT!"
-            floatingLabels.append(FloatingLabel(
+            appendLabel(FloatingLabel(
                 text: text,
                 x: point.x,
                 y: point.y - 46,
@@ -1615,9 +1694,6 @@ final class GameSession: ObservableObject {
                 size: award.multiplierIncreased ? 30 : 25,
                 tilt: perfectCatches.isMultiple(of: 2) ? -0.09 : 0.09
             ))
-            if floatingLabels.count > 6 {
-                floatingLabels.removeFirst(floatingLabels.count - 6)
-            }
         }
 
         if streakMilestone {
@@ -2227,14 +2303,53 @@ final class GameSession: ObservableObject {
                 width: rect.width * 0.18,
                 height: rect.height * 0.76
             )
+            // The stripe is bright while it teaches the centre, and a hint from
+            // then on: once the lesson has been said, it fades to a share of it.
             context.saveGState()
-            context.setFillColor(UIColor.white.withAlphaComponent(0.85).cgColor)
+            context.setFillColor(UIColor.white.withAlphaComponent(
+                hasLearnedCentre ? GameRules.taughtStripeAlpha : GameRules.lessonStripeAlpha
+            ).cgColor)
             let radius = min(6, stripe.width / 2)
             context.addPath(CGPath(roundedRect: stripe, cornerWidth: radius, cornerHeight: radius, transform: nil))
             context.fillPath()
             context.restoreGState()
+            // The lesson tile says what it is teaching, on the tile, until it is
+            // caught: a loaded course says it once more and then never again.
+            if !hasLearnedCentre, let lines = Self.hitCentreLines {
+                UIGraphicsPushContext(context)
+                let lineHeight = lines.lineHeight
+                for (index, line) in lines.lines.enumerated() {
+                    let size = line.size()
+                    line.draw(at: CGPoint(
+                        x: rect.midX - size.width / 2,
+                        y: rect.midY - lineHeight * CGFloat(index) + (lineHeight - size.height) / 2
+                    ))
+                }
+                UIGraphicsPopContext()
+            }
         }
     }
+
+    /// "HIT THE" over "CENTRE" as it is drawn on a lesson tile, with its font,
+    /// made once: a lesson tile crosses the field in seconds, and measuring its
+    /// caption on every frame would be work for nothing.
+    private static let hitCentreLines: (lines: [NSAttributedString], lineHeight: CGFloat)? = {
+        let font = GameFonts.uiFont(size: 15)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        let lineHeight = ("HIT THE" as NSString)
+            .size(withAttributes: [.font: font]).height
+        let lines = ["HIT THE", "CENTRE"].map { text in
+            NSAttributedString(string: text, attributes: [
+                .font: font,
+                .kern: 1.2,
+                .foregroundColor: UIColor.white,
+                .paragraphStyle: paragraph,
+            ])
+        }
+        return (lines, lineHeight * 1.1)
+    }()
+
 
     private func drawTileBody(_ tile: FallingTile, in rect: CGRect, context: CGContext) {
         if let image = themeArt.tile(theme: tile.theme, element: tile.element.rawValue) {

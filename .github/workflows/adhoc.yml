@@ -210,7 +210,11 @@ jobs:
             if [ -f "$APP/embedded.mobileprovision" ]; then
               security cms -D -i "$APP/embedded.mobileprovision" > "$RUNNER_TEMP/profile.plist" 2>/dev/null || true
               echo "Profile: $(plutil -extract Name raw "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo '?')"
-              echo "Devices in the profile: $(plutil -extract ProvisionedDevices raw "$RUNNER_TEMP/profile.plist" 2>/dev/null | grep -c '<string>' || true)"
+              # plutil's raw output for an array is a plain list, so the devices
+              # are counted from its JSON instead of looked for as XML tags.
+              DEVICES=$(plutil -extract ProvisionedDevices json -o - "$RUNNER_TEMP/profile.plist" 2>/dev/null \
+                | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' 2>/dev/null || true)
+              echo "Devices in the profile: ${DEVICES:-unknown}"
             fi
           fi
 

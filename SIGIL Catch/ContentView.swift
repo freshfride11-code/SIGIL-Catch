@@ -316,6 +316,9 @@ struct ContentView: View {
         .statusBarHidden(false)
         .task {
             gameCenter.authenticate()
+            // A player who has never finished the scripted first run plays it
+            // next, so the game opens on its lesson rather than the endless run.
+            game.prepareFirstCourse()
             // One ad is loaded in the background, so the game-over panel can
             // offer a revive without waiting on the network.
             ads.start()
@@ -332,13 +335,6 @@ struct ContentView: View {
             // A look added on the server arrives here, and is painted behind
             // the ones on screen: a new background needs no new build.
             GameThemes.add(await RemoteThemePack.fetch())
-        }
-        .task(id: hasAcceptedLegalDocuments) {
-            // The two permissions a new player is asked for, once, over the
-            // start screen: tracking for the ads, then notifications. They
-            // wait for the terms, so the player is asked one thing at a time.
-            guard hasAcceptedLegalDocuments else { return }
-            await LaunchPermissions.askIfNeeded()
         }
         .onChange(of: scenePhase) { _, phase in
             switch phase {
@@ -454,7 +450,9 @@ struct ContentView: View {
 
     private var startPrompt: some View {
         ArcadeLabel(
-            game.launchReady ? "Hold to start!" : "Loading…",
+            game.launchReady
+                ? (game.isFirstCoursePending ? "Touch and drag!" : "Hold to start!")
+                : "Loading…",
             size: 38,
             letterColors: ArcadePalette.rainbow,
             outline: 4,
@@ -472,7 +470,7 @@ struct ContentView: View {
         }
         // Coming back from the game-over screen re-runs onAppear; reset so it bobs again.
         .onDisappear { promptBounce = false }
-        .accessibilityLabel("Hold to start")
+        .accessibilityLabel(game.isFirstCoursePending ? "Touch and drag" : "Hold to start")
     }
 
     // MARK: HUD
@@ -580,7 +578,9 @@ struct ContentView: View {
     private func gameOverPanel(reason: GameEndReason) -> some View {
         VStack(spacing: 12) {
             ArcadeLabel(
-                "\(reason.rawValue)!",
+                // The scripted first course is not a loss: it ends on its own
+                // finish, with the same words the flourish used.
+                reason == .courseCompleted ? reason.rawValue : "\(reason.rawValue)!",
                 size: 54,
                 fill: AnyShapeStyle(LinearGradient(
                     colors: [ArcadePalette.yellow, ArcadePalette.orange, ArcadePalette.red],

@@ -45,6 +45,31 @@ private struct FallingTile {
     /// as new tiles arrive instead of repainting tiles mid-fall.
     let theme: Int
     var top: CGFloat
+    /// Set on the tiles of the scripted first course, which are placed by their
+    /// own centre and width rather than by a lane, and may sway on the way down.
+    var course: CoursePlacement?
+}
+
+/// A tile of the scripted first course, as it falls.
+private struct CoursePlacement {
+    /// Its centre and width, as shares of the field's width.
+    let center: CGFloat
+    let width: CGFloat
+    /// How far it sways either side of its centre, as a share of the field.
+    let drift: CGFloat
+    let hasCentreStripe: Bool
+    let isGold: Bool
+    /// Seconds this tile has been falling, which drives its sway.
+    var age: CGFloat
+
+    init(_ tile: GameRules.CourseTile, age: CGFloat = 0) {
+        center = tile.center
+        width = tile.width
+        drift = tile.drift
+        hasCentreStripe = tile.hasCentreStripe
+        isGold = tile.isGold
+        self.age = age
+    }
 }
 
 private struct CatchParticle {
@@ -133,6 +158,33 @@ final class GameSession: ObservableObject {
     /// when the run starts. `nil` means this run carries no save of its own.
     private var shieldPlanStreak: Int?
 
+    /// True while this run is the scripted first course: the same tiles, in the
+    /// same order, at a steady pace, the one time a new player meets the game.
+    private(set) var isFirstCourseRun = false
+    /// The scripted first course has not been finished on this device yet, so
+    /// the next run is the course and the start screen holds its first tile.
+    var isFirstCoursePending: Bool { playsFirstCourse && !hasCompletedFirstCourse }
+    /// Whether a new player's first run is the scripted course. The app turns
+    /// this on at launch for a player who has never finished the course, so the
+    /// lesson is the game's opening while other callers keep the runs they had.
+    @Published var playsFirstCourse = false
+
+    /// Decides whether the next run is the scripted first course: a player who
+    /// has never finished it, and who either has not played yet or has already
+    /// started the course. A player with runs behind them keeps the game they
+    /// have, so the lesson is only ever a new player's opening.
+    func prepareFirstCourse() {
+        guard !hasCompletedFirstCourse else {
+            playsFirstCourse = false
+            return
+        }
+        playsFirstCourse = runsPlayed == 0 || defaults.bool(forKey: Self.firstCourseStartedKey)
+    }
+    /// Course tiles put on the field this run, so the course ends after its last.
+    private var courseIndex = 0
+    /// True once the scripted first course has been finished on this device.
+    private var hasCompletedFirstCourse = false
+
     /// Best score in 60-per-tile points. The old key held single points.
     private static let bestKey = "sigil-catch-best-v2"
     private static let legacyBestKey = "sigil-catch-best"
@@ -141,6 +193,8 @@ final class GameSession: ObservableObject {
     private static let musicKey = "sigil-catch-music-enabled"
     private static let screenShakeKey = "sigil-catch-screen-shake-enabled"
     private static let personalizedMusicKey = "sigil-catch-personalized-music"
+    private static let firstCourseKey = "sigil-catch-first-course-completed"
+    private static let firstCourseStartedKey = "sigil-catch-first-course-started"
 
     private let audio: GameAudio
     private var combo = ComboTracker()
@@ -154,6 +208,8 @@ final class GameSession: ObservableObject {
     private let themeArt = ThemeArt.shared
     private var beam = EdgeBeam()
     private var themeFlashRemaining: CGFloat = 0
+    /// Seconds left of a pattern stage's announcement, while the lanes are lit.
+    private var patternWarningRemaining: CGFloat = 0
     private var tiles: [FallingTile] = []
     private var particles: [CatchParticle] = []
     private var random = SeedableRandomNumberGenerator(seed: 1)
@@ -328,7 +384,9 @@ final class GameSession: ObservableObject {
     /// over the field for a moment with a trophy, and the run carries on under
     /// it — nothing is held, cleared or stopped. Each mark shows once a run.
     private func showPercentileMarkIfNeeded() {
-        guard phase == .running, percentileMark == nil, !percentileShownThisRun,
+        // The scripted first run is a lesson, not a score to compare: it stays
+        // clear of a banner until the player is in the game proper.
+        guard phase == .running, !isFirstCourseRun, percentileMark == nil, !percentileShownThisRun,
               !percentileMarks.isEmpty else { return }
         let passed = ScorePercentile.passed(
             score: score,
@@ -355,7 +413,11 @@ final class GameSession: ObservableObject {
     /// prepared for the next round only once the last tile is caught or has
     /// passed the orb, so no tile is wiped in front of the player.
     private func beginRound(_ round: Int) {
-        guard phase == .running, roundBreakRemaining == 0, pendingRound == nil else { return }
+        // The scripted first course is one short lesson with its own pace: the
+        // song's rounds do not break into it, so the 18 tiles run through at
+        // the pace they were written at.
+        guard phase == .running, !isFirstCourseRun,
+              roundBreakRemaining == 0, pendingRound == nil else { return }
         guard !tiles.isEmpty else {
             startRoundBreak(round)
             return
@@ -405,9 +467,10 @@ final class GameSession: ObservableObject {
     }
 
     /// True when the game-over panel may offer a revive: the run is over and
-    /// none has been used. Whether an ad is ready never changes this.
+    /// none has been used. Whether an ad is ready never changes this. The
+    /// scripted first course is never revived: it is one short lesson.
     var canRevive: Bool {
-        phase == .gameOver && !revivesUsed
+        phase == .gameOver && !revivesUsed && endReason != .courseCompleted
     }
 
     private let defaults: UserDefaults
@@ -439,6 +502,7 @@ final class GameSession: ObservableObject {
         musicEnabled = defaults.object(forKey: Self.musicKey) as? Bool ?? true
         screenShakeEnabled = defaults.object(forKey: Self.screenShakeKey) as? Bool ?? true
         runsPlayed = defaults.integer(forKey: ReviewPrompt.runsKey)
+        hasCompletedFirstCourse = defaults.bool(forKey: Self.firstCourseKey)
         personalizedMusic = defaults.object(forKey: Self.personalizedMusicKey) as? Bool ?? true
         recommender = SupabaseMusicRecommender(
             local: LocalMusicRecommender(defaults: defaults),
@@ -616,6 +680,7 @@ final class GameSession: ObservableObject {
         themeIndex = 0
         themeChanges = 0
         themeFlashRemaining = 0
+        patternWarningRemaining = 0
         themeSlot = 0
         lastElementSoundTime = nil
         lastPerfectChimeTime = nil
@@ -654,6 +719,17 @@ final class GameSession: ObservableObject {
         ballTrail.removeAll(keepingCapacity: true)
         nextTileID = 0
         previousLane = nil
+        // A new player's first run is the scripted course: the same 18 tiles in
+        // the same order, so the game teaches itself the same way every time.
+        isFirstCourseRun = isFirstCoursePending
+        if isFirstCourseRun {
+            // The course is marked as begun, so a player who leaves in the
+            // middle of it comes back to the lesson rather than to a game they
+            // have not been taught.
+            defaults.set(true, forKey: Self.firstCourseStartedKey)
+            playsFirstCourse = true
+        }
+        courseIndex = 0
         let runSeed = seed ?? sharedRunSeed ?? Self.randomSeed()
         currentRunSeed = runSeed
         random = SeedableRandomNumberGenerator(seed: runSeed)
@@ -667,11 +743,20 @@ final class GameSession: ObservableObject {
         ballX = min(max(x, radius), size.width - radius)
         targetBallX = ballX
         let height = GameRules.tileHeight(laneWidth: size.width / CGFloat(GameRules.laneCount), screenHeight: size.height)
-        spawnTile(top: -height, in: size)
-        distanceToNextSpawn = height * GameRules.spawnGapMultiplier(
-            forTilesCaught: 0,
-            beatsPerMinute: audio.beatsPerMinute
-        )
+        if isFirstCourseRun {
+            // The first tile is put where the start screen already showed it,
+            // so the run begins on the tile the player was looking at rather
+            // than jumping a new one in from above it.
+            spawnCourseTile(top: GameRules.courseStartTop(fieldHeight: size.height))
+            distanceToNextSpawn = GameRules.courseSpawnGap
+                * GameRules.fieldScale(forFieldHeight: size.height)
+        } else {
+            spawnTile(top: -height, in: size)
+            distanceToNextSpawn = height * GameRules.spawnGapMultiplier(
+                forTilesCaught: 0,
+                beatsPerMinute: audio.beatsPerMinute
+            )
+        }
         lastFrameTime = now
         if hapticsEnabled {
             haptics.prepare()
@@ -832,25 +917,51 @@ final class GameSession: ObservableObject {
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let ballY = GameRules.ballY(fieldHeight: size.height)
         let radius = ballRadius(in: size)
-        let speed = GameRules.fallSpeed(
-            forTilesCaught: tilesCaught,
-            beatsPerMinute: audio.beatsPerMinute,
-            fieldHeight: size.height
-        )
+        // The scripted course falls at a pace of its own, so the first run is
+        // the same run whatever song happens to be playing under it.
+        let fieldScale = GameRules.fieldScale(forFieldHeight: size.height)
+        let speed = isFirstCourseRun
+            ? GameRules.courseFallSpeed * fieldScale
+            : GameRules.fallSpeed(
+                forTilesCaught: tilesCaught,
+                beatsPerMinute: audio.beatsPerMinute,
+                fieldHeight: size.height
+            )
         let travel = speed * delta
 
         for index in tiles.indices {
             tiles[index].top += travel
+            if tiles[index].course != nil {
+                tiles[index].course?.age += delta
+            }
         }
 
         distanceToNextSpawn -= travel
         if pendingRound == nil {
-            while distanceToNextSpawn <= 0 {
-                let pairOffset = spawnTile(top: -tileHeight, in: size)
-                distanceToNextSpawn += tileHeight * GameRules.spawnGapMultiplier(
-                    forTilesCaught: tilesCaught,
-                    beatsPerMinute: audio.beatsPerMinute
-                ) + pairOffset
+            // The scripted course stops asking for tiles once its last one is
+            // on the field: nothing more falls, so the run ends on that tile.
+            let courseHasMore = !isFirstCourseRun || courseIndex < GameRules.firstCourse.count
+            while distanceToNextSpawn <= 0, courseHasMore {
+                let pairOffset = isFirstCourseRun
+                    ? spawnCourseTile(top: -tileHeight)
+                    : spawnTile(top: -tileHeight, in: size)
+                var gap = isFirstCourseRun
+                    ? GameRules.courseSpawnGap * fieldScale
+                    : tileHeight * GameRules.spawnGapMultiplier(
+                        forTilesCaught: tilesCaught,
+                        beatsPerMinute: audio.beatsPerMinute
+                    )
+                if !isFirstCourseRun, GameRules.stageKind(forTilesCaught: tilesCaught) == .zigzag {
+                    gap = max(gap, tileHeight * GameRules.zigzagMinimumGap)
+                }
+                distanceToNextSpawn += gap + pairOffset
+                if isFirstCourseRun && courseIndex >= GameRules.firstCourse.count {
+                    distanceToNextSpawn = 0
+                    break
+                }
+            }
+            if !courseHasMore {
+                distanceToNextSpawn = 0
             }
         } else {
             // The field is finishing for the next round: nothing new falls, so
@@ -863,12 +974,7 @@ final class GameSession: ObservableObject {
         var droppedIDs = Set<UInt64>()
         var shieldBroke = false
         for tile in tiles {
-            let tileRect = CGRect(
-                x: CGFloat(tile.lane) * laneWidth + 4,
-                y: tile.top,
-                width: max(1, laneWidth - 8),
-                height: tileHeight
-            )
+            let tileRect = rect(for: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width)
             if GameRules.horizontalSweepIntersectsRectangle(
                 fromX: previousBallX,
                 toX: ballX,
@@ -906,6 +1012,13 @@ final class GameSession: ObservableObject {
         }
         if shieldBroke {
             tiles.removeAll { GameRules.hasMissedTile(tileTop: $0.top, ballY: ballY, ballRadius: radius) }
+        }
+        // The course's last tile has been caught and the field is clear: the
+        // first run is finished, and it ends on its own flourish rather than
+        // falling on into the game's endless tiles.
+        if courseFinished, tiles.isEmpty, phase == .running {
+            finish(with: .completedCourse, at: now)
+            return
         }
         // The last tile has played out: the new round's breather takes over
         // now, so the field is prepared only once the tiles have finished.
@@ -1050,7 +1163,9 @@ final class GameSession: ObservableObject {
     /// Lets tests steer the orb like a player would.
     func lowestTileCenterX(size: CGSize) -> CGFloat? {
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
-        return tiles.max { $0.top < $1.top }.map { CGFloat($0.lane) * laneWidth + laneWidth / 2 }
+        let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
+        return tiles.max { $0.top < $1.top }
+            .map { rect(for: $0, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width).midX }
     }
 
     /// True while the field itself is moving, which is the only time the canvas
@@ -1066,7 +1181,9 @@ final class GameSession: ObservableObject {
             if let celebration, celebration.holdsTheRun { return false }
             return true
         default:
-            return deathFlashRemaining > 0 || deathShakeRemaining > 0
+            // The end of a run still has a callout or a flash to play out, so
+            // it is drawn until they are done rather than left mid-animation.
+            return deathFlashRemaining > 0 || deathShakeRemaining > 0 || !floatingLabels.isEmpty
         }
     }
 
@@ -1092,8 +1209,12 @@ final class GameSession: ObservableObject {
             context.translateBy(x: sin(now * (roundShake > deathShake ? 70 : 95)) * 7 * strength, y: 0)
         }
 
-        context.setLineWidth(0.7)
-        context.setStrokeColor(theme.laneLine.cgColor)
+        // The lanes light up in the theme's accent while a pattern is announced.
+        let warning = min(1, patternWarningRemaining / GameRules.patternWarningSeconds)
+        context.setLineWidth(0.7 + 1.3 * warning)
+        context.setStrokeColor(warning > 0
+            ? theme.accent.withAlphaComponent(0.2 + 0.6 * warning).cgColor
+            : theme.laneLine.cgColor)
         for lane in 1..<GameRules.laneCount {
             let x = CGFloat(lane) * laneWidth
             context.beginPath()
@@ -1103,8 +1224,12 @@ final class GameSession: ObservableObject {
         }
 
         for tile in tiles {
-            draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, in: context)
+            draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, in: context)
         }
+
+        // A new player's start screen shows the course's first tile waiting, so
+        // the game is on screen from the moment it opens.
+        drawWaitingFirstTile(in: context, size: size, laneWidth: laneWidth, tileHeight: tileHeight)
 
         let radius = ballRadius(in: size)
         let ballY = GameRules.ballY(fieldHeight: size.height)
@@ -1144,22 +1269,108 @@ final class GameSession: ObservableObject {
 
     @discardableResult
     private func spawnTile(top: CGFloat, in size: CGSize) -> CGFloat {
-        let firstLane = GameRules.nextLane(previousLane: previousLane, using: &random)
+        // A zigzag stage sets each lane from the one before it; plain stages
+        // keep the random lane they always had.
+        let kind = GameRules.stageKind(forTilesCaught: tilesCaught)
+        let firstLane = kind == .zigzag
+            ? GameRules.zigzagLane(previousLane: previousLane)
+            : GameRules.nextLane(previousLane: previousLane, using: &random)
         let firstElement = SigilElement.allCases.randomElement(using: &random) ?? .fire
-        tiles.append(FallingTile(id: nextTileID, lane: firstLane, element: firstElement, theme: themeIndex, top: top))
+        tiles.append(FallingTile(id: nextTileID, lane: firstLane, element: firstElement, theme: themeIndex, top: top, course: nil))
         nextTileID &+= 1
         previousLane = firstLane
 
-        guard GameRules.shouldSpawnDoubleTile(forTilesCaught: tilesCaught, using: &random) else { return 0 }
+        guard kind == .plain, GameRules.shouldSpawnDoubleTile(forTilesCaught: tilesCaught, using: &random) else { return 0 }
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
         let pairOffset = tileHeight * 0.85
         let secondLane = GameRules.differentLane(from: firstLane, using: &random)
         let secondElement = SigilElement.allCases.randomElement(using: &random) ?? .fire
-        tiles.append(FallingTile(id: nextTileID, lane: secondLane, element: secondElement, theme: themeIndex, top: top - pairOffset))
+        tiles.append(FallingTile(id: nextTileID, lane: secondLane, element: secondElement, theme: themeIndex, top: top - pairOffset, course: nil))
         nextTileID &+= 1
         previousLane = secondLane
         return pairOffset
+    }
+
+    /// Puts the next tile of the scripted first course on the field. The course
+    /// is the same 18 tiles every time, placed by their own centre and width,
+    /// so it is the same shape on every screen. Returns the extra distance the
+    /// field needs, which the course never asks for.
+    @discardableResult
+    private func spawnCourseTile(top: CGFloat) -> CGFloat {
+        guard isFirstCourseRun, courseIndex < GameRules.firstCourse.count else { return 0 }
+        var tile = GameRules.firstCourse[courseIndex]
+        courseIndex += 1
+        // A swaying tile only comes once a tile has landed: a player who has
+        // not caught one yet gets a straight tile, so the lesson never asks for
+        // a moving target before it has taught a still one.
+        if tile.drift > 0, tilesCaught == 0 {
+            tile = GameRules.CourseTile(
+                center: tile.center,
+                width: tile.width,
+                hasCentreStripe: tile.hasCentreStripe,
+                isGold: tile.isGold
+            )
+        }
+        let element = SigilElement.allCases.randomElement(using: &random) ?? .fire
+        let lane = Int((tile.center * CGFloat(GameRules.laneCount)).rounded())
+        tiles.append(FallingTile(
+            id: nextTileID,
+            lane: min(max(lane, 0), GameRules.laneCount - 1),
+            element: element,
+            theme: themeIndex,
+            top: top,
+            course: CoursePlacement(tile)
+        ))
+        nextTileID &+= 1
+        return 0
+    }
+
+    /// True once the course has put its last tile on the field: nothing more
+    /// falls, so the run is over as soon as that tile is caught.
+    private var courseFinished: Bool {
+        isFirstCourseRun && courseIndex >= GameRules.firstCourse.count && tiles.isEmpty
+    }
+
+    /// Where a tile is on the field. A course tile is placed by its own centre
+    /// and width, and a swaying one has moved a little either side of it; every
+    /// other tile fills its lane the way it always has.
+    private func rect(for tile: FallingTile, laneWidth: CGFloat, tileHeight: CGFloat, fieldWidth: CGFloat) -> CGRect {
+        guard let course = tile.course else {
+            return CGRect(
+                x: CGFloat(tile.lane) * laneWidth + 4,
+                y: tile.top,
+                width: max(1, laneWidth - 8),
+                height: tileHeight
+            )
+        }
+        let width = max(1, course.width * fieldWidth)
+        let sway = course.drift * fieldWidth * sin(course.age * GameRules.courseDriftRate)
+        let center = course.center * fieldWidth + sway
+        return CGRect(
+            x: center - width / 2,
+            y: tile.top,
+            width: width,
+            height: tileHeight
+        )
+    }
+
+    /// Draws the course's waiting first tile on the start screen, so a new
+    /// player sees the game before they take it: it is the tile the run begins
+    /// on. Only the very first run has one, and every later start screen is as
+    /// it was.
+    private func drawWaitingFirstTile(in context: CGContext, size: CGSize, laneWidth: CGFloat, tileHeight: CGFloat) {
+        guard phase == .ready, isFirstCoursePending else { return }
+        let first = GameRules.firstCourse[0]
+        let tile = FallingTile(
+            id: 0,
+            lane: Int((first.center * CGFloat(GameRules.laneCount)).rounded()),
+            element: .fire,
+            theme: 0,
+            top: GameRules.courseStartTop(fieldHeight: size.height),
+            course: CoursePlacement(first)
+        )
+        draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, in: context)
     }
 
     private func catchTile(_ tile: FallingTile, quality: CatchQuality, at point: CGPoint, now: TimeInterval) {
@@ -1287,6 +1498,63 @@ final class GameSession: ObservableObject {
             }
         }
 
+        // A pattern stage is announced a few catches ahead: the lanes light up,
+        // a PATTERN banner pops and a rising tone plays, so it is never a surprise.
+        if GameRules.patternWarningBegins(atTilesCaught: tilesCaught) {
+            patternWarningRemaining = GameRules.patternWarningSeconds
+            floatingLabels.append(FloatingLabel(
+                text: "PATTERN!",
+                x: playSize.width / 2,
+                y: playSize.height * 0.36,
+                age: 0,
+                lifetime: 1.1,
+                color: UIColor(red: 1, green: 0.78, blue: 0.2, alpha: 1),
+                size: 38,
+                tilt: 0.05
+            ))
+            if floatingLabels.count > 6 {
+                floatingLabels.removeFirst(floatingLabels.count - 6)
+            }
+            if soundEnabled {
+                audio.play(.comboUp, volume: 0.6)
+            }
+        }
+
+        // A pattern stage ends with a short gap before the plain tiles return, so
+        // the player can reset. The gap is distance at the current speed: the
+        // tiles already falling keep moving through it.
+        if GameRules.patternStageEnds(atTilesCaught: tilesCaught) {
+            distanceToNextSpawn += GameRules.fallSpeed(
+                forTilesCaught: tilesCaught,
+                beatsPerMinute: audio.beatsPerMinute,
+                fieldHeight: playSize.height
+            ) * GameRules.patternEndPauseSeconds
+        }
+
+        if GameRules.stageKind(forTilesCaught: tilesCaught) == .zigzag {
+            // The orb has just glided across to this tile's lane: a ring of sparks
+            // at the landing and a soft whoosh tell the player the move landed.
+            let ringCount = DeviceProfile.shared.sparkCount(perfect: false)
+            for index in 0..<ringCount {
+                let angle = CGFloat(index) / CGFloat(ringCount) * 2 * .pi
+                particles.append(CatchParticle(
+                    x: point.x,
+                    y: point.y,
+                    velocityX: cos(angle) * 120,
+                    velocityY: sin(angle) * 120,
+                    age: 0,
+                    lifetime: 0.32,
+                    color: UIColor(red: 0.72, green: 0.35, blue: 1, alpha: 1)
+                ))
+            }
+            if soundEnabled {
+                audio.play(.leaf, volume: 0.5, vary: true)
+            }
+            if hapticsEnabled {
+                haptics.play(.tileCatch)
+            }
+        }
+
         let speedingUp = GameRules.speedRampBegins(atTilesCaught: tilesCaught)
         if speedingUp {
             speedUpCues += 1
@@ -1332,6 +1600,56 @@ final class GameSession: ObservableObject {
                 levelUp: award.multiplierIncreased || speedingUp || streakMilestone || earnedShield,
                 themeChanged: themeChanged
             ))
+        }
+
+        // The scripted course's last tile was the gold one: it is caught with a
+        // flourish of its own, so a new player's first run ends on a reward.
+        if tile.course?.isGold == true {
+            playFirstCourseFlourish()
+        }
+    }
+
+    /// The flourish the scripted first course finishes on: a burst of gold from
+    /// the orb and the finish's own chime, and the course then ends on its own
+    /// when the field is clear. The words are the end panel's, so they are not
+    /// said twice.
+    private func playFirstCourseFlourish() {
+        hasCompletedFirstCourse = true
+        defaults.set(true, forKey: Self.firstCourseKey)
+        let origin = CGPoint(x: playSize.width / 2, y: GameRules.ballY(fieldHeight: playSize.height))
+        let count = DeviceProfile.shared.sparkCount(perfect: true)
+        for _ in 0..<count {
+            let angle = CGFloat.random(in: 0...(2 * .pi), using: &random)
+            let velocity = CGFloat.random(in: 90...300, using: &random)
+            particles.append(CatchParticle(
+                x: origin.x,
+                y: origin.y,
+                velocityX: cos(angle) * velocity,
+                velocityY: sin(angle) * velocity,
+                age: 0,
+                lifetime: CGFloat.random(in: 0.45...0.85, using: &random),
+                color: Self.courseGold
+            ))
+        }
+        floatingLabels.append(FloatingLabel(
+            text: "GOLD!",
+            x: playSize.width / 2,
+            y: playSize.height * 0.34,
+            age: 0,
+            lifetime: 1.2,
+            color: Self.courseGold,
+            size: 38,
+            tilt: 0.04
+        ))
+        if floatingLabels.count > 6 {
+            floatingLabels.removeFirst(floatingLabels.count - 6)
+        }
+        if soundEnabled {
+            audio.play(.comboUp, volume: 0.9)
+            audio.play(.perfect, volume: 0.7)
+        }
+        if hapticsEnabled {
+            haptics.play(.themeChange)
         }
     }
 
@@ -1396,8 +1714,11 @@ final class GameSession: ObservableObject {
         endReason = GameRules.endReason(for: cause)
         lastDeathTime = now
         lastFrameTime = now
-        deathFlashRemaining = 0.30
-        deathShakeRemaining = 0.34
+        // A missed tile shakes and flashes red; the scripted course's own
+        // finish is a warm ending, so it gets neither.
+        let isCourseFinish = cause == .completedCourse
+        deathFlashRemaining = isCourseFinish ? 0 : 0.30
+        deathShakeRemaining = isCourseFinish ? 0 : 0.34
         isPaused = false
         pendingRound = nil
         revivePending = false
@@ -1427,11 +1748,11 @@ final class GameSession: ObservableObject {
             reviewPromptPending = true
         }
 
-        audio.stopMusic(dramatic: true)
-        if soundEnabled {
+        audio.stopMusic(dramatic: !isCourseFinish)
+        if soundEnabled, !isCourseFinish {
             audio.play(.gameOver, volume: 0.9)
         }
-        if hapticsEnabled {
+        if hapticsEnabled, !isCourseFinish {
             haptics.play(.gameOver)
         }
         scheduleComebackReminder()
@@ -1485,6 +1806,7 @@ final class GameSession: ObservableObject {
         }
         perfectFlashRemaining = max(0, perfectFlashRemaining - delta)
         themeFlashRemaining = max(0, themeFlashRemaining - delta)
+        patternWarningRemaining = max(0, patternWarningRemaining - delta)
         shieldFlashRemaining = max(0, shieldFlashRemaining - delta)
         let glowTarget: CGFloat = phase == .running ? min(1, CGFloat(multiplier - 1) / 2) : 0
         comboGlow += (glowTarget - comboGlow) * min(1, delta * 6)
@@ -1651,13 +1973,39 @@ final class GameSession: ObservableObject {
         return UInt64.random(in: .min ... .max, using: &generator)
     }
 
-    private func draw(tile: FallingTile, laneWidth: CGFloat, tileHeight: CGFloat, in context: CGContext) {
-        let rect = CGRect(
-            x: CGFloat(tile.lane) * laneWidth + 4,
-            y: tile.top,
-            width: max(1, laneWidth - 8),
-            height: tileHeight
-        )
+    private func draw(tile: FallingTile, laneWidth: CGFloat, tileHeight: CGFloat, fieldWidth: CGFloat, in context: CGContext) {
+        let rect = rect(for: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: fieldWidth)
+        drawTileBody(tile, in: rect, context: context)
+        // The course's own marks go over the art: the gold of its last tile and
+        // the bright middle that teaches a centre hit.
+        guard let course = tile.course else { return }
+        if course.isGold {
+            context.saveGState()
+            context.setShadow(offset: .zero, blur: 24, color: Self.courseGold.cgColor)
+            context.setStrokeColor(Self.courseGold.cgColor)
+            context.setLineWidth(4)
+            let radius = min(18, rect.width * 0.20)
+            context.addPath(CGPath(roundedRect: rect.insetBy(dx: 2, dy: 2), cornerWidth: radius, cornerHeight: radius, transform: nil))
+            context.strokePath()
+            context.restoreGState()
+        }
+        if course.hasCentreStripe {
+            let stripe = CGRect(
+                x: rect.midX - rect.width * 0.09,
+                y: rect.minY + rect.height * 0.12,
+                width: rect.width * 0.18,
+                height: rect.height * 0.76
+            )
+            context.saveGState()
+            context.setFillColor(UIColor.white.withAlphaComponent(0.85).cgColor)
+            let radius = min(6, stripe.width / 2)
+            context.addPath(CGPath(roundedRect: stripe, cornerWidth: radius, cornerHeight: radius, transform: nil))
+            context.fillPath()
+            context.restoreGState()
+        }
+    }
+
+    private func drawTileBody(_ tile: FallingTile, in rect: CGRect, context: CGContext) {
         if let image = themeArt.tile(theme: tile.theme, element: tile.element.rawValue) {
             let padding = GameThemes.tileArtPadding
             let artRect = rect.insetBy(dx: -rect.width * padding.width, dy: -rect.height * padding.height)
@@ -1695,6 +2043,10 @@ final class GameSession: ObservableObject {
         }
         context.restoreGState()
     }
+
+    /// The gold of the course's last tile: the tone the start screen's trophy
+    /// and the score wear, so the finish reads as a reward.
+    private static let courseGold = UIColor(red: 1, green: 0.82, blue: 0.20, alpha: 1)
 
     /// A cyan ring around the orb while its save is armed, breathing gently so
     /// it reads as a shield and not as another glow.

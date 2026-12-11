@@ -10,6 +10,9 @@ struct GameCanvasRepresentable: UIViewRepresentable {
 
     func updateUIView(_ uiView: GameCanvasView, context: Context) {
         uiView.session = session
+        // The still start screen changes as the opening art and the first run
+        // settle, so it is drawn again when the view is handed a new frame.
+        uiView.setNeedsDisplay()
     }
 }
 
@@ -91,6 +94,9 @@ final class GameCanvasView: UIView {
             link.preferredFrameRateRange = session.phase == .running ? playRate : idleRate
             link.add(to: .main, forMode: .common)
             displayLink = link
+            // A new player's start screen holds the course's first tile, so the
+            // game is on screen from the moment the app opens.
+            setNeedsDisplay()
             // An iPad with a keyboard steers with the arrow keys, so the field
             // takes the keys while it is on screen.
             becomeFirstResponder()

@@ -5,10 +5,13 @@ import Foundation
 /// off the ball does not end the run.
 enum GameEndCause {
     case missedTile
+    /// The scripted first course is finished: its last tile was caught.
+    case completedCourse
 }
 
 enum GameEndReason: String, Equatable {
     case missed = "MISSED"
+    case courseCompleted = "YOU'VE GOT IT"
 }
 
 enum GameRules {
@@ -97,6 +100,155 @@ enum GameRules {
     /// run goes on, but slowly, so the field stays readable far longer.
     static func spawnGapMultiplier(forTilesCaught caught: Int) -> CGFloat {
         max(1.6, 2.0 - CGFloat(max(0, caught)) * 0.0012)
+    }
+
+    // MARK: Pattern stages
+
+    /// What a stage of the run looks like. Plain is tiles falling straight
+    /// down; each pattern ticket adds its own kind here.
+    enum StageKind: Equatable {
+        case plain
+        case zigzag
+    }
+
+    /// A stage of the run that starts at a catch and lasts a number of catches.
+    struct PatternStage: Equatable {
+        let fromCatch: Int
+        let catches: Int
+        let kind: StageKind
+    }
+
+    /// The run's pattern stages, in catch order. A zigzag stage runs from catch
+    /// 120 for 10 catches; the other pattern tickets add theirs here.
+    static let patternStages: [PatternStage] = [
+        PatternStage(fromCatch: 120, catches: 10, kind: .zigzag),
+    ]
+    /// Patterns never start before this many catches, so the opening is plain.
+    static let patternFirstCatch = 60
+    /// A pattern stage is announced this many catches before it starts: the
+    /// lanes light up and the PATTERN banner plays, so the player sees it coming.
+    static let patternLeadInCatches = 3
+    /// How long the lanes stay lit after the announcement.
+    static let patternWarningSeconds: CGFloat = 1
+
+    /// The pattern stage this many catches falls in, if any.
+    static func patternStage(forTilesCaught caught: Int, in stages: [PatternStage] = patternStages) -> PatternStage? {
+        guard caught >= patternFirstCatch else { return nil }
+        return stages.first { caught >= $0.fromCatch && caught < $0.fromCatch + $0.catches }
+    }
+
+    /// The kind of stage this many catches falls in.
+    static func stageKind(forTilesCaught caught: Int, in stages: [PatternStage] = patternStages) -> StageKind {
+        patternStage(forTilesCaught: caught, in: stages)?.kind ?? .plain
+    }
+
+    /// The quiet gap, in seconds, after a pattern stage before plain tiles return.
+    static let patternEndPauseSeconds: CGFloat = 0.8
+
+    /// The lane for the next tile in a zigzag stage: one lane over from the one
+    /// before, alternating left and right across the field, so each tile lands
+    /// a lane away. At the edges it turns back toward the middle.
+    static func zigzagLane(previousLane: Int?) -> Int {
+        guard let previousLane, (0..<laneCount).contains(previousLane) else { return 0 }
+        if previousLane == 0 { return 1 }
+        if previousLane == laneCount - 1 { return laneCount - 2 }
+        return previousLane + 1
+    }
+
+    /// The gap, in tile heights, a zigzag stage keeps between tiles: never less
+    /// than two, so the player always has time to move the orb across a lane.
+    static let zigzagMinimumGap: CGFloat = 2
+
+    static func patternStageEnds(atTilesCaught caught: Int, in stages: [PatternStage] = patternStages) -> Bool {
+        stages.contains { $0.fromCatch >= patternFirstCatch && caught == $0.fromCatch + $0.catches }
+    }
+
+    /// True on the catch where a pattern stage is announced.
+    static func patternWarningBegins(atTilesCaught caught: Int, in stages: [PatternStage] = patternStages) -> Bool {
+        stages.contains { $0.fromCatch >= patternFirstCatch && caught == $0.fromCatch - patternLeadInCatches }
+    }
+
+    // MARK: First course
+
+    /// One tile of the scripted first run's course. Every new player meets the
+    /// same 18 tiles in the same order, so the first run teaches the game the
+    /// same way every time. A course tile is placed by its own centre and width
+    /// rather than by a lane, so the course is the same shape on every screen.
+    struct CourseTile: Equatable {
+        /// The tile's centre, as a share of the field's width (0.5 is the middle).
+        let center: CGFloat
+        /// The tile's width, as a share of the field's width.
+        let width: CGFloat
+        /// How far the tile sways either side of its centre on its way down, as
+        /// a share of the field's width. Zero falls straight.
+        let drift: CGFloat
+        /// The bright line down the tile's middle that teaches a Perfect catch.
+        let hasCentreStripe: Bool
+        /// The course's last tile, drawn in gold.
+        let isGold: Bool
+
+        init(
+            center: CGFloat,
+            width: CGFloat,
+            drift: CGFloat = 0,
+            hasCentreStripe: Bool = false,
+            isGold: Bool = false
+        ) {
+            self.center = center
+            self.width = width
+            self.drift = drift
+            self.hasCentreStripe = hasCentreStripe
+            self.isGold = isGold
+        }
+    }
+
+    /// The first run's course: three straight tiles opening the field, then two
+    /// with a bright middle that teach the centre hit, then a zigzag that sways,
+    /// then straight and swaying tiles mixed, and a gold tile to finish on.
+    /// Consecutive centres never move more than `courseMaximumCentreStep`, so
+    /// the orb always has time to follow the course across.
+    static let firstCourse: [CourseTile] = [
+        CourseTile(center: 0.50, width: 0.26),
+        CourseTile(center: 0.42, width: 0.26),
+        CourseTile(center: 0.58, width: 0.26),
+        CourseTile(center: 0.38, width: 0.26, hasCentreStripe: true),
+        CourseTile(center: 0.62, width: 0.26, hasCentreStripe: true),
+        CourseTile(center: 0.50, width: 0.22),
+        CourseTile(center: 0.50, width: 0.22, drift: 0.10),
+        CourseTile(center: 0.40, width: 0.22, drift: 0.10),
+        CourseTile(center: 0.60, width: 0.22, drift: 0.10),
+        CourseTile(center: 0.50, width: 0.22, drift: 0.10),
+        CourseTile(center: 0.36, width: 0.22),
+        CourseTile(center: 0.58, width: 0.22, drift: 0.10),
+        CourseTile(center: 0.44, width: 0.22),
+        CourseTile(center: 0.64, width: 0.22, drift: 0.10),
+        CourseTile(center: 0.50, width: 0.22),
+        CourseTile(center: 0.50, width: 0.22, drift: 0.10),
+        CourseTile(center: 0.50, width: 0.22),
+        CourseTile(center: 0.50, width: 0.22, drift: 0.10, isGold: true),
+    ]
+
+    /// The furthest a tile's centre may move from one course tile to the next.
+    static let courseMaximumCentreStep: CGFloat = 0.24
+
+    /// The scripted course falls at one steady pace, so every new player meets
+    /// the same tiles at the same speed whatever song is playing: a little
+    /// slower than the game's opening pace, because it is the first minute.
+    static let courseFallSpeed: CGFloat = 320
+
+    /// How long the course takes from one tile to the next, so its 18 tiles
+    /// last about 25 seconds.
+    static let courseSpawnGapSeconds: CGFloat = 1.35
+    static var courseSpawnGap: CGFloat { courseFallSpeed * courseSpawnGapSeconds }
+
+    /// How fast a swaying course tile crosses from one side of its drift to the
+    /// other: about one sway per fall.
+    static let courseDriftRate: CGFloat = 2.6
+
+    /// Where the course's first tile waits, frozen, for the player's first
+    /// touch: near the top of the field so the fall is seen from its start.
+    static func courseStartTop(fieldHeight: CGFloat) -> CGFloat {
+        max(0, fieldHeight) * 0.12
     }
 
     // MARK: Field
@@ -236,6 +388,8 @@ enum GameRules {
         switch cause {
         case .missedTile:
             return .missed
+        case .completedCourse:
+            return .courseCompleted
         }
     }
 

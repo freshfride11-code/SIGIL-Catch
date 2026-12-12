@@ -10,11 +10,11 @@ import Foundation
 enum ScorePercentile {
     /// From a first taste of the field to the very top, in the game's scores.
     static let table: [PercentileMark] = [
-        PercentileMark(percent: 20, score: 20_000),
-        PercentileMark(percent: 35, score: 50_000),
-        PercentileMark(percent: 60, score: 120_000),
-        PercentileMark(percent: 80, score: 300_000),
-        PercentileMark(percent: 95, score: 750_000)
+        PercentileMark(percent: 20, score: 20),
+        PercentileMark(percent: 35, score: 50),
+        PercentileMark(percent: 60, score: 120),
+        PercentileMark(percent: 80, score: 300),
+        PercentileMark(percent: 95, score: 750)
     ]
 
     /// The shares the game celebrates, in order.

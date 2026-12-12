@@ -1,0 +1,635 @@
+{
+ "name": "Bounce with Me",
+ "bpm": 112,
+ "offset": 0.14,
+ "countInBeats": 4,
+ "endBeat": 152,
+ "rows": [
+  {
+   "beat": 4.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 6.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 8.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 10.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 12.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 14.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 16.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 18.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 20.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 22.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 24.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 26.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 28.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 30.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 32.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 34.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 36.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 37.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 38.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 39.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 40.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 41.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 42.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 43.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 44.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 45.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 46.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 47.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 48.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 49.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 50.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 51.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 52.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 53.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 54.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 55.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 56.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 57.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 58.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 59.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 60.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 61.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 62.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 63.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 64.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 65.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 66.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 67.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 68.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 70.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 72.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 74.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 76.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 78.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 80.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 82.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 84.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 85.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 86.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 87.0,
+   "rightLane": 2,
+   "midi": 91
+  },
+  {
+   "beat": 88.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 89.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 90.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 91.0,
+   "rightLane": 1,
+   "midi": 88
+  },
+  {
+   "beat": 92.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 93.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 94.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 95.0,
+   "rightLane": 1,
+   "midi": 88
+  },
+  {
+   "beat": 96.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 97.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 98.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 99.0,
+   "rightLane": 1,
+   "midi": 88
+  },
+  {
+   "beat": 99.5,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 100.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 101.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 102.0,
+   "rightLane": 0,
+   "midi": 84
+  },
+  {
+   "beat": 103.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 104.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 105.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 106.0,
+   "rightLane": 2,
+   "midi": 91
+  },
+  {
+   "beat": 106.5,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 107.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 108.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 109.0,
+   "rightLane": 0,
+   "midi": 84
+  },
+  {
+   "beat": 110.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 111.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 112.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 113.0,
+   "rightLane": 2,
+   "midi": 91
+  },
+  {
+   "beat": 114.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 115.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 116.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 117.0,
+   "rightLane": 1,
+   "midi": 88
+  },
+  {
+   "beat": 118.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 119.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 120.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 121.0,
+   "rightLane": 1,
+   "midi": 88
+  },
+  {
+   "beat": 122.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 123.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 124.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 125.0,
+   "rightLane": 0,
+   "midi": 84
+  },
+  {
+   "beat": 126.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 127.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 128.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 129.0,
+   "rightLane": 0,
+   "midi": 84
+  },
+  {
+   "beat": 130.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 131.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 131.5,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 132.0,
+   "rightLane": 0,
+   "midi": 84
+  },
+  {
+   "beat": 133.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 134.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 135.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 136.0,
+   "rightLane": 0,
+   "midi": 84
+  },
+  {
+   "beat": 137.0,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 138.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 138.5,
+   "rightLane": 1,
+   "midi": 76
+  },
+  {
+   "beat": 139.0,
+   "rightLane": 1,
+   "midi": 88
+  },
+  {
+   "beat": 140.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 141.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 142.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 143.0,
+   "rightLane": 2,
+   "midi": 91
+  },
+  {
+   "beat": 144.0,
+   "rightLane": 2,
+   "midi": 79
+  },
+  {
+   "beat": 145.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 146.0,
+   "rightLane": 0,
+   "midi": 72
+  },
+  {
+   "beat": 147.0,
+   "rightLane": 1,
+   "midi": 88
+  },
+  {
+   "beat": 148,
+   "rightLane": 1,
+   "midi": 84,
+   "finale": true
+  }
+ ]
+}

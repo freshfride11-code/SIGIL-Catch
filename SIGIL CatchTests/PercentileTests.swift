@@ -15,18 +15,18 @@ struct PercentileTests {
         // The marks are the game's own scores, so a mark is a moment in a run
         // rather than a read of a leaderboard: nothing is linked to Game Center.
         #expect(ScorePercentile.table.map(\.percent) == ScorePercentile.marks)
-        #expect(ScorePercentile.table.map(\.score) == [20_000, 50_000, 120_000, 300_000, 750_000])
+        #expect(ScorePercentile.table.map(\.score) == [20, 50, 120, 300, 750])
         for (lower, higher) in zip(ScorePercentile.table, ScorePercentile.table.dropFirst()) {
             #expect(higher.score > lower.score)
             #expect(higher.percent > lower.percent)
         }
-        // The middle mark is the one the game shows first: 50,000 points is
+        // The middle mark is the one the game shows first: 50 points is
         // better than 35% of players.
         #expect(ScorePercentile.table[1].subtitle == "Better than 35% of players")
     }
 
     @Test func aMarkSaysWhatTheRunBeat() {
-        let mark = PercentileMark(percent: 35, score: 50_000)
+        let mark = PercentileMark(percent: 35, score: 50)
         #expect(mark.headline == "TOP 35%")
         #expect(mark.subtitle == "Better than 35% of players")
     }

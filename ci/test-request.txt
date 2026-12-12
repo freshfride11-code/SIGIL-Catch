@@ -5,4 +5,4 @@ test target on an iPhone simulator, and the log is kept as an artifact.
 
 It exists because GitHub's phone layout has no Run workflow button.
 
-Last test run asked for: the assertion text of the failing checks, printed last.
+Last test run asked for: flat landing pads drawn at pad height, round ball, no-fail first course, sane 10/5 scoring.

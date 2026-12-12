@@ -95,7 +95,11 @@ struct FirstCourseTests {
 
         #expect(session.phase == .gameOver)
         #expect(session.endReason == .courseCompleted)
-        #expect(session.tilesCaught == GameRules.firstCourse.count)
+        // 32 pads: the opening of "Bounce with Me", beats 4-35.
+        #expect(session.tilesCaught == 32)
+        // A Perfect pays 10 and a Good 5, so a first run's score is small.
+        #expect(session.score > 0 && session.score <= 320)
+        #expect(session.bestCombo > 0)
         #expect(!session.canRevive)
         // The course is done once, and the next run is the ordinary game.
         #expect(!session.isFirstCoursePending)
@@ -124,23 +128,26 @@ struct FirstCourseTests {
         #expect(!openedAgain.isFirstCourseRun)
     }
 
-    @MainActor @Test func aRunBeforeTheCourseIsFinishedPlaysItFromTheFirstTile() {
+    @MainActor @Test func aMissInTheFirstCourseBreaksTheComboAndTheCourseCarriesOn() {
         let session = newPlayerSession()
         let size = phone
-        // The orb starts far out on the left, so the course's first tile falls
-        // past it: the lesson is left unfinished.
+        // The orb starts far out on the left, so the course's first pads are
+        // missed. There is no fail in the first course: the run carries on
+        // to the last pad instead of ending on the first miss.
         session.beginTouch(x: 20, size: size, now: 0, seed: 7)
         var now: TimeInterval = 0
-        while session.phase == .running && now < 20 {
+        while session.phase == .running && now < 30 {
             now += 1.0 / 60.0
             session.update(at: now, size: size)
         }
         #expect(session.phase == .gameOver)
-        #expect(session.endReason == .missed)
-        #expect(session.isFirstCoursePending)
+        #expect(session.endReason == .courseCompleted)
+        #expect(session.tilesCaught < 32)
+        #expect(!session.isFirstCoursePending)
 
         session.beginTouch(x: size.width / 2, size: size, now: now + 1, seed: 11)
-        #expect(session.isFirstCourseRun)
+        #expect(session.phase == .running)
+        #expect(!session.isFirstCourseRun)
         #expect(session.tilesCaught == 0)
     }
 
@@ -185,27 +192,26 @@ struct FirstCourseTests {
         return now
     }
 
-    @MainActor @Test func aFirstRunLeftShortOfItsHitsOffersOneMore() {
+    @MainActor @Test func aFirstRunWithNoHitsStillFinishesTheCourse() {
         let defaults = freshDefaults()
         let session = newPlayerSession(defaults: defaults)
         let size = phone
-        // The orb waits out on the left, so the course's first tile is missed
-        // before a single hit: that is the try again, not a loss.
+        // The orb waits out on the left, so pads are missed before a single
+        // hit. No miss ends the course, so it still finishes on its last pad
+        // and Part Two opens; there is no try-again panel to offer.
         session.beginTouch(x: 20, size: size, now: 0, seed: 7)
         let now = runUntilMiss(session, size: size, from: 0)
 
         #expect(session.phase == .gameOver)
-        #expect(session.tilesCaught == 0)
-        #expect(session.isFirstRunRetry)
-        #expect(session.showsTryAgain)
-        #expect(session.gameOverHeadline == "SO CLOSE — ONE MORE?")
-        #expect(!session.isPartTwoUnlocked)
+        #expect(session.endReason == .courseCompleted)
+        #expect(!session.isFirstRunRetry)
+        #expect(!session.showsTryAgain)
+        #expect(session.isPartTwoUnlocked)
 
-        // The retry plays the same course again from its first tile.
         session.restartRunFromPanel(now: now + 1)
         #expect(session.phase == .running)
         #expect(session.tilesCaught == 0)
-        #expect(session.isFirstCourseRun)
+        #expect(!session.isFirstCourseRun)
     }
 
     @MainActor @Test func aFirstRunThatReachesItsHitsOpensPartTwoForGood() {
@@ -226,9 +232,11 @@ struct FirstCourseTests {
         }
         #expect(session.tilesCaught == GameRules.firstRunHitsToKeep)
 
-        // Then stop steering: the next tile is missed, which is not a try again.
+        // Then stop steering: later pads are missed, which breaks the combo
+        // but never ends the course, and finishing it opens Part Two.
         now = runUntilMiss(session, size: size, from: now)
         #expect(session.phase == .gameOver)
+        #expect(session.endReason == .courseCompleted)
         #expect(!session.isFirstRunRetry)
         #expect(session.isPartTwoUnlocked)
         #expect(GameSession(defaults: defaults).isPartTwoUnlocked)
@@ -247,6 +255,25 @@ struct FirstCourseTests {
         #expect(session.isFirstCoursePending)
         #expect(session.isPartTwoUnlocked)
         #expect(session.firstRunMisses == 0)
+    }
+
+    // MARK: Pads and ball shape
+
+    @Test func firstCoursePadsAreLandingPadsNotGiantBlocks() {
+        // No pad covers half the field, and the pad height the run judges
+        // and draws is a flat slab, far below the old falling-block height.
+        #expect(Beatmap.fallback.notes.allSatisfy { $0.width <= 0.34 })
+        let pad = GameRules.padHeight(fieldScale: 1)
+        let block = GameRules.tileHeight(laneWidth: 390 / 4, screenHeight: 844)
+        #expect(pad < block / 3)
+    }
+
+    @Test func theBallStaysRoundAtTheBottomOfItsBounce() {
+        // Landing squash is slight, so the ball never reads as a flat ellipse.
+        #expect(GameRules.bounceSquash(at: 0) > 0.93)
+        #expect(GameRules.bounceSquash(at: 1) < 1.1)
+        #expect(GameRules.noteScore(for: .perfect) == 10)
+        #expect(GameRules.noteScore(for: .good) == 5)
     }
 
     // MARK: The centre lesson

@@ -1,30 +1,168 @@
 {
-  "name": "First course",
+  "name": "Bounce with Me (intro)",
   "bpm": 112,
-  "offset": 0,
+  "offset": 0.14,
   "countIn": 4,
   "notes": [
-    { "beat": 4, "lane": 0.50, "width": 0.44 },
-    { "beat": 5, "lane": 0.38, "width": 0.44 },
-    { "beat": 6, "lane": 0.62, "width": 0.44 },
-    { "beat": 7, "lane": 0.44, "width": 0.44 },
-    { "beat": 8, "lane": 0.56, "width": 0.44 },
-    { "beat": 9, "lane": 0.50, "width": 0.44 },
-    { "beat": 10, "lane": 0.36, "width": 0.44 },
-    { "beat": 11, "lane": 0.60, "width": 0.44 },
-    { "beat": 12.5, "lane": 0.55, "width": 0.40 },
-    { "beat": 13, "lane": 0.45, "width": 0.52, "duration": 2 },
-    { "beat": 16, "lane": 0.50, "width": 0.44 },
-    { "beat": 17, "lane": 0.38, "width": 0.44 },
-    { "beat": 18, "lane": 0.62, "width": 0.44 },
-    { "beat": 19, "lane": 0.44, "width": 0.44 },
-    { "beat": 20, "lane": 0.70, "width": 0.24, "secondLane": 0.30 },
-    { "beat": 21, "lane": 0.56, "width": 0.44 },
-    { "beat": 22, "lane": 0.50, "width": 0.44 },
-    { "beat": 23, "lane": 0.36, "width": 0.44 },
-    { "beat": 24, "lane": 0.60, "width": 0.44 },
-    { "beat": 24.5, "lane": 0.50, "width": 0.40 },
-    { "beat": 25, "lane": 0.55, "width": 0.52, "duration": 2 },
-    { "beat": 29, "lane": 0.50, "width": 0.60, "duration": 2 }
+    {
+      "beat": 4,
+      "lane": 0.5,
+      "width": 0.3
+    },
+    {
+      "beat": 5,
+      "lane": 0.42,
+      "width": 0.3
+    },
+    {
+      "beat": 6,
+      "lane": 0.58,
+      "width": 0.3
+    },
+    {
+      "beat": 7,
+      "lane": 0.46,
+      "width": 0.3
+    },
+    {
+      "beat": 8,
+      "lane": 0.54,
+      "width": 0.3
+    },
+    {
+      "beat": 9,
+      "lane": 0.44,
+      "width": 0.3
+    },
+    {
+      "beat": 10,
+      "lane": 0.56,
+      "width": 0.3
+    },
+    {
+      "beat": 11,
+      "lane": 0.5,
+      "width": 0.3
+    },
+    {
+      "beat": 12,
+      "lane": 0.46,
+      "width": 0.28
+    },
+    {
+      "beat": 13,
+      "lane": 0.56,
+      "width": 0.28
+    },
+    {
+      "beat": 14,
+      "lane": 0.4,
+      "width": 0.28
+    },
+    {
+      "beat": 15,
+      "lane": 0.52,
+      "width": 0.28
+    },
+    {
+      "beat": 16,
+      "lane": 0.6,
+      "width": 0.28
+    },
+    {
+      "beat": 17,
+      "lane": 0.48,
+      "width": 0.28
+    },
+    {
+      "beat": 18,
+      "lane": 0.42,
+      "width": 0.28
+    },
+    {
+      "beat": 19,
+      "lane": 0.5,
+      "width": 0.28
+    },
+    {
+      "beat": 20,
+      "lane": 0.38,
+      "width": 0.28
+    },
+    {
+      "beat": 21,
+      "lane": 0.46,
+      "width": 0.28
+    },
+    {
+      "beat": 22,
+      "lane": 0.54,
+      "width": 0.28
+    },
+    {
+      "beat": 23,
+      "lane": 0.62,
+      "width": 0.28
+    },
+    {
+      "beat": 24,
+      "lane": 0.58,
+      "width": 0.28
+    },
+    {
+      "beat": 25,
+      "lane": 0.5,
+      "width": 0.28
+    },
+    {
+      "beat": 26,
+      "lane": 0.42,
+      "width": 0.28
+    },
+    {
+      "beat": 27,
+      "lane": 0.5,
+      "width": 0.28
+    },
+    {
+      "beat": 28,
+      "lane": 0.34,
+      "width": 0.28
+    },
+    {
+      "beat": 29,
+      "lane": 0.5,
+      "width": 0.28
+    },
+    {
+      "beat": 30,
+      "lane": 0.66,
+      "width": 0.28
+    },
+    {
+      "beat": 31,
+      "lane": 0.5,
+      "width": 0.28
+    },
+    {
+      "beat": 32,
+      "lane": 0.38,
+      "width": 0.28
+    },
+    {
+      "beat": 33,
+      "lane": 0.54,
+      "width": 0.28
+    },
+    {
+      "beat": 34,
+      "lane": 0.62,
+      "width": 0.28
+    },
+    {
+      "beat": 35,
+      "lane": 0.5,
+      "width": 0.28
+    }
   ]
 }

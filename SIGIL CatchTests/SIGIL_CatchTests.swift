@@ -376,17 +376,17 @@ struct SIGIL_CatchTests {
         #expect(GameRules.multiplier(forPerfectStreak: 40) == 3)
     }
 
-    @Test func eachTileIsWorth60AndAPerfect120TimesTheMultiplier() {
-        #expect(GameRules.points(for: .good, multiplier: 1) == 60)
-        #expect(GameRules.points(for: .perfect, multiplier: 1) == 120)
-        #expect(GameRules.points(for: .perfect, multiplier: 2) == 240)
-        #expect(GameRules.points(for: .perfect, multiplier: 3) == 360)
-        #expect(GameRules.points(for: .good, multiplier: 0) == 60)
+    @Test func eachTileIsWorth5AndAPerfect10WhateverTheMultiplier() {
+        #expect(GameRules.points(for: .good, multiplier: 1) == 5)
+        #expect(GameRules.points(for: .perfect, multiplier: 1) == 10)
+        #expect(GameRules.points(for: .perfect, multiplier: 2) == 10)
+        #expect(GameRules.points(for: .perfect, multiplier: 3) == 10)
+        #expect(GameRules.points(for: .good, multiplier: 0) == 5)
     }
 
-    @Test func oldBestScoresAreConvertedTo60PointTiles() {
+    @Test func oldBestScoresAreNotInflatedOnMigration() {
         #expect(GameRules.migratedBestScore(legacyBest: 0) == 0)
-        #expect(GameRules.migratedBestScore(legacyBest: 42) == 2_520)
+        #expect(GameRules.migratedBestScore(legacyBest: 42) == 42)
         #expect(GameRules.migratedBestScore(legacyBest: -3) == 0)
     }
 
@@ -577,8 +577,8 @@ struct SIGIL_CatchTests {
         #expect(GameRules.isStreakMilestone(5))
         #expect(GameRules.isStreakMilestone(10))
         #expect(GameRules.isStreakMilestone(25))
-        #expect(GameRules.streakBonus(forMultiplier: 1) == 300)
-        #expect(GameRules.streakBonus(forMultiplier: 3) == 900)
+        #expect(GameRules.streakBonus(forMultiplier: 1) == 25)
+        #expect(GameRules.streakBonus(forMultiplier: 3) == 25)
     }
 
     @Test func theScreenNudgeGrowsWithTheChainAndStopsBeforeItIsTooMuch() {
@@ -863,13 +863,13 @@ struct SIGIL_CatchTests {
 
     @MainActor @Test func beatingTheSavedBestMarksTheRunAsANewBest() {
         let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
-        defaults.set(120, forKey: "sigil-catch-best-v2")
+        defaults.set(20, forKey: "sigil-catch-best-v4")
         let (session, _) = autopilotRun(offset: 0, tiles: 6, defaults: defaults)
-        #expect(session.score > 120)
+        #expect(session.score > 20)
         #expect(session.isNewBest)
         #expect(session.bestScore == session.score)
 
-        defaults.set(1_000_000, forKey: "sigil-catch-best-v2")
+        defaults.set(10_000, forKey: "sigil-catch-best-v4")
         let (second, _) = autopilotRun(offset: 0, tiles: 6, defaults: defaults)
         #expect(second.score > 0)
         #expect(!second.isNewBest)

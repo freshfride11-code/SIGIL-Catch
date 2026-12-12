@@ -24,7 +24,7 @@ enum GameRules {
     /// How long the orb takes to close most of the distance to where the hand
     /// has asked it to go: a 45 ms time constant is a critically damped follow
     /// with no overshoot, so the orb never rings around the finger.
-    static let ballFollowResponse: CGFloat = 0.045
+    static let ballFollowResponse: CGFloat = 0.028
 
     /// The orb moves by this share of the thumb's own movement. The hand can
     /// stay low and near the middle of the screen while the orb crosses the
@@ -55,9 +55,16 @@ enum GameRules {
 
     /// The white flash a tile gives as it is struck, and the pop it does with
     /// it: the flash is gone in 60 ms, the pop is back to its size in 120 ms.
-    static let hitFlashSeconds: CGFloat = 0.06
-    static let hitPopSeconds: CGFloat = 0.12
-    static let hitPopScale: CGFloat = 1.06
+    static let hitFlashSeconds: CGFloat = 0.10
+    /// How long the struck slab stays on screen cracking apart before only
+    /// its flying fragments are left: long enough to read as a break, short
+    /// enough that the next pad owns the field.
+    static let hitPopSeconds: CGFloat = 0.22
+    static let hitPopScale: CGFloat = 1.04
+    /// Solid fragments a shattered pad throws: a Perfect breaks it into
+    /// more, faster pieces than a Good.
+    static let goodFragmentCount = 9
+    static let perfectFragmentCount = 16
 
     /// The ring a Perfect throws off the orb: it starts at 4 units and grows to
     /// 14 over 300 ms, where a unit is a hundredth of the field's width.
@@ -587,7 +594,7 @@ enum GameRules {
     /// A pad is a wide, flat landing place rather than a tall falling block: this
     /// many points tall, scaled with the field, so the ball lands on it rather
     /// than in front of it.
-    static let padHeightPoints: CGFloat = 24
+    static let padHeightPoints: CGFloat = 32
 
     static func padHeight(fieldScale: CGFloat) -> CGFloat {
         max(16, padHeightPoints * max(0.6, fieldScale))
@@ -600,7 +607,10 @@ enum GameRules {
     /// line, and it squashes a little as it lands, so the beat is seen even with
     /// the sound off.
     static let bounceRadii: CGFloat = 2.8
-    static let landSquash: CGFloat = 0.26
+    /// A slight squash on landing only. Anything deeper, combined with the
+    /// width compensation in the draw, turns the ball into a flat ellipse
+    /// instead of a ball.
+    static let landSquash: CGFloat = 0.05
 
     /// Where the ball is in its bounce, from 0 as it lands on the beat to 1 at
     /// the top of the bounce. It is the beat's own fraction, so the bounce is
@@ -615,7 +625,7 @@ enum GameRules {
     /// the beat is seen even with the sound off.
     static func bounceSquash(at bounce: CGFloat) -> CGFloat {
         let height = max(0, min(1, bounce))
-        return 1 + 0.09 * height - landSquash * (1 - height)
+        return 1 + 0.02 * height - landSquash * (1 - height)
     }
 
     /// A first course's pads are worth this much: a Perfect ten, a Good five, a
@@ -657,7 +667,7 @@ enum GameRules {
 
     /// A pad is caught on its beat. A catch within this many seconds of the
     /// note, in the pad's centre, is a Perfect...
-    static let perfectWindowSeconds: Double = 0.12
+    static let perfectWindowSeconds: Double = 0.10
     /// ...and a catch within this window of the note, anywhere on the tile, is a
     /// Good. The windows are fixed: falling faster never tightens them.
     static let goodWindowSeconds: Double = 0.18
@@ -694,17 +704,21 @@ enum GameRules {
         comboThresholds.first { streak >= $0.streak }?.multiplier ?? 1
     }
 
-    /// Every tile caught is worth 60; a Perfect doubles it to 120. Both are then
-    /// multiplied by the combo (x2, x3), so a Perfect at x3 is worth 360.
-    static let pointsPerTile = 60
+    /// Every tile caught is worth five; a Perfect doubles it to ten. The
+    /// combo multiplier is a streak honour, not a points multiplier, so a
+    /// score stays small and readable in every mode, not just the first
+    /// course: no run pays out in the thousands for ordinary play.
+    static let pointsPerTile = 5
 
     static func points(for quality: CatchQuality, multiplier: Int) -> Int {
-        pointsPerTile * (quality == .perfect ? 2 : 1) * max(1, multiplier)
+        noteScore(for: quality)
     }
 
-    /// Best scores saved before tiles were worth 60 were counted in single points.
+    /// Best scores saved under the old 60-per-tile scoring are not carried
+    /// into the sane scale; the best key is versioned instead (see
+    /// GameSession.bestKey), so a legacy best simply starts again at zero.
     static func migratedBestScore(legacyBest: Int) -> Int {
-        max(0, legacyBest) * pointsPerTile
+        max(0, legacyBest)
     }
 
     // MARK: Streak rewards
@@ -717,9 +731,10 @@ enum GameRules {
         streak > 0 && streak.isMultiple(of: streakMilestone)
     }
 
-    /// A milestone pays five tiles' worth at the multiplier the streak has earned.
+    /// A milestone pays five tiles' worth: a flat 25, whatever the streak
+    /// multiplier says, so bonuses cannot inflate a score into thousands.
     static func streakBonus(forMultiplier multiplier: Int) -> Int {
-        pointsPerTile * streakMilestone * max(1, multiplier)
+        pointsPerTile * streakMilestone
     }
 
     // MARK: Save-me shield
@@ -864,6 +879,9 @@ struct MusicMix: Equatable {
 /// Each file may be .m4a, .mp3 or .wav. Add future songs here with their asset,
 /// tempo and key so the run-start shuffle can include them automatically.
 enum MusicArrangement: CaseIterable, Equatable, Hashable {
+    /// "Bounce with Me": the intro song, hand-charted (112 BPM, C major).
+    /// It plays whole, never cut into loop parts, so its chart stays in sync.
+    case bounceWithMe
     case songStems
     case song
     case afrobeat
@@ -877,6 +895,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
 
     var resourceNames: [String] {
         switch self {
+        case .bounceWithMe: ["music_bounce_with_me"]
         case .songStems: ["music_song_instrumental", "music_song_vocals"]
         case .song: ["music_song"]
         case .afrobeat: ["music_afrobeat"]
@@ -895,6 +914,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     /// Stable name for this arrangement, used by music recommendations.
     var identifier: String {
         switch self {
+        case .bounceWithMe: return "bounce_with_me"
         case .songStems: return "song_stems"
         case .song: return "song"
         case .afrobeat: return "afrobeat"
@@ -915,6 +935,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     /// Tempo of the music, for effects that pulse on the beat.
     var beatsPerMinute: Double {
         switch self {
+        case .bounceWithMe: 112
         case .songStems, .song: GameRules.songBeatsPerMinute
         case .afrobeat: 112.5
         case .uploadedTrack: 92.3
@@ -930,6 +951,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     /// How far to move the Perfect catch tune so it sits in the music's key.
     var catchToneSemitones: Int {
         switch self {
+        case .bounceWithMe: 0
         case .songStems, .song: GameRules.songKeySemitonesFromC
         case .afrobeat: 5
         // F minor's notes fit the game's C-major pentatonic chime shifted to Eb.
@@ -952,7 +974,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     /// player's own track: only this track's own kind is ever compared.
     var genre: String {
         switch self {
-        case .songStems, .song: "Pop"
+        case .bounceWithMe, .songStems, .song: "Pop"
         case .afrobeat: "Afrobeat"
         case .layeredLoop: "Game"
         default: "Uploaded"

@@ -553,20 +553,23 @@ enum GameRules {
 
     // MARK: Perfect catches and combo
 
-    /// A catch is Perfect when the orb's centre is in the tile's centre third:
-    /// within a sixth of the tile's width either side of its middle.
-    static let perfectCatchTolerance: CGFloat = 1.0 / 6.0
-
-    static func isCentreThird(ballX: CGFloat, tileMidX: CGFloat, tileWidth: CGFloat) -> Bool {
-        abs(ballX - tileMidX) <= max(0, tileWidth) * perfectCatchTolerance
-    }
+    /// A catch is Perfect when the orb's centre is within this fraction of the
+    /// tile's width from the tile's centre (about 20 pt either side on a phone).
+    static let perfectCatchTolerance: CGFloat = 0.22
 
     static func catchQuality(ballX: CGFloat, tileMidX: CGFloat, tileWidth: CGFloat) -> CatchQuality {
-        isCentreThird(ballX: ballX, tileMidX: tileMidX, tileWidth: tileWidth) ? .perfect : .good
+        abs(ballX - tileMidX) <= max(0, tileWidth) * perfectCatchTolerance ? .perfect : .good
     }
 
     // MARK: Judged on the beat
 
+    /// A catch is in the tile's centre third when the orb's centre is within a
+    /// sixth of the tile's width either side of its middle.
+    static let centreThirdShare: CGFloat = 1.0 / 6.0
+
+    static func isCentreThird(ballX: CGFloat, tileMidX: CGFloat, tileWidth: CGFloat) -> Bool {
+        abs(ballX - tileMidX) <= max(0, tileWidth) * centreThirdShare
+    }
     /// A chart tile is caught on its beat. A catch within this many seconds of
     /// the note, in the tile's centre third, is a Perfect...
     static let perfectWindowSeconds: Double = 0.12
@@ -577,6 +580,15 @@ enum GameRules {
     /// The grade of a catch `gap` seconds from its note (negative is early).
     static func beatQuality(gap: Double, centred: Bool) -> CatchQuality {
         centred && abs(gap) <= perfectWindowSeconds ? .perfect : .good
+    }
+
+    /// A chart tile is missed once its beat has passed the Good window without
+    /// the orb catching it: the note's moment is over, so the tile is a miss even
+    /// while it is still on the field. Tiles with no note are judged by the
+    /// existing rule, that they have fallen past the orb.
+    static func missedBeat(noteTime: Double?, chartPosition: Double) -> Bool {
+        guard let noteTime else { return false }
+        return chartPosition - noteTime > goodWindowSeconds
     }
 
     /// Perfect catches in a row raise the multiplier: x2 from the 3rd, x3 from the 6th.

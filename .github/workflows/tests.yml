@@ -56,11 +56,12 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             2>&1 | tee "$RUNNER_TEMP/test.log" | grep -E "error:|✔|✘|Test run|passed|failed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" "$RUNNER_TEMP/test.log" || {
-            # The assertion lines name each failing check and its values.
-            echo "::group::Failed checks"
-            grep -E "error:|failed" "$RUNNER_TEMP/test.log" | head -300
-            echo "::endgroup::"
             tail -150 "$RUNNER_TEMP/test.log"
+            # The assertion lines name each failing check and its values, and are
+            # printed last so the log ends with them rather than cutting them off.
+            echo "::group::Failed checks"
+            grep -E "error:|recorded an issue" "$RUNNER_TEMP/test.log" | head -300
+            echo "::endgroup::"
             exit 1
           }
 

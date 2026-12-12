@@ -94,8 +94,7 @@ final class GameCanvasView: UIView {
             link.preferredFrameRateRange = session.phase == .running ? playRate : idleRate
             link.add(to: .main, forMode: .common)
             displayLink = link
-            // A new player's start screen holds the course's first tile, so the
-            // game is on screen from the moment the app opens.
+            // Draw the start screen once: the ball alone, ready.
             setNeedsDisplay()
             // An iPad with a keyboard steers with the arrow keys, so the field
             // takes the keys while it is on screen.

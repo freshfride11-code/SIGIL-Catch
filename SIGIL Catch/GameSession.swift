@@ -109,12 +109,32 @@ private struct CatchParticle {
     let color: UIColor
 }
 
-/// A tile answering the hit: it flashes white and pops for a moment where it
-/// was struck, so the contact is seen at the spot it happened.
+/// A tile answering the hit: it cracks from the point the ball struck it,
+/// flashes, and breaks apart where it was, so the contact is seen at the
+/// spot it happened and the tile plainly does not survive it.
 private struct CatchFlash {
     let rect: CGRect
+    let impact: CGPoint
+    let color: UIColor
     var age: CGFloat
     let quality: CatchQuality
+}
+
+/// One solid piece of a shattered pad, flying out of the break and falling
+/// under gravity. Drawn as a rotated slab chunk, never a soft spark: the
+/// player has to see the tile itself come apart.
+private struct TileFragment {
+    var x: CGFloat
+    var y: CGFloat
+    var velocityX: CGFloat
+    var velocityY: CGFloat
+    var angle: CGFloat
+    let spin: CGFloat
+    let width: CGFloat
+    let height: CGFloat
+    var age: CGFloat
+    let lifetime: CGFloat
+    let color: UIColor
 }
 
 /// The ring a Perfect throws off the orb, growing out of the catch point.
@@ -163,7 +183,10 @@ final class GameSession: ObservableObject {
     /// Where the ball is in its bounce, from 0 as it lands on the beat to 1 at
     /// the top. It is read from the music's clock, so the ball bounces to the
     /// song and never to a frame.
-    @Published private(set) var bounce: CGFloat = 0
+    /// Not @Published on purpose: it changes every frame, and publishing it
+/// re-rendered the whole SwiftUI HUD every frame — the lag. Only the
+/// canvas reads it, in draw.
+    private(set) var bounce: CGFloat = 0
     /// True during the count-in before the first pad: the ball is bouncing on the
     /// music and the field says to drag, so the first pad is never a surprise.
     @Published private(set) var isCountingIn = false
@@ -233,7 +256,7 @@ final class GameSession: ObservableObject {
     /// and opens Part Two. It is never taken away again.
     @Published private(set) var isPartTwoUnlocked: Bool
     /// The scripted first course has not been finished on this device yet, so
-    /// the next run is the course and the start screen holds its first tile.
+    /// the next run is the course.
     var isFirstCoursePending: Bool { playsFirstCourse && !hasCompletedFirstCourse }
     /// Whether a new player's first run is the scripted course. The app turns
     /// this on at launch for a player who has never finished the course, so the
@@ -311,8 +334,6 @@ final class GameSession: ObservableObject {
     /// The song's chart for this run, and the next tile of it that has not been
     /// put on the field. A song gives the same chart every time, so a run that
     /// practices the same track practices the same fall.
-    /// Starts as the first course, so the start screen can show its first
-    /// pad waiting under the ball before any run has begun.
     private(set) var chart = SongChart.make(from: Beatmap.fallback)
     private var chartIndex = 0
     /// The music's own clock, in seconds into the part this round plays, read
@@ -333,6 +354,7 @@ final class GameSession: ObservableObject {
     private var particles: [CatchParticle] = []
     /// The tiles answering a hit, and the rings Perfects throw off.
     private var catchFlashes: [CatchFlash] = []
+    private var fragments: [TileFragment] = []
     private var rings: [PerfectRing] = []
     /// The lanes Perfects washed, and the seconds left of the screen's nudge.
     private var laneFlashes: [LaneFlash] = []
@@ -598,7 +620,8 @@ final class GameSession: ObservableObject {
             audio.play(.comboUp, volume: 0.7)
         }
         if hapticsEnabled {
-            haptics.play(.levelUp)
+            // The field shakes into the new round; the hand feels it too.
+            haptics.play(.shake)
         }
     }
 
@@ -890,6 +913,8 @@ final class GameSession: ObservableObject {
         endReason = nil
         tiles.removeAll(keepingCapacity: true)
         particles.removeAll(keepingCapacity: true)
+        fragments.removeAll(keepingCapacity: true)
+        catchFlashes.removeAll(keepingCapacity: true)
         ballTrail.removeAll(keepingCapacity: true)
         nextTileID = 0
         previousLane = nil
@@ -1157,7 +1182,8 @@ final class GameSession: ObservableObject {
         // The music counts four beats in before the first pad: the ball bounces on
         // the spot and the field says to drag, so the first pad is no surprise.
         let firstPad = chart.tiles.first.map { chart.noteTime(of: $0) } ?? 0
-        isCountingIn = chartPosition < firstPad
+        let countingIn = chartPosition < firstPad
+        if countingIn != isCountingIn { isCountingIn = countingIn }
 
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
         // The pads are wide and flat, so a pad reads as a place to land rather
@@ -1532,7 +1558,7 @@ final class GameSession: ObservableObject {
         default:
             // The end of a run still has a callout or a flash to play out, so
             // it is drawn until they are done rather than left mid-animation.
-            return deathFlashRemaining > 0 || deathShakeRemaining > 0 || !floatingLabels.isEmpty
+            return deathFlashRemaining > 0 || deathShakeRemaining > 0 || !floatingLabels.isEmpty || !fragments.isEmpty || !catchFlashes.isEmpty
         }
     }
 
@@ -1595,9 +1621,9 @@ final class GameSession: ObservableObject {
             draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, in: context)
         }
 
-        // A new player's start screen shows the course's first tile waiting, so
-        // the game is on screen from the moment it opens.
-        drawWaitingFirstTile(in: context, size: size, laneWidth: laneWidth, tileHeight: tileHeight)
+        // The start screen is the ball alone on the floor: no pad under or
+        // behind it. The first pad arrives after the count-in, ahead of
+        // the ball, like every other pad.
 
         let radius = ballRadius(in: size)
         let ballLandingY = GameRules.ballY(fieldHeight: size.height)
@@ -1613,6 +1639,7 @@ final class GameSession: ObservableObject {
         let ballDrawX = phase == .ready ? size.width / 2 : ballX
         // The tiles answering their hit sit over the field, under the orb.
         drawCatchFlashes(in: context)
+        drawFragments(in: context)
         drawPerfectRings(in: context)
         drawBallTrail(y: ballLandingY, radius: radius, in: context)
         drawParticles(in: context)
@@ -1846,24 +1873,6 @@ final class GameSession: ObservableObject {
         )
     }
 
-    /// Draws the course's waiting first pad on the start screen, so the game is on
-    /// screen from the moment it opens: the pad the run begins on, at the place
-    /// the beatmap gives it.
-    private func drawWaitingFirstTile(in context: CGContext, size: CGSize, laneWidth: CGFloat, tileHeight: CGFloat) {
-        guard phase == .ready, let first = chart.tiles.first else { return }
-        let tile = FallingTile(
-            id: 0,
-            lane: SongChart.lane(ofCentre: first.center),
-            element: .fire,
-            theme: 0,
-            top: GameRules.ballY(fieldHeight: size.height) - tileHeight / 2,
-            place: TilePlacement(center: first.center, width: first.width),
-            noteTime: nil,
-            semitone: first.semitone
-        )
-        draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, in: context)
-    }
-
     /// Adds a callout over the field, keeping the newest few rather than letting
     /// a long streak cost the frame its labels.
     private func appendLabel(_ label: FloatingLabel) {
@@ -1945,11 +1954,49 @@ final class GameSession: ObservableObject {
         let tileHeight = GameRules.padHeight(
             fieldScale: GameRules.fieldScale(forFieldHeight: playSize.height)
         )
+        let struckRect = rect(for: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: playSize.width)
         catchFlashes.append(CatchFlash(
-            rect: rect(for: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: playSize.width),
+            rect: struckRect,
+            impact: point,
+            color: sparkColor,
             age: 0,
             quality: quality
         ))
+        // The ball cracks the tile and the tile breaks: solid chunks of the
+        // slab itself fly out of the break. This is the meaning of a hit —
+        // land on a tile, the tile shatters, the note plays.
+        if !reduceMotion {
+            let fragmentCount = quality == .perfect
+                ? GameRules.perfectFragmentCount
+                : GameRules.goodFragmentCount
+            for index in 0..<fragmentCount {
+                let share = fragmentCount > 1
+                    ? CGFloat(index) / CGFloat(fragmentCount - 1)
+                    : 0.5
+                let originX = struckRect.minX + struckRect.width * (0.08 + 0.84 * share)
+                let away = (originX - point.x) / max(1, struckRect.width)
+                fragments.append(TileFragment(
+                    x: originX,
+                    y: struckRect.midY,
+                    velocityX: away * CGFloat.random(in: 260...520, using: &random)
+                        + CGFloat.random(in: -60...60, using: &random),
+                    velocityY: CGFloat.random(
+                        in: quality == .perfect ? -420...(-180) : -300...(-120),
+                        using: &random
+                    ),
+                    angle: CGFloat.random(in: -0.6...0.6, using: &random),
+                    spin: CGFloat.random(in: -9...9, using: &random),
+                    width: struckRect.width / CGFloat(fragmentCount) * CGFloat.random(in: 0.9...1.7, using: &random),
+                    height: struckRect.height * CGFloat.random(in: 0.35...0.8, using: &random),
+                    age: 0,
+                    lifetime: CGFloat.random(in: 0.45...0.75, using: &random),
+                    color: sparkColor
+                ))
+            }
+            if fragments.count > 90 {
+                fragments.removeFirst(fragments.count - 90)
+            }
+        }
         // Sparks: six off a Good, ten off a Perfect, gone in 350 ms. Reduce
         // Motion keeps the flash and drops the confetti.
         let burst = reduceMotion
@@ -2347,7 +2394,7 @@ final class GameSession: ObservableObject {
             tilt: -0.05
         ))
         if hapticsEnabled {
-            haptics.play(.hitLight)
+            haptics.play(.miss)
         }
     }
 
@@ -2374,7 +2421,8 @@ final class GameSession: ObservableObject {
             audio.play(.comboUp, volume: 0.6)
         }
         if hapticsEnabled {
-            haptics.play(.themeChange)
+            // The field shakes here, so the hand shakes with it.
+            haptics.play(.shake)
         }
     }
 
@@ -2579,6 +2627,15 @@ final class GameSession: ObservableObject {
             particles[index].velocityY += 210 * delta
         }
         particles.removeAll { $0.age >= $0.lifetime }
+
+        for index in fragments.indices {
+            fragments[index].age += delta
+            fragments[index].x += fragments[index].velocityX * delta
+            fragments[index].y += fragments[index].velocityY * delta
+            fragments[index].velocityY += 1500 * delta
+            fragments[index].angle += fragments[index].spin * delta
+        }
+        fragments.removeAll { $0.age >= $0.lifetime }
     }
 
     private func updateBallTrail(from previousX: CGFloat, to currentX: CGFloat) {
@@ -2680,7 +2737,7 @@ final class GameSession: ObservableObject {
             ]
             let glow = NSShadow()
             glow.shadowColor = label.color.withAlphaComponent(0.85 * alpha)
-            glow.shadowBlurRadius = 14
+            glow.shadowBlurRadius = 6
             glow.shadowOffset = .zero
             let fill: [NSAttributedString.Key: Any] = [
                 .font: font,
@@ -2731,7 +2788,6 @@ final class GameSession: ObservableObject {
         guard let place = tile.place else { return }
         if place.isGold {
             context.saveGState()
-            context.setShadow(offset: .zero, blur: 24, color: Self.courseGold.cgColor)
             context.setStrokeColor(Self.courseGold.cgColor)
             context.setLineWidth(4)
             let radius = min(18, rect.width * 0.20)
@@ -2794,10 +2850,11 @@ final class GameSession: ObservableObject {
     }()
 
 
-    /// A pad is drawn rather than taken from a look's tile art: a wide flat slab
-    /// of glass in the look's own colour for the element, with a bright top edge
-    /// and a band of light down its middle. It reads as somewhere to land, not as
-    /// a block falling onto the ball, and its light breathes with the beat.
+    /// A pad is a solid slab the ball lands on and breaks: a bright top
+    /// face, a darker front edge under it giving it thickness, and a centre
+    /// mark where a Perfect lands. Drawn with flat fills only — no shadow
+    /// blur, no per-frame gradient — because a blurred shadow and a fresh
+    /// gradient per pad per frame is what made the field lag.
     private func drawTileBody(_ tile: FallingTile, in rect: CGRect, context: CGContext) {
         let look = GameThemes.theme(at: tile.theme)
         let colours = look?.tileColors ?? []
@@ -2806,68 +2863,78 @@ final class GameSession: ObservableObject {
             : tile.element.color
         let deep = look?.laneLine ?? UIColor(red: 0.10, green: 0.07, blue: 0.20, alpha: 1)
         // The pad lights up on the beat it lands on, so the pulse is the music's.
-        // Brightest as the pad reaches the landing line on its beat (bounce
-        // back at 0), dimmer at the top of the bounce between beats.
         let beat = phase == .running ? bounce : 0.5
         let light = 0.45 + 0.55 * (1 - beat)
-        let radius = min(rect.height * 0.45, rect.width * 0.10)
-        let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        let radius = min(12, rect.height * 0.30)
+        // The front edge: the slab's thickness, below the top face.
+        let edgeHeight = max(7, rect.height * 0.34)
+        let topRect = CGRect(
+            x: rect.minX, y: rect.minY,
+            width: rect.width, height: rect.height - edgeHeight * 0.55
+        )
+        let edgeRect = CGRect(
+            x: rect.minX, y: topRect.maxY - radius * 0.4,
+            width: rect.width, height: rect.maxY - topRect.maxY + radius * 0.4
+        )
 
         context.saveGState()
-        // A soft glow under the slab, so it reads as light lying on the floor.
-        context.addPath(path)
-        context.setShadow(offset: .zero, blur: 16, color: paint.withAlphaComponent(0.75).cgColor)
-        context.setFillColor(paint.withAlphaComponent(0.92).cgColor)
+        // Cheap glow: one wider translucent slab under the pad, no blur.
+        context.setFillColor(paint.withAlphaComponent(0.20 + 0.18 * light).cgColor)
+        context.addPath(CGPath(
+            roundedRect: rect.insetBy(dx: -5, dy: -4),
+            cornerWidth: radius + 5, cornerHeight: radius + 5, transform: nil
+        ))
         context.fillPath()
-        context.setShadow(offset: .zero, blur: 0, color: nil)
-
-        context.addPath(path)
-        context.clip()
-        if let gradient = CGGradient(
-            colorsSpace: colorSpace,
-            colors: [
-                paint.withAlphaComponent(0.95).cgColor,
-                deep.withAlphaComponent(0.92).cgColor,
-            ] as CFArray,
-            locations: [0, 1]
-        ) {
-            context.drawLinearGradient(
-                gradient,
-                start: CGPoint(x: rect.midX, y: rect.minY),
-                end: CGPoint(x: rect.midX, y: rect.maxY),
-                options: []
-            )
-        }
-        context.restoreGState()
-
-        // The top edge catches the light, which is what makes a pad read as flat.
-        context.saveGState()
-        context.setStrokeColor(UIColor.white.withAlphaComponent(0.35 + 0.45 * light).cgColor)
+        // Front edge first, darker, so the top face sits on it.
+        context.setFillColor(deep.cgColor)
+        context.addPath(CGPath(
+            roundedRect: edgeRect, cornerWidth: radius, cornerHeight: radius, transform: nil
+        ))
+        context.fillPath()
+        context.setFillColor(paint.withAlphaComponent(0.55).cgColor)
+        context.addPath(CGPath(
+            roundedRect: edgeRect, cornerWidth: radius, cornerHeight: radius, transform: nil
+        ))
+        context.fillPath()
+        // Top face.
+        context.setFillColor(paint.withAlphaComponent(0.96).cgColor)
+        context.addPath(CGPath(
+            roundedRect: topRect, cornerWidth: radius, cornerHeight: radius, transform: nil
+        ))
+        context.fillPath()
+        // A lighter sheen across the top half of the face.
+        context.setFillColor(UIColor.white.withAlphaComponent(0.10 + 0.14 * light).cgColor)
+        context.addPath(CGPath(
+            roundedRect: CGRect(
+                x: topRect.minX, y: topRect.minY,
+                width: topRect.width, height: topRect.height * 0.52
+            ),
+            cornerWidth: radius, cornerHeight: radius, transform: nil
+        ))
+        context.fillPath()
+        // Top edge catches the light.
+        context.setStrokeColor(UIColor.white.withAlphaComponent(0.40 + 0.45 * light).cgColor)
         context.setLineWidth(2.5)
         context.beginPath()
-        context.move(to: CGPoint(x: rect.minX + radius, y: rect.minY + 2))
-        context.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.minY + 2))
+        context.move(to: CGPoint(x: topRect.minX + radius, y: topRect.minY + 2))
+        context.addLine(to: CGPoint(x: topRect.maxX - radius, y: topRect.minY + 2))
         context.strokePath()
-
-        // The mark in the middle is where a Perfect lands, and it brightens
-        // on the beat like the rest of the pad. It is a flat centre mark, not
-        // a bar down the pad, so the pad reads as a landing place.
-        let markWidth = max(10, rect.width * 0.20)
-        let markHeight = max(4, rect.height * 0.42)
-        let mark = CGRect(
+        // Centre mark: where a Perfect lands.
+        let markWidth = max(12, rect.width * 0.22)
+        let markHeight = max(5, topRect.height * 0.44)
+        context.setFillColor(UIColor.white.withAlphaComponent(0.18 + 0.44 * light).cgColor)
+        context.fillEllipse(in: CGRect(
             x: rect.midX - markWidth / 2,
-            y: rect.midY - markHeight / 2,
+            y: topRect.midY - markHeight / 2,
             width: markWidth,
             height: markHeight
-        )
-        context.setFillColor(UIColor.white.withAlphaComponent(0.16 + 0.42 * light).cgColor)
-        context.fillEllipse(in: mark)
-
-        // The pad's edge is drawn last, so it stays crisp over its own glow.
-        context.setStrokeColor(paint.withAlphaComponent(0.55 + 0.35 * light).cgColor)
+        ))
+        // Crisp outline last.
+        context.setStrokeColor(paint.withAlphaComponent(0.65 + 0.35 * light).cgColor)
         context.setLineWidth(2)
-        context.addPath(path)
+        context.addPath(CGPath(
+            roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil
+        ))
         context.strokePath()
         context.restoreGState()
     }
@@ -2876,32 +2943,89 @@ final class GameSession: ObservableObject {
     /// and the score wear, so the finish reads as a reward.
     private static let courseGold = UIColor(red: 1, green: 0.82, blue: 0.20, alpha: 1)
 
-    /// The tile that was struck, flashing white and popping where it was: the
-    /// contact is seen on the tile itself rather than somewhere else on screen.
+    /// The tile that was struck, cracking from the impact point and
+    /// breaking apart: first the slab is still there, split by dark crack
+    /// lines running out of where the ball hit it and flashing white, then
+    /// it is gone and only its flying fragments (drawFragments) remain.
+    /// A Perfect cracks it harder and wider than a Good.
     private func drawCatchFlashes(in context: CGContext) {
         guard !catchFlashes.isEmpty else { return }
         for flash in catchFlashes {
-            let popProgress = min(1, flash.age / GameRules.hitPopSeconds)
-            let scale = GameRules.hitPopScale - (GameRules.hitPopScale - 1) * popProgress
-            let rect = flash.rect.insetBy(
-                dx: -flash.rect.width * (scale - 1) / 2,
-                dy: -flash.rect.height * (scale - 1) / 2
-            )
-            let flashProgress = min(1, flash.age / GameRules.hitFlashSeconds)
-            let alpha = (1 - flashProgress) * 0.9
+            let progress = min(1, flash.age / GameRules.hitPopSeconds)
+            let alpha = max(0, 1 - progress)
             guard alpha > 0.01 else { continue }
+            let rect = flash.rect
+            let radius = min(12, rect.height * 0.30)
             context.saveGState()
-            context.setFillColor(UIColor.white.withAlphaComponent(alpha).cgColor)
-            let cornerRadius = min(16, rect.width * 0.20)
+            // The slab, in its own colour, fading as it comes apart and
+            // sinking a little under the blow.
+            let sunk = rect.offsetBy(dx: 0, dy: progress * 7)
+            context.setFillColor(flash.color.withAlphaComponent(0.95 * alpha).cgColor)
             context.addPath(CGPath(
-                roundedRect: rect,
-                cornerWidth: cornerRadius,
-                cornerHeight: cornerRadius,
-                transform: nil
+                roundedRect: sunk, cornerWidth: radius, cornerHeight: radius, transform: nil
             ))
             context.fillPath()
+            // White impact flash, strongest in the first frames.
+            let flashAlpha = max(0, 1 - flash.age / GameRules.hitFlashSeconds) * 0.85
+            if flashAlpha > 0.01 {
+                context.setFillColor(UIColor.white.withAlphaComponent(flashAlpha).cgColor)
+                context.addPath(CGPath(
+                    roundedRect: sunk, cornerWidth: radius, cornerHeight: radius, transform: nil
+                ))
+                context.fillPath()
+            }
+            // Crack lines radiating from the impact point, growing across
+            // the slab as it breaks. Fixed spokes (no randomness in draw,
+            // so the cracks never flicker between frames).
+            let spokes: [CGFloat] = flash.quality == .perfect
+                ? [-2.9, -2.2, -1.5, -0.8, -0.25, 0.35, 0.95, 1.6, 2.3, 2.95]
+                : [-2.6, -1.7, -0.9, -0.2, 0.6, 1.4, 2.2, 3.0]
+            let reach = (0.25 + 0.75 * progress) * rect.width * 0.62
+            context.setStrokeColor(UIColor(red: 0.08, green: 0.03, blue: 0.16, alpha: 0.9 * alpha).cgColor)
+            context.setLineWidth(flash.quality == .perfect ? 2.6 : 2.0)
+            context.setLineCap(.round)
+            for (index, angle) in spokes.enumerated() {
+                let length = reach * (index.isMultiple(of: 2) ? 1 : 0.62)
+                let midX = flash.impact.x + cos(angle) * length * 0.55
+                let midY = flash.impact.y + sin(angle) * length * 0.30
+                context.beginPath()
+                context.move(to: flash.impact)
+                context.addLine(to: CGPoint(x: midX, y: midY))
+                context.addLine(to: CGPoint(
+                    x: flash.impact.x + cos(angle + 0.22) * length,
+                    y: flash.impact.y + sin(angle + 0.22) * length * 0.42
+                ))
+                context.strokePath()
+            }
             context.restoreGState()
         }
+    }
+
+    /// The solid chunks of shattered pads, tumbling and falling. Flat
+    /// fills, no blur: a dozen small rects is cheap at any frame rate.
+    private func drawFragments(in context: CGContext) {
+        guard !fragments.isEmpty else { return }
+        context.saveGState()
+        for fragment in fragments {
+            let progress = fragment.age / fragment.lifetime
+            let alpha = max(0, 1 - progress * progress)
+            guard alpha > 0.01 else { continue }
+            context.saveGState()
+            context.translateBy(x: fragment.x, y: fragment.y)
+            context.rotate(by: fragment.angle)
+            context.setFillColor(fragment.color.withAlphaComponent(alpha).cgColor)
+            context.fill(CGRect(
+                x: -fragment.width / 2, y: -fragment.height / 2,
+                width: fragment.width, height: fragment.height
+            ))
+            context.setFillColor(UIColor.white.withAlphaComponent(0.35 * alpha).cgColor)
+            context.fill(CGRect(
+                x: -fragment.width / 2, y: -fragment.height / 2,
+                width: fragment.width, height: fragment.height * 0.4
+            ))
+            context.restoreGState()
+        }
+        context.restoreGState()
     }
 
     /// A lane a Perfect landed in, washing in the look's own accent and fading
@@ -2967,7 +3091,6 @@ final class GameSession: ObservableObject {
         let ring = CGRect(x: x - ringRadius, y: y - ringRadius, width: ringRadius * 2, height: ringRadius * 2)
 
         context.saveGState()
-        context.setShadow(offset: .zero, blur: 16, color: UIColor(red: 0.27, green: 0.90, blue: 1, alpha: 0.9).cgColor)
         context.setStrokeColor(UIColor(red: 0.62, green: 1, blue: 1, alpha: 0.92).cgColor)
         context.setLineWidth(3)
         context.strokeEllipse(in: ring)

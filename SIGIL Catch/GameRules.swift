@@ -24,7 +24,7 @@ enum GameRules {
     /// How long the orb takes to close most of the distance to where the hand
     /// has asked it to go: a 45 ms time constant is a critically damped follow
     /// with no overshoot, so the orb never rings around the finger.
-    static let ballFollowResponse: CGFloat = 0.045
+    static let ballFollowResponse: CGFloat = 0.028
 
     /// The orb moves by this share of the thumb's own movement. The hand can
     /// stay low and near the middle of the screen while the orb crosses the
@@ -55,9 +55,16 @@ enum GameRules {
 
     /// The white flash a tile gives as it is struck, and the pop it does with
     /// it: the flash is gone in 60 ms, the pop is back to its size in 120 ms.
-    static let hitFlashSeconds: CGFloat = 0.06
-    static let hitPopSeconds: CGFloat = 0.12
-    static let hitPopScale: CGFloat = 1.06
+    static let hitFlashSeconds: CGFloat = 0.10
+    /// How long the struck slab stays on screen cracking apart before only
+    /// its flying fragments are left: long enough to read as a break, short
+    /// enough that the next pad owns the field.
+    static let hitPopSeconds: CGFloat = 0.22
+    static let hitPopScale: CGFloat = 1.04
+    /// Solid fragments a shattered pad throws: a Perfect breaks it into
+    /// more, faster pieces than a Good.
+    static let goodFragmentCount = 9
+    static let perfectFragmentCount = 16
 
     /// The ring a Perfect throws off the orb: it starts at 4 units and grows to
     /// 14 over 300 ms, where a unit is a hundredth of the field's width.
@@ -587,7 +594,7 @@ enum GameRules {
     /// A pad is a wide, flat landing place rather than a tall falling block: this
     /// many points tall, scaled with the field, so the ball lands on it rather
     /// than in front of it.
-    static let padHeightPoints: CGFloat = 28
+    static let padHeightPoints: CGFloat = 40
 
     static func padHeight(fieldScale: CGFloat) -> CGFloat {
         max(16, padHeightPoints * max(0.6, fieldScale))

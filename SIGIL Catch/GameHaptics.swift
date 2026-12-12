@@ -21,6 +21,11 @@ enum HapticEvent: Equatable, CaseIterable {
     case themeChange
     /// A missed tile ends the run.
     case gameOver
+    /// A pad was missed in the no-fail course: a soft, low thud.
+    case miss
+    /// The screen is shaking (round change / shield break): a rumble that
+    /// matches what the eye sees, so a shake is never silent in the hand.
+    case shake
     /// Haptics were just switched on: a sample buzz so the player knows they work.
     case switchedOn
     /// A light tap for opening or closing an in-game menu.
@@ -57,25 +62,32 @@ final class GameHaptics: HapticPlaying {
     }
 
     func prepare() {
+        // Prepare the UIKit generators too, always: they are the guaranteed
+        // floor under every hit (see play), and an unprepared generator's
+        // first buzz arrives late.
+        fallbackTap.prepare()
+        fallbackHeavy.prepare()
+        fallbackRigid.prepare()
         if supportsCoreHaptics {
             startEngineIfNeeded()
-        } else {
-            fallbackTap.prepare()
-            fallbackHeavy.prepare()
-            fallbackRigid.prepare()
+            // Build the hit players now, not on the first catch, so the
+            // first tile of a run buzzes the instant it breaks.
+            _ = player(for: .hitLight)
+            _ = player(for: .hitPerfect)
+            _ = player(for: .miss)
         }
     }
 
     func play(_ event: HapticEvent) {
-        guard supportsCoreHaptics else {
-            playFallback(event)
-            return
-        }
+        // Every hit also fires a plain UIKit impact. Core Haptics alone
+        // proved too easy to lose — an engine stopped by an interruption,
+        // a player that would not restart — and a tile breaking with no
+        // buzz at all is the one thing this must never do. The impact is
+        // the floor; the Core Haptics pattern is the character on top.
+        playFallback(event)
+        guard supportsCoreHaptics else { return }
         startEngineIfNeeded()
-        guard engineRunning, let player = player(for: event) else {
-            playFallback(event)
-            return
-        }
+        guard engineRunning, let player = player(for: event) else { return }
         do {
             try player.start(atTime: CHHapticTimeImmediate)
         } catch {
@@ -83,10 +95,9 @@ final class GameHaptics: HapticPlaying {
             // interruption): restart once and retry, else use UIKit.
             engineRunning = false
             startEngineIfNeeded()
-            if engineRunning, (try? self.player(for: event)?.start(atTime: CHHapticTimeImmediate)) != nil {
-                return
+            if engineRunning {
+                _ = try? self.player(for: event)?.start(atTime: CHHapticTimeImmediate)
             }
-            playFallback(event)
         }
     }
 
@@ -214,6 +225,17 @@ final class GameHaptics: HapticPlaying {
             return try CHHapticPattern(events: [tap(0.9, 0.6), tap(0.7, 0.9, at: 0.09)], parameters: [])
         case .menuTap:
             return try CHHapticPattern(events: [tap(0.55, 0.78)], parameters: [])
+        case .miss:
+            // Low and soft: felt, but plainly not a hit.
+            return try CHHapticPattern(
+                events: [tap(0.7, 0.15), rumble(0.5, 0.1, at: 0.02, for: 0.14)],
+                parameterCurves: [fadeOut(from: 0.02, over: 0.14)]
+            )
+        case .shake:
+            return try CHHapticPattern(
+                events: [tap(1, 0.3), rumble(0.9, 0.25, at: 0.02, for: 0.26)],
+                parameterCurves: [fadeOut(from: 0.02, over: 0.26)]
+            )
         }
     }
 
@@ -227,9 +249,12 @@ final class GameHaptics: HapticPlaying {
         case .hitPerfect, .chainTap, .perfect, .levelUp, .switchedOn:
             fallbackRigid.impactOccurred(intensity: 1)
             fallbackRigid.prepare()
-        case .themeChange, .gameOver, .perfectChain:
+        case .themeChange, .gameOver, .perfectChain, .shake:
             fallbackHeavy.impactOccurred(intensity: 1)
             fallbackHeavy.prepare()
+        case .miss:
+            fallbackTap.impactOccurred(intensity: 0.7)
+            fallbackTap.prepare()
         }
     }
 }

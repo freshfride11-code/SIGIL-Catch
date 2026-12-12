@@ -99,13 +99,14 @@ final class DeviceProfile {
 
     // MARK: What the game asks of it
 
-    /// The frames a second a run is drawn at. Sixty is the most a lane catcher
-    /// needs: a 120 Hz ProMotion screen doubles the work the phone does for a
-    /// difference the eye does not catch, and it is what makes a phone hot, so
-    /// the field stays at 60 and Low Power Mode asks for 30.
+    /// The frames a second a run is drawn at: the screen's own rate, so a
+    /// 120 Hz ProMotion phone steers and falls at 120 and never feels like
+    /// it is lagging behind the thumb. Low Power Mode asks for 60, and a
+    /// hot device (tier stepped down) asks for 60 too.
     var playFrameRate: Int {
-        if isLowPowerMode { return 30 }
-        return min(60, max(30, screenFrameRate))
+        if isLowPowerMode { return 60 }
+        if tier == .low { return min(60, max(30, screenFrameRate)) }
+        return max(60, screenFrameRate)
     }
 
     /// The frames a second a still screen is checked at. A field that is not
@@ -131,7 +132,7 @@ final class DeviceProfile {
     /// The soft bloom of light around the field is the first effect a phone
     /// that cannot take it gives up, rather than dropping frames for it.
     var drawsBloom: Bool {
-        tier >= .standard && !isLowPowerMode
+        tier == .high && !isLowPowerMode
     }
 
     /// The parts of a song the device holds for its rounds: a phone with less

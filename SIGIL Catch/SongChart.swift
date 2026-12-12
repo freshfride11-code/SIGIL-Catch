@@ -43,6 +43,9 @@ struct SongChart: Equatable {
     let identifier: String
     /// The song's own tempo, which turns a beat of the chart into a time.
     let beatsPerMinute: Double
+    /// Seconds into the track before its first beat, when the song does not start
+    /// on one.
+    var offset: Double = 0
     let tiles: [ChartTile]
 
     /// A chart read while no song is known, so a silent run still plays to one.
@@ -65,7 +68,42 @@ struct SongChart: Equatable {
     /// Seconds into the song's part at which a tile is caught: what the game
     /// reads from the music's own clock, never from the frame's own time.
     func noteTime(of tile: ChartTile) -> Double {
-        SongChart.secondsPerBeat(beatsPerMinute: beatsPerMinute) * tile.beat
+        offset + SongChart.secondsPerBeat(beatsPerMinute: beatsPerMinute) * tile.beat
+    }
+
+    /// The chart a pre-authored beatmap gives: one pad per note, a second pad on
+    /// the same beat for a chord, and a long pad held for the beats of its long
+    /// note. It is the course that was written, so nothing is generated from a
+    /// song at run time and every run meets the same pads on the same beats.
+    static func make(from beatmap: Beatmap) -> SongChart {
+        var tiles: [ChartTile] = []
+        for note in beatmap.notes {
+            let held = (note.duration ?? 0) > 1
+            tiles.append(ChartTile(
+                id: tiles.count,
+                beat: note.beat,
+                center: CGFloat(note.lane),
+                width: CGFloat(note.width),
+                kind: held ? .held : .normal,
+                semitone: scaleSemitones[tiles.count % scaleSemitones.count]
+            ))
+            if let secondLane = note.secondLane {
+                tiles.append(ChartTile(
+                    id: tiles.count,
+                    beat: note.beat,
+                    center: CGFloat(secondLane),
+                    width: CGFloat(note.width),
+                    kind: .normal,
+                    semitone: scaleSemitones[tiles.count % scaleSemitones.count]
+                ))
+            }
+        }
+        return SongChart(
+            identifier: beatmap.name,
+            beatsPerMinute: beatmap.bpm,
+            offset: beatmap.offset,
+            tiles: tiles
+        )
     }
 }
 

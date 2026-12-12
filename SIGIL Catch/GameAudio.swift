@@ -157,6 +157,10 @@ final class GameAudio {
     var preferredArrangement: Soundtrack?
     /// Semitones that move the Perfect catch tune into the loaded music's key.
     var catchToneSemitones: Int { (arrangement ?? .bundled(.layeredLoop)).catchToneSemitones }
+    /// The tempo the beatmap is written at: the music is played at it, so a pad
+    /// lands on the beat the course asks for rather than the one the track
+    /// happens to have. Nil plays the track at its own tempo.
+    var beatmapBeatsPerMinute: Double?
     private var stemPlayers: [Stem: AVAudioPlayerNode] = [:]
     private var effectBuffers: [Effect: AVAudioPCMBuffer] = [:]
     private var effectPlayers: [AVAudioPlayerNode] = []
@@ -571,7 +575,16 @@ final class GameAudio {
             ? 1 + (mix.tempoRate - 1) * Self.songTempoShare
             : mix.tempoRate
         // The round's speed is the music's own, so the run speeds up with it.
-        return song * roundSpeed
+        return song * roundSpeed * beatmapScale(in: arrangement)
+    }
+
+    /// The music is played at the tempo the beatmap is written at, so a pad lands
+    /// on the beat of the track the player hears rather than on a beat the track
+    /// happens to have.
+    private func beatmapScale(in arrangement: Soundtrack) -> Float {
+        guard let beatmapBeatsPerMinute, arrangement.beatsPerMinute > 0 else { return 1 }
+        let scale = beatmapBeatsPerMinute / arrangement.beatsPerMinute
+        return Float(min(1.6, max(0.6, scale)))
     }
 
     /// The filter the music sits behind for this mix. A song is a finished mix,

@@ -165,6 +165,29 @@ struct ContentView: View {
                                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
 
+                        // The music counts four beats in before the first pad:
+                        // the ball bounces on the spot and the field says what the
+                        // one thing the hand does is, so the first pad is no
+                        // surprise and nothing has to be explained.
+                        if game.phase == .running && game.isCountingIn {
+                            ArcadeLabel(
+                                "DRAG TO STEER",
+                                size: 20,
+                                fill: AnyShapeStyle(LinearGradient(
+                                    colors: [ArcadePalette.cyan, ArcadePalette.lime],
+                                    startPoint: .top,
+                                    endPoint: .bottom
+                                )),
+                                outline: 2,
+                                depth: 3,
+                                glow: ArcadePalette.cyan.opacity(0.5),
+                                tracking: 1
+                            )
+                            .padding(.top, 10)
+                            .transition(.scale(scale: 0.7).combined(with: .opacity))
+                            .accessibilityLabel("Drag to steer")
+                        }
+
                         // The Perfects in a row, under the multiplier: it pops
                         // with every one, so a chain is seen climbing rather
                         // than only felt in the hand.
@@ -616,16 +639,22 @@ struct ContentView: View {
 
     // MARK: Game over
 
+    /// The end panel's words: a finished course says so plainly, a first run left
+    /// short is one more try, and any other run says why it ended.
+    private func panelHeadline(_ reason: GameEndReason) -> String {
+        if reason == .courseCompleted { return "COURSE DONE!" }
+        if game.showsTryAgain { return game.gameOverHeadline }
+        return "\(reason.rawValue)!"
+    }
+
     private func gameOverPanel(reason: GameEndReason) -> some View {
         VStack(spacing: 12) {
             ArcadeLabel(
-                // A first run left short of its hits is not a loss: it is one
-                // more try. A finished course says its own words, and any other
-                // run says why it ended.
-                game.showsTryAgain
-                    ? game.gameOverHeadline
-                    : (reason == .courseCompleted ? reason.rawValue : "\(reason.rawValue)!"),
-                size: game.showsTryAgain ? 34 : 54,
+                // The course's end is its own small panel: the pads it hit, the
+                // perfects and the best combo. A first run left short of its
+                // hits is one more try; any other run says why it ended.
+                panelHeadline(reason),
+                size: reason == .courseCompleted ? 34 : (game.showsTryAgain ? 34 : 54),
                 fill: AnyShapeStyle(LinearGradient(
                     colors: [ArcadePalette.yellow, ArcadePalette.orange, ArcadePalette.red],
                     startPoint: .top,
@@ -641,6 +670,23 @@ struct ContentView: View {
 
             scoreCard
                 .allowsHitTesting(false)
+
+            // A finished course says what it was in one line: the pads it hit, the
+            // perfects among them and the best combo, so a first run's score is
+            // small, clear and worth reading.
+            if reason == .courseCompleted {
+                Text(verbatim: GameRules.courseLine(
+                    hits: game.tilesCaught,
+                    total: game.chart.tiles.count,
+                    perfects: game.perfectCatches,
+                    bestCombo: game.bestCombo
+                ))
+                .font(GameFonts.display(14))
+                .tracking(0.6)
+                .foregroundStyle(.white.opacity(0.86))
+                .allowsHitTesting(false)
+                .accessibilityLabel("Course finished")
+            }
 
             // The run was the same field on both phones, so the higher score is
             // the better run of the same fall.

@@ -157,6 +157,16 @@ final class GameSession: ObservableObject {
     @Published private(set) var phase: GamePhase = .ready
     @Published private(set) var endReason: GameEndReason?
     @Published private(set) var scorePulse = 0
+    /// The best run of perfects this run's pads have made, which the course's
+    /// end panel reports with the hits and perfects.
+    @Published private(set) var bestCombo = 0
+    /// Where the ball is in its bounce, from 0 as it lands on the beat to 1 at
+    /// the top. It is read from the music's clock, so the ball bounces to the
+    /// song and never to a frame.
+    @Published private(set) var bounce: CGFloat = 0
+    /// True during the count-in before the first pad: the ball is bouncing on the
+    /// music and the field says to drag, so the first pad is never a surprise.
+    @Published private(set) var isCountingIn = false
     @Published private(set) var soundEnabled: Bool
     @Published private(set) var hapticsEnabled: Bool
     @Published private(set) var musicEnabled: Bool
@@ -269,6 +279,10 @@ final class GameSession: ObservableObject {
     /// a run is judged on the beat the player hears, so the music's clock is
     /// read against it.
     let calibration = SoundCalibration.shared
+    /// The course this run plays, shipped with the game as JSON: its pads are
+    /// authored rather than generated from a song at run time, so the beats are
+    /// the ones that were written and the music plays at their tempo.
+    private let beatmap = Beatmap.firstCourse
 
     /// A tick for the sound check: the same short tone the game plays to, so the
     /// player taps along to the sound the run is judged by.
@@ -936,9 +950,7 @@ final class GameSession: ObservableObject {
         // The layered loop never hands over to a new round, so its chart is
         // played again and again; a song's chart is one part, and its round
         // starts it over.
-        chartLoops = !musicAllowed
-            || audio.selectedSoundtrack == nil
-            || audio.selectedArrangement == .layeredLoop
+        chartLoops = false
         // The music starts from its part's first sample with the run, so the
         // chart counts its beats from there.
         roundStartClock = 0
@@ -1144,25 +1156,32 @@ final class GameSession: ObservableObject {
         // its tiles are placed by the beats of the song that is playing.
         advanceChart()
 
+        // The ball bounces by itself, once a beat: where in its bounce it is is
+        // the beat's own fraction, read from the music's clock, so the bounce is
+        // the song and never a frame. The player only steers across the field.
+        bounce = GameRules.bouncePhase(position: chartPosition, beatsPerMinute: beatmap.bpm)
+        // The music counts four beats in before the first pad: the ball bounces on
+        // the spot and the field says to drag, so the first pad is no surprise.
+        let firstPad = chart.tiles.first.map { chart.noteTime(of: $0) } ?? 0
+        isCountingIn = chartPosition < firstPad
+
         let laneWidth = size.width / CGFloat(GameRules.laneCount)
-        let tileHeight = GameRules.tileHeight(laneWidth: laneWidth, screenHeight: size.height)
+        // The pads are wide and flat, so a pad reads as a place to land rather
+        // than a block falling in front of the ball.
+        let fieldScale = GameRules.fieldScale(forFieldHeight: size.height)
+        let tileHeight = GameRules.padHeight(fieldScale: fieldScale)
         let ballY = GameRules.ballY(fieldHeight: size.height)
         let radius = ballRadius(in: size)
-        // The scripted course falls at a pace of its own, so the first run is
-        // the same run whatever song happens to be playing under it.
-        let fieldScale = GameRules.fieldScale(forFieldHeight: size.height)
         // The quiet assist slows the course as the first run keeps being left
         // short, without a word being said about it.
         let assist = GameRules.firstRunAssist(forMisses: firstRunMisses)
         let speed = lessonOnField
             ? GameRules.lessonFallSpeed(fieldHeight: size.height)
-            : (isFirstCourseRun
-                ? GameRules.courseFallSpeed * fieldScale * assist.speed
-                : GameRules.fallSpeed(
-                    forTilesCaught: tilesCaught,
-                    beatsPerMinute: audio.beatsPerMinute,
-                    fieldHeight: size.height
-                ))
+            : GameRules.fallSpeed(
+                forTilesCaught: tilesCaught,
+                beatsPerMinute: audio.beatsPerMinute,
+                fieldHeight: size.height
+            ) * assist.speed
         // A resumed run ramps back to its pace over a moment: the tiles are
         // already moving, so they ease in rather than jolt from a standstill.
         var ramp: CGFloat = 1
@@ -1198,24 +1217,9 @@ final class GameSession: ObservableObject {
             // The field is finishing for the next round: nothing new falls, so
             // the last tile on screen is the last one the player sees.
             distanceToNextSpawn = 0
-        } else if isFirstCourseRun {
-            // The scripted course keeps its own pace and stops asking for tiles
-            // once its last one is on the field: nothing more falls, so the run
-            // ends on that tile.
-            distanceToNextSpawn -= travel
-            while distanceToNextSpawn <= 0, courseIndex < GameRules.firstCourse.count {
-                spawnCourseTile(top: -tileHeight)
-                distanceToNextSpawn += GameRules.courseSpawnGap * fieldScale
-                if courseIndex >= GameRules.firstCourse.count {
-                    distanceToNextSpawn = 0
-                }
-            }
-            if courseIndex >= GameRules.firstCourse.count {
-                distanceToNextSpawn = 0
-            }
         } else {
-            // Every other run plays the song's chart: its tiles are put on the
-            // field a look-ahead before their own notes.
+            // Every run plays the course that ships with the game: its pads are
+            // put on the field a look-ahead before their own beats.
             distanceToNextSpawn = 0
             spawnChartTiles(ballY: ballY, tileHeight: tileHeight, speed: speed)
         }
@@ -1228,19 +1232,19 @@ final class GameSession: ObservableObject {
             let tileRect = rect(for: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width)
             let hitPoint = CGPoint(x: tileRect.midX, y: min(max(ballY, tileRect.minY), tileRect.maxY))
 
-            // A tile of the song's chart is judged on its own note: the orb has
-            // to be over it when the beat lands, so a catch is never counted
-            // early and a tile the orb has left is a miss, not a lucky sweep.
+            // A pad is judged on its own beat: the ball has to be over it when
+            // the beat lands, so a catch is never counted early and a pad the
+            // ball has left is a miss, not a lucky sweep.
             if let noteTime = tile.noteTime {
                 let gap = noteTime - chartPosition
-                let overTile = GameRules.ballIsOverTile(
+                let overPad = GameRules.ballIsOverTile(
                     ballX: ballX,
                     ballRadius: radius,
                     tileMidX: tileRect.midX,
                     tileWidth: tileRect.width
                 )
-                if overTile, abs(gap) <= GameRules.goodWindowSeconds {
-                    let centred = GameRules.isCentreThird(
+                if overPad, abs(gap) <= GameRules.padCatchWindowSeconds {
+                    let centred = GameRules.padIsCentred(
                         ballX: ballX,
                         tileMidX: tileRect.midX,
                         tileWidth: tileRect.width
@@ -1248,18 +1252,25 @@ final class GameSession: ObservableObject {
                     caughtIDs.insert(tile.id)
                     catchTile(
                         tile,
-                        quality: GameRules.beatQuality(gap: gap, centred: centred),
+                        quality: GameRules.padQuality(gap: gap, centred: centred),
                         at: hitPoint,
                         now: now
                     )
                     continue
                 }
-                // The note has not come yet: nothing is decided about this tile.
+                // The beat has not come yet: nothing is decided about this pad.
                 guard gap <= 0 else { continue }
                 if shieldArmed {
                     breakShield(at: now, y: ballY)
                     shieldBroke = true
                     break
+                } else if isFirstCourseRun, GameRules.firstCourseNoFail {
+                    // The first course has no fail state: the miss breaks the
+                    // combo and says so at the ball, and the run carries on, so
+                    // a new player is never thrown out in their opening seconds.
+                    droppedIDs.insert(tile.id)
+                    breakCombo(at: hitPoint, now: now)
+                    continue
                 } else if pendingRound != nil {
                     droppedIDs.insert(tile.id)
                     continue
@@ -1312,10 +1323,11 @@ final class GameSession: ObservableObject {
                     || GameRules.missedBeat(noteTime: $0.noteTime, chartPosition: chartPosition)
             }
         }
-        // The course's last tile has been caught and the field is clear: the
-        // first run is finished, and it ends on its own flourish rather than
-        // falling on into the game's endless tiles.
-        if courseFinished, tiles.isEmpty, phase == .running {
+        // The course's last pad has been caught and the field is clear: the run is
+        // over, and its end panel says the pads hit, the perfects and the best
+        // combo rather than a score in the thousands.
+        if tiles.isEmpty, phase == .running,
+           chartIndex >= chart.tiles.count, !chart.tiles.isEmpty {
             finish(with: .completedCourse, at: now)
             return
         }
@@ -1570,18 +1582,28 @@ final class GameSession: ObservableObject {
         drawWaitingFirstTile(in: context, size: size, laneWidth: laneWidth, tileHeight: tileHeight)
 
         let radius = ballRadius(in: size)
-        let ballY = GameRules.ballY(fieldHeight: size.height)
+        let ballLandingY = GameRules.ballY(fieldHeight: size.height)
+        // The ball bounces by itself, once a beat: on the start screen it bounces
+        // on its own clock, so the beat is seen before the run has begun.
+        let ballBounce = phase == .running
+            ? bounce
+            : GameRules.bouncePhase(
+                position: now,
+                beatsPerMinute: beatmap.bpm
+            )
+        let ballDrawY = ballLandingY - ballBounce * radius * GameRules.bounceRadii
+        let ballSquash = GameRules.bounceSquash(at: ballBounce)
         let ballDrawX = phase == .ready ? size.width / 2 : ballX
         // The tiles answering their hit sit over the field, under the orb.
         drawCatchFlashes(in: context)
         drawPerfectRings(in: context)
-        drawBallTrail(y: ballY, radius: radius, in: context)
+        drawBallTrail(y: ballLandingY, radius: radius, in: context)
         drawParticles(in: context)
 
         if shieldArmed {
-            drawShield(x: ballDrawX, y: ballY, radius: radius, now: now, in: context)
+            drawShield(x: ballDrawX, y: ballDrawY, radius: radius, now: now, in: context)
         }
-        drawBall(x: ballDrawX, y: ballY, radius: radius, in: context)
+        drawBall(x: ballDrawX, y: ballDrawY, radius: radius, squash: ballSquash, in: context)
         drawFloatingLabels(in: context)
         context.restoreGState()
 
@@ -1610,21 +1632,15 @@ final class GameSession: ObservableObject {
         beam.drawFrame(in: context, size: size, now: now, style: style)
     }
 
-    /// The song's chart for the run that is starting: every tile of the run is
-    /// the song's own, so the same song gives the same chart and practice pays.
-    /// A new player's first run is the scripted course, which is one chart too.
+    /// The course a run plays: the beatmap that ships with the game, written as
+    /// JSON at its own tempo. Nothing is generated from the song at run time, so
+    /// the pads are the ones that were authored and every run meets the same pads
+    /// on the same beats.
     private func makeChartForRun() -> SongChart {
-        guard !isFirstCourseRun else { return SongChart.firstCourse }
-        let song = audio.selectedSoundtrack
-        let beatsPerMinute = song?.beatsPerMinute ?? SongChart.fallbackBeatsPerMinute
-        // The chart covers the part the round plays, so its last note is never
-        // after the music has run out.
-        let beats = audio.roundPartSeconds.map { $0 * beatsPerMinute / 60 }
-        return SongChart.make(
-            identifier: song?.identifier ?? SongChart.fallbackIdentifier,
-            beatsPerMinute: beatsPerMinute,
-            beats: beats
-        )
+        // The music is played at the course's tempo, so a pad lands on the beat
+        // of the track that is heard.
+        audio.beatmapBeatsPerMinute = beatmap.bpm
+        return SongChart.make(from: beatmap)
     }
 
     /// Reads the music's own clock for this frame. A run with no music keeps a
@@ -1845,22 +1861,20 @@ final class GameSession: ObservableObject {
         )
     }
 
-    /// Draws the course's waiting first tile on the start screen, so a new
-    /// player sees the game before they take it: it is the tile the run begins
-    /// on. Only the very first run has one, and every later start screen is as
-    /// it was.
+    /// Draws the course's waiting first pad on the start screen, so the game is on
+    /// screen from the moment it opens: the pad the run begins on, at the place
+    /// the beatmap gives it.
     private func drawWaitingFirstTile(in context: CGContext, size: CGSize, laneWidth: CGFloat, tileHeight: CGFloat) {
-        guard phase == .ready, isFirstCoursePending else { return }
-        let first = GameRules.firstCourse[0]
+        guard phase == .ready, let first = chart.tiles.first else { return }
         let tile = FallingTile(
             id: 0,
-            lane: Int((first.center * CGFloat(GameRules.laneCount)).rounded()),
+            lane: SongChart.lane(ofCentre: first.center),
             element: .fire,
             theme: 0,
-            top: GameRules.courseStartTop(fieldHeight: size.height),
-            place: TilePlacement(first),
+            top: GameRules.ballY(fieldHeight: size.height) - tileHeight / 2,
+            place: TilePlacement(center: first.center, width: first.width),
             noteTime: nil,
-            semitone: nil
+            semitone: first.semitone
         )
         draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, in: context)
     }
@@ -1875,28 +1889,29 @@ final class GameSession: ObservableObject {
     }
 
     private func catchTile(_ tile: FallingTile, quality: CatchQuality, at point: CGPoint, now: TimeInterval) {
-        let award = combo.register(quality)
+        combo.register(quality)
         tilesCaught += 1
-        score += award.points
+        // A pad is worth ten for a Perfect and five for a Good, so a run's score
+        // reads at a glance: hits, perfects and the best combo, not thousands.
+        score += GameRules.noteScore(for: quality)
+        bestCombo = max(bestCombo, combo.perfectStreak)
         scorePulse &+= 1
-        multiplier = award.multiplier
+        multiplier = combo.multiplier
         perfectStreak = combo.perfectStreak
         if quality == .perfect {
             perfectCatches += 1
             streakPulse &+= 1
         }
 
-        // Every fifth Perfect in a row pays a bonus, so a long streak keeps
-        // rewarding instead of flattening out at x3.
+        // Every fifth Perfect in a row is called out, so a long streak is seen
+        // as well as counted.
         let streakMilestone = GameRules.isStreakMilestone(perfectStreak)
         if streakMilestone {
             streakMilestones += 1
-            score += GameRules.streakBonus(forMultiplier: award.multiplier)
             scorePulse &+= 1
-            noteMilestoneForRun()
         }
 
-        // A long Perfect streak arms the orb's one shield.
+        // A long Perfect streak arms the ball's one safe landing.
         let earnedShield = GameRules.earnsShield(
             atPerfectStreak: perfectStreak,
             plannedStreak: shieldPlanStreak,
@@ -2020,15 +2035,15 @@ final class GameSession: ObservableObject {
             if !reduceMotion {
                 rings.append(PerfectRing(x: point.x, y: point.y, age: 0))
             }
-            let text = award.multiplier > 1 ? "PERFECT! x\(award.multiplier)" : "PERFECT!"
+            let text = perfectStreak > 1 ? "PERFECT! x\(perfectStreak)" : "PERFECT!"
             appendLabel(FloatingLabel(
                 text: text,
                 x: point.x,
                 y: point.y - 46,
                 age: 0,
                 lifetime: 0.7,
-                color: award.multiplier > 1 ? UIColor(red: 1, green: 0.89, blue: 0.22, alpha: 1) : UIColor(red: 1, green: 0.72, blue: 0.2, alpha: 1),
-                size: award.multiplierIncreased ? 30 : 25,
+                color: perfectStreak > 1 ? UIColor(red: 0.62, green: 1, blue: 0.27, alpha: 1) : UIColor(red: 1, green: 0.72, blue: 0.2, alpha: 1),
+                size: streakMilestone ? 30 : 25,
                 tilt: perfectCatches.isMultiple(of: 2) ? -0.09 : 0.09
             ))
         }
@@ -2196,7 +2211,7 @@ final class GameSession: ObservableObject {
                 audio.play(.comboUp, volume: 0.7)
                 audio.play(.perfect, volume: 0.7)
                 lastPerfectChimeTime = now
-            } else if award.multiplierIncreased || speedingUp || themeChanged || earnedShield {
+            } else if streakMilestone || speedingUp || themeChanged || earnedShield {
                 audio.play(.comboUp, volume: 0.5)
             } else if quality == .perfect,
                       GameRules.shouldPlay(now: now, lastPlayed: lastPerfectChimeTime, minimumGap: GameRules.minimumPerfectChimeGap) {
@@ -2209,7 +2224,7 @@ final class GameSession: ObservableObject {
             // a streak milestone or a fresh shield outranks the multiplier.
             haptics.play(GameRules.catchHaptic(
                 quality: quality,
-                levelUp: award.multiplierIncreased || speedingUp || streakMilestone || earnedShield,
+                levelUp: streakMilestone || speedingUp || earnedShield,
                 themeChanged: themeChanged
             ))
             // A chained Perfect earns one extra tap at 6, 12 and 20 in a row,
@@ -2321,6 +2336,34 @@ final class GameSession: ObservableObject {
         return true
     }
 
+    /// A miss before the first course is finished: the combo breaks, the pad is
+    /// gone and the run carries on, so a new player is never thrown out in their
+    /// opening seconds. The word is said at the ball, which is where the miss
+    /// happened, with its own soft sound and tap.
+    private func breakCombo(at point: CGPoint, now: TimeInterval) {
+        combo.reset()
+        multiplier = 1
+        perfectStreak = 0
+        comboGlow = 0
+        perfectFlashRemaining = 0
+        appendLabel(FloatingLabel(
+            text: "MISS",
+            x: point.x,
+            y: point.y - 26,
+            age: 0,
+            lifetime: 0.6,
+            color: UIColor(red: 1, green: 0.42, blue: 0.55, alpha: 1),
+            size: 26,
+            tilt: -0.05
+        ))
+        if soundEnabled {
+            audio.play(.gameOver, volume: 0.4)
+        }
+        if hapticsEnabled {
+            haptics.play(.hitLight)
+        }
+    }
+
     /// The shield takes a missed tile instead of the run: it burns out with a
     /// flash and a callout, and the tiles it swept past are cleared.
     private func breakShield(at now: TimeInterval, y: CGFloat) {
@@ -2385,6 +2428,14 @@ final class GameSession: ObservableObject {
     private func finish(with cause: GameEndCause, at now: TimeInterval) {
         guard phase == .running else { return }
         endReason = GameRules.endReason(for: cause)
+        // The course has been played to its last pad: it is finished for good, so
+        // the run after it is the game proper and no longer a lesson.
+        if cause == .completedCourse {
+            hasCompletedFirstCourse = true
+            defaults.set(true, forKey: Self.firstCourseKey)
+            firstRunMisses = 0
+            defaults.set(0, forKey: Self.firstRunMissesKey)
+        }
         // A first run left short of its hits is the try again: one more is
         // offered, and Part Two stays hidden. A first run that reaches them has
         // taught the game, and Part Two opens for good.
@@ -2523,7 +2574,6 @@ final class GameSession: ObservableObject {
 
         for index in floatingLabels.indices {
             floatingLabels[index].age += delta
-            floatingLabels[index].y -= 52 * delta
         }
         floatingLabels.removeAll { $0.age >= $0.lifetime }
 
@@ -2951,11 +3001,15 @@ final class GameSession: ObservableObject {
         return image
     }
 
-    private func drawBall(x: CGFloat, y: CGFloat, radius: CGFloat, in context: CGContext) {
+    private func drawBall(x: CGFloat, y: CGFloat, radius: CGFloat, squash: CGFloat = 1, in context: CGContext) {
         let image = orbImage(radius: radius)
         let side = image.size.width
+        // The ball stretches as it rises and squashes as it lands, so the beat is
+        // seen even with the sound off.
+        let height = side * squash
+        let width = side / max(0.2, squash)
         UIGraphicsPushContext(context)
-        image.draw(in: CGRect(x: x - side / 2, y: y - side / 2, width: side, height: side))
+        image.draw(in: CGRect(x: x - width / 2, y: y - height / 2, width: width, height: height))
         UIGraphicsPopContext()
     }
 

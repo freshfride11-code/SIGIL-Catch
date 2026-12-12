@@ -584,8 +584,79 @@ enum GameRules {
     static func isCentreThird(ballX: CGFloat, tileMidX: CGFloat, tileWidth: CGFloat) -> Bool {
         abs(ballX - tileMidX) <= max(0, tileWidth) * centreThirdShare
     }
-    /// A chart tile is caught on its beat. A catch within this many seconds of
-    /// the note, in the tile's centre third, is a Perfect...
+    /// A pad is a wide, flat landing place rather than a tall falling block: this
+    /// many points tall, scaled with the field, so the ball lands on it rather
+    /// than in front of it.
+    static let padHeightPoints: CGFloat = 24
+
+    static func padHeight(fieldScale: CGFloat) -> CGFloat {
+        max(16, padHeightPoints * max(0.6, fieldScale))
+    }
+
+    // MARK: The bounce
+
+    /// The ball bounces once a beat, by itself: the player only steers it across
+    /// the field. Its top of bounce is this many ball radii above its landing
+    /// line, and it squashes a little as it lands, so the beat is seen even with
+    /// the sound off.
+    static let bounceRadii: CGFloat = 2.8
+    static let landSquash: CGFloat = 0.26
+
+    /// Where the ball is in its bounce, from 0 as it lands on the beat to 1 at
+    /// the top of the bounce. It is the beat's own fraction, so the bounce is
+    /// read from the music's clock and never from a frame.
+    static func bouncePhase(position: Double, beatsPerMinute: Double) -> CGFloat {
+        let beat = max(0, position) * max(30, beatsPerMinute) / 60
+        let fraction = beat - beat.rounded(.down)
+        return CGFloat(sin(.pi * fraction))
+    }
+
+    /// The ball stretches as it rises and squashes as it lands, by this much, so
+    /// the beat is seen even with the sound off.
+    static func bounceSquash(at bounce: CGFloat) -> CGFloat {
+        let height = max(0, min(1, bounce))
+        return 1 + 0.09 * height - landSquash * (1 - height)
+    }
+
+    /// A first course's pads are worth this much: a Perfect ten, a Good five, a
+    /// miss nothing. A first run's score stays small enough to read at a glance.
+    static let perfectNoteScore = 10
+    static let goodNoteScore = 5
+    static func noteScore(for quality: CatchQuality) -> Int {
+        quality == .perfect ? perfectNoteScore : goodNoteScore
+    }
+
+    /// How far a pad may be from the note and still be caught: a Good is any
+    /// overlap within this window either side of the beat, whatever the speed.
+    static let padCatchWindowSeconds: Double = 0.18
+
+    /// A pad is in its centre when the ball is within this share of the pad's
+    /// width from its middle.
+    static let perfectPadShare: CGFloat = 0.34
+
+    static func padIsCentred(ballX: CGFloat, tileMidX: CGFloat, tileWidth: CGFloat) -> Bool {
+        abs(ballX - tileMidX) <= max(0, tileWidth) * perfectPadShare
+    }
+
+    /// The grade of a pad catch: on its beat and in the pad's centre a Perfect,
+    /// any overlap within the window a Good. It is the same at every speed.
+    static func padQuality(gap: Double, centred: Bool) -> CatchQuality {
+        centred && abs(gap) <= perfectWindowSeconds ? .perfect : .good
+    }
+
+
+    /// A miss breaks the combo rather than the run while the first course is
+    /// played, so a new player is never thrown out in their opening seconds.
+    static let firstCourseNoFail = true
+
+    /// The perfect catches in a row, and the best run of them, that a first
+    /// course's end panel reports.
+    static func courseLine(hits: Int, total: Int, perfects: Int, bestCombo: Int) -> String {
+        "\(hits) / \(total) pads · \(perfects) perfect · combo \(bestCombo)"
+    }
+
+    /// A pad is caught on its beat. A catch within this many seconds of the
+    /// note, in the pad's centre, is a Perfect...
     static let perfectWindowSeconds: Double = 0.12
     /// ...and a catch within this window of the note, anywhere on the tile, is a
     /// Good. The windows are fixed: falling faster never tightens them.

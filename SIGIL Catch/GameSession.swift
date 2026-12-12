@@ -888,28 +888,6 @@ final class GameSession: ObservableObject {
         dragStartBallX = ballX
         dragStartX = x
         resumeRampRemaining = 0
-        let height = GameRules.tileHeight(laneWidth: size.width / CGFloat(GameRules.laneCount), screenHeight: size.height)
-        if isFirstCourseRun {
-            // The first tile is put where the start screen already showed it,
-            // so the run begins on the tile the player was looking at rather
-            // than jumping a new one in from above it.
-            spawnCourseTile(top: GameRules.courseStartTop(fieldHeight: size.height))
-            distanceToNextSpawn = GameRules.courseSpawnGap
-                * GameRules.fieldScale(forFieldHeight: size.height)
-        } else {
-            // The run's first tile is the chart's first note, put on the field
-            // the way every other tile of the song is.
-            let ballY = GameRules.ballY(fieldHeight: size.height)
-            spawnChartTiles(
-                ballY: ballY,
-                tileHeight: height,
-                speed: GameRules.fallSpeed(
-                    forTilesCaught: 0,
-                    beatsPerMinute: audio.beatsPerMinute,
-                    fieldHeight: size.height
-                )
-            )
-        }
         lastFrameTime = now
         if hapticsEnabled {
             haptics.prepare()
@@ -942,6 +920,27 @@ final class GameSession: ObservableObject {
         chartPosition = 0
         chartAnchorClock = 0
         chartAnchorPosition = 0
+        // The run's first tile: the course's first tile, which the start screen
+        // already showed, or the chart's first note, which is put on the field
+        // the way every other tile of the song is.
+        if isFirstCourseRun {
+            spawnCourseTile(top: GameRules.courseStartTop(fieldHeight: size.height))
+            distanceToNextSpawn = GameRules.courseSpawnGap
+                * GameRules.fieldScale(forFieldHeight: size.height)
+        } else {
+            spawnChartTiles(
+                ballY: GameRules.ballY(fieldHeight: size.height),
+                tileHeight: GameRules.tileHeight(
+                    laneWidth: size.width / CGFloat(GameRules.laneCount),
+                    screenHeight: size.height
+                ),
+                speed: GameRules.fallSpeed(
+                    forTilesCaught: 0,
+                    beatsPerMinute: audio.beatsPerMinute,
+                    fieldHeight: size.height
+                )
+            )
+        }
         // A run has started: the reminder that brought the player back has
         // done its job.
         UNUserNotificationCenter.current()

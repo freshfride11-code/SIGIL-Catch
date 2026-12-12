@@ -162,6 +162,25 @@ struct SongChartTests {
         #expect(session.endReason == nil)
     }
 
+    @Test func aChartTileMissesOnceItsBeatPassesTheGoodWindow() {
+        // Inside the window it can still be caught; past it, the beat is missed
+        // even while the tile is on the field under the orb.
+        #expect(!GameRules.missedBeat(noteTime: 10, chartPosition: 10))
+        #expect(!GameRules.missedBeat(noteTime: 10, chartPosition: 10 + GameRules.goodWindowSeconds))
+        #expect(GameRules.missedBeat(noteTime: 10, chartPosition: 10 + GameRules.goodWindowSeconds + 0.01))
+        // Early is not a miss yet: the note is still ahead.
+        #expect(!GameRules.missedBeat(noteTime: 10, chartPosition: 9))
+        // A tile with no note keeps the fall rule.
+        #expect(!GameRules.missedBeat(noteTime: nil, chartPosition: 100))
+    }
+
+    @Test func aCatchIsPerfectOnlyNearItsNoteAndCentred() {
+        #expect(GameRules.beatQuality(gap: 0.05, centred: true) == .perfect)
+        #expect(GameRules.beatQuality(gap: -0.12, centred: true) == .perfect)
+        #expect(GameRules.beatQuality(gap: 0.13, centred: true) == .good)
+        #expect(GameRules.beatQuality(gap: 0.0, centred: false) == .good)
+    }
+
     @MainActor @Test func aRunPlaysTheSongsChart() {
         let defaults = UserDefaults(suiteName: "sigil-catch-chart-tests-\(UUID().uuidString)")!
         let session = GameSession(defaults: defaults)

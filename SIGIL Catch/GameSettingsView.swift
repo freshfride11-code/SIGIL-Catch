@@ -69,6 +69,20 @@ struct GameSettingsView: View {
                                 action: game.togglePersonalizedMusic
                             )
                             rowDivider
+                            NavigationLink {
+                                SoundCalibrationView(game: game, calibration: game.calibration)
+                            } label: {
+                                SettingsLinkRow(
+                                    title: "Sound check",
+                                    subtitle: game.calibration.isSet
+                                        ? "Your sound delay is set"
+                                        : "Line the beats up with the music",
+                                    symbol: "tuningfork",
+                                    tint: ArcadePalette.yellow
+                                )
+                            }
+                            .buttonStyle(.plain)
+                            rowDivider
                             Button(action: game.resetMusicRecommendationData) {
                                 SettingsLinkRow(
                                     title: "Reset music data",

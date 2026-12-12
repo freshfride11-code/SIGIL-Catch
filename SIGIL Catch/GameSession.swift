@@ -265,6 +265,17 @@ final class GameSession: ObservableObject {
     private static let learnedCentreKey = "sigil-catch-learned-centre"
 
     private let audio: GameAudio
+    /// The device's own sound and picture delay, set on the sound check screen:
+    /// a run is judged on the beat the player hears, so the music's clock is
+    /// read against it.
+    let calibration = SoundCalibration.shared
+
+    /// A tick for the sound check: the same short tone the game plays to, so the
+    /// player taps along to the sound the run is judged by.
+    func playCalibrationBeat() {
+        guard soundEnabled else { return }
+        audio.playTone(frequency: SoundCalibration.metronomeTone, volume: 0.7)
+    }
     private var combo = ComboTracker()
     private var floatingLabels: [FloatingLabel] = []
     private var comboGlow: CGFloat = 0
@@ -1163,6 +1174,10 @@ final class GameSession: ObservableObject {
         }
         let travel = speed * delta * ramp
 
+        // A screen that shows the field late is drawn that much earlier, so the
+        // tile the player sees reach the orb is the one they hear on the beat.
+        let drawnPosition = chartPosition + calibration.visualOffset
+
         for index in tiles.indices {
             if let noteTime = tiles[index].noteTime {
                 // A tile of the song's chart is put where its note says, on
@@ -1170,7 +1185,7 @@ final class GameSession: ObservableObject {
                 // faster run spreads its tiles further apart instead of hitting
                 // them sooner, and a stalled frame never lands a tile early.
                 tiles[index].top = ballY - tileHeight / 2
-                    - CGFloat(noteTime - chartPosition) * speed
+                    - CGFloat(noteTime - drawnPosition) * speed
             } else {
                 tiles[index].top += travel
             }
@@ -1619,7 +1634,10 @@ final class GameSession: ObservableObject {
             musicClock += delta
             return
         }
-        let intoPart = max(0, clock - roundStartClock)
+        // The sound reaches the player's ears a little after the music plays,
+        // and the sound check measures how far: the run is judged on the beat
+        // the player hears, so the music's clock is moved by that delay.
+        let intoPart = max(0, clock - roundStartClock - calibration.audioOffset)
         // A player the engine restarted under the run starts its clock again —
         // the app came back from another app, or a call ended mid-run. The
         // chart goes back to the song's opening with it, so its tiles are on

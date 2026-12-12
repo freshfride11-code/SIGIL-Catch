@@ -1517,46 +1517,55 @@ private struct ScoreCelebrationView: View {
     }
 }
 
-/// The current look's backdrop, cross-fading when the look changes. Textured and
-/// drawn looks both arrive as one image from `ThemeArt`, so they cross-fade the
-/// same way and neither one has to be decoded on screen.
+/// The field's backdrop: a bright, hot sky that changes colour with the look, so
+/// the game is explosive rather than dark. It is drawn in code with a few big soft
+/// blooms over a warm gradient, which costs one frame per look change and nothing
+/// per frame, so the play frames stay at full rate.
 private struct ThemeBackground: View {
     let themeIndex: Int
-    @State private var backdrop: UIImage?
+
+    private var accent: Color {
+        Color(uiColor: GameThemes.theme(at: themeIndex)?.accent ?? .systemPink)
+    }
 
     var body: some View {
         ZStack {
-            Color(red: 0.106, green: 0.078, blue: 0.188)
-            if let backdrop {
-                Image(uiImage: backdrop)
-                    .resizable()
-                    .scaledToFill()
-                    .id(themeIndex)
-                    .transition(.opacity)
-            }
+            LinearGradient(
+                colors: [
+                    Color(red: 1.00, green: 0.36, blue: 0.58),
+                    Color(red: 1.00, green: 0.66, blue: 0.24),
+                    Color(red: 1.00, green: 0.88, blue: 0.36),
+                    Color(red: 0.36, green: 0.90, blue: 0.94),
+                ],
+                startPoint: .top,
+                endPoint: .bottom
+            )
+
+            // Big soft blooms of the look's own colour, so every look is bright in
+            // a colour of its own without a backdrop image to decode.
+            Circle()
+                .fill(accent.opacity(0.55))
+                .frame(width: 460, height: 460)
+                .blur(radius: 110)
+                .offset(x: 140, y: -330)
+                .allowsHitTesting(false)
+
+            Circle()
+                .fill(Color(red: 1.00, green: 0.86, blue: 0.20).opacity(0.60))
+                .frame(width: 380, height: 380)
+                .blur(radius: 100)
+                .offset(x: -150, y: 300)
+                .allowsHitTesting(false)
+
+            Circle()
+                .fill(Color.white.opacity(0.42))
+                .frame(width: 300, height: 300)
+                .blur(radius: 90)
+                .offset(x: 60, y: 60)
+                .allowsHitTesting(false)
         }
         .clipped()
         .animation(.easeInOut(duration: 0.6), value: themeIndex)
-        .task(id: themeIndex) {
-            // A look's backdrop is 780 x 1688 painted pixels, and painting them
-            // on the main thread is a freeze the player feels. It is prepared on
-            // a background queue instead, and the field keeps its plain colour
-            // for the moment until the pixels land.
-            ThemeArt.shared.prefetch(theme: themeIndex)
-            if let ready = ThemeArt.shared.cachedBackground(theme: themeIndex) {
-                backdrop = ready
-                return
-            }
-            backdrop = nil
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(120))
-                guard !Task.isCancelled else { return }
-                if let ready = ThemeArt.shared.cachedBackground(theme: themeIndex) {
-                    backdrop = ready
-                    return
-                }
-            }
-        }
         .accessibilityHidden(true)
     }
 }

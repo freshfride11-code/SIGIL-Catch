@@ -1553,7 +1553,7 @@ final class GameSession: ObservableObject {
         context.setLineWidth(0.7 + 1.3 * warning)
         context.setStrokeColor(warning > 0
             ? theme.accent.withAlphaComponent(0.2 + 0.6 * warning).cgColor
-            : theme.laneLine.cgColor)
+            : UIColor(red: 0.36, green: 0.04, blue: 0.28, alpha: 0.20).cgColor)
         for lane in 1..<GameRules.laneCount {
             let x = CGFloat(lane) * laneWidth
             context.beginPath()
@@ -1613,6 +1613,15 @@ final class GameSession: ObservableObject {
         drawBall(x: ballDrawX, y: ballDrawY, radius: radius, squash: ballSquash, in: context)
         drawFloatingLabels(in: context)
         context.restoreGState()
+
+        // The whole field breathes with the beat: a warm bright wash that swells
+        // on every landing, so the rhythm is seen even with the sound off. It is
+        // one fill, so it costs nothing a frame.
+        if phase == .running, !reduceMotion {
+            let wash = 0.05 + 0.10 * bounce
+            context.setFillColor(UIColor(red: 1, green: 0.94, blue: 0.62, alpha: wash).cgColor)
+            context.fill(CGRect(origin: .zero, size: size))
+        }
 
         // Whole-field washes sit outside the shake, so no edge is left unpainted.
         if shieldFlashRemaining > 0 {
@@ -2619,7 +2628,7 @@ final class GameSession: ObservableObject {
     private func drawBallTrail(y: CGFloat, radius: CGFloat, in context: CGContext) {
         guard !ballTrail.isEmpty else { return }
         context.saveGState()
-        context.setFillColor(UIColor(red: 0.72, green: 0.35, blue: 1, alpha: 1).cgColor)
+        context.setFillColor(UIColor(red: 1, green: 0.30, blue: 0.56, alpha: 1).cgColor)
         for point in ballTrail {
             let progress = min(1, point.age / 0.20)
             let dotRadius = radius * (0.34 - 0.12 * progress)
@@ -2628,7 +2637,7 @@ final class GameSession: ObservableObject {
             context.setAlpha(alpha * 0.45)
             context.fillEllipse(in: CGRect(x: point.x - halo, y: y - halo, width: halo * 2, height: halo * 2))
         }
-        context.setFillColor(UIColor(red: 0.86, green: 0.62, blue: 1, alpha: 1).cgColor)
+        context.setFillColor(UIColor(red: 1, green: 0.82, blue: 0.36, alpha: 1).cgColor)
         for point in ballTrail {
             let progress = min(1, point.age / 0.20)
             let dotRadius = radius * (0.34 - 0.12 * progress)
@@ -2816,12 +2825,11 @@ final class GameSession: ObservableObject {
     /// and a band of light down its middle. It reads as somewhere to land, not as
     /// a block falling onto the ball, and its light breathes with the beat.
     private func drawTileBody(_ tile: FallingTile, in rect: CGRect, context: CGContext) {
-        let look = GameThemes.theme(at: tile.theme)
-        let colours = look?.tileColors ?? []
-        let paint = colours.indices.contains(tile.element.rawValue)
-            ? colours[tile.element.rawValue]
-            : tile.element.color
-        let deep = look?.laneLine ?? UIColor(red: 0.10, green: 0.07, blue: 0.20, alpha: 1)
+        // A pad is a slab of bright candy in the element's own colour, so every
+        // pad is a hot colour on the bright field and a row is read at a glance.
+        let paint = tile.element.color
+        let deep = GameThemes.theme(at: tile.theme)?.laneLine
+            ?? UIColor(red: 0.28, green: 0.03, blue: 0.20, alpha: 1)
         // The pad lights up on the beat it lands on, so the pulse is the music's.
         let beat = phase == .running ? bounce : 0.5
         let light = 0.45 + 0.55 * beat
@@ -3015,15 +3023,15 @@ final class GameSession: ObservableObject {
             let center = CGPoint(x: side / 2, y: side / 2)
             let bounds = CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)
             context.saveGState()
-            context.setShadow(offset: .zero, blur: 24, color: UIColor.systemPurple.withAlphaComponent(0.95).cgColor)
-            context.setFillColor(UIColor(red: 0.57, green: 0.16, blue: 0.91, alpha: 1).cgColor)
+            context.setShadow(offset: .zero, blur: 24, color: UIColor(red: 1, green: 0.20, blue: 0.55, alpha: 0.95).cgColor)
+            context.setFillColor(UIColor(red: 1, green: 0.24, blue: 0.52, alpha: 1).cgColor)
             context.fillEllipse(in: bounds)
             context.setShadow(offset: .zero, blur: 0, color: nil)
 
             let colors = [
-                UIColor(red: 1, green: 0.88, blue: 1, alpha: 1).cgColor,
-                UIColor(red: 0.79, green: 0.42, blue: 1, alpha: 1).cgColor,
-                UIColor(red: 0.29, green: 0.035, blue: 0.54, alpha: 1).cgColor
+                UIColor(red: 1, green: 1, blue: 1, alpha: 1).cgColor,
+                UIColor(red: 1, green: 0.46, blue: 0.70, alpha: 1).cgColor,
+                UIColor(red: 0.72, green: 0.04, blue: 0.36, alpha: 1).cgColor
             ] as CFArray
             if let gradient = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 0.44, 1]) {
                 context.saveGState()
@@ -3040,7 +3048,7 @@ final class GameSession: ObservableObject {
                 context.restoreGState()
             }
 
-            context.setStrokeColor(UIColor(red: 1, green: 0.82, blue: 1, alpha: 0.95).cgColor)
+            context.setStrokeColor(UIColor.white.withAlphaComponent(0.96).cgColor)
             context.setLineWidth(1.7)
             context.strokeEllipse(in: bounds.insetBy(dx: 0.8, dy: 0.8))
             context.restoreGState()

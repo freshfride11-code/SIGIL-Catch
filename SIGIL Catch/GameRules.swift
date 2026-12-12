@@ -879,6 +879,9 @@ struct MusicMix: Equatable {
 /// Each file may be .m4a, .mp3 or .wav. Add future songs here with their asset,
 /// tempo and key so the run-start shuffle can include them automatically.
 enum MusicArrangement: CaseIterable, Equatable, Hashable {
+    /// "Bounce with Me": the intro song, hand-charted (112 BPM, C major).
+    /// It plays whole, never cut into loop parts, so its chart stays in sync.
+    case bounceWithMe
     case songStems
     case song
     case afrobeat
@@ -892,6 +895,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
 
     var resourceNames: [String] {
         switch self {
+        case .bounceWithMe: ["music_bounce_with_me"]
         case .songStems: ["music_song_instrumental", "music_song_vocals"]
         case .song: ["music_song"]
         case .afrobeat: ["music_afrobeat"]
@@ -910,6 +914,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     /// Stable name for this arrangement, used by music recommendations.
     var identifier: String {
         switch self {
+        case .bounceWithMe: return "bounce_with_me"
         case .songStems: return "song_stems"
         case .song: return "song"
         case .afrobeat: return "afrobeat"
@@ -930,6 +935,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     /// Tempo of the music, for effects that pulse on the beat.
     var beatsPerMinute: Double {
         switch self {
+        case .bounceWithMe: 112
         case .songStems, .song: GameRules.songBeatsPerMinute
         case .afrobeat: 112.5
         case .uploadedTrack: 92.3
@@ -945,6 +951,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     /// How far to move the Perfect catch tune so it sits in the music's key.
     var catchToneSemitones: Int {
         switch self {
+        case .bounceWithMe: 0
         case .songStems, .song: GameRules.songKeySemitonesFromC
         case .afrobeat: 5
         // F minor's notes fit the game's C-major pentatonic chime shifted to Eb.
@@ -967,7 +974,7 @@ enum MusicArrangement: CaseIterable, Equatable, Hashable {
     /// player's own track: only this track's own kind is ever compared.
     var genre: String {
         switch self {
-        case .songStems, .song: "Pop"
+        case .bounceWithMe, .songStems, .song: "Pop"
         case .afrobeat: "Afrobeat"
         case .layeredLoop: "Game"
         default: "Uploaded"

@@ -22,6 +22,7 @@ final class GameAudio {
     }
 
     enum Stem: String, CaseIterable {
+        case bounceWithMe = "bounce_with_me"
         case melody
         case drums
         case bass
@@ -40,7 +41,7 @@ final class GameAudio {
 
         /// Layers that pass through the low-pass filter that opens as the run builds.
         /// Vocals and the Afrobeat full mix skip it, keeping their defining parts clear.
-        var isFiltered: Bool { self != .drums && self != .bass && self != .songVocals && self != .afrobeat }
+        var isFiltered: Bool { self != .drums && self != .bass && self != .songVocals && self != .afrobeat && self != .bounceWithMe }
 
         init?(resourceName: String) {
             guard resourceName.hasPrefix("music_") else { return nil }
@@ -155,6 +156,11 @@ final class GameAudio {
     /// The track the recommender would like next, set before a run starts.
     /// Only used when it is loaded and was not the one just played.
     var preferredArrangement: Soundtrack?
+    /// Set before a first-course run: that run plays the intro song.
+    var introSongForNextRun = false
+    /// The intro song also opens the first run after launch, so a player
+    /// who finished the course still meets it first.
+    private var introSongPlayedThisLaunch = false
     /// Semitones that move the Perfect catch tune into the loaded music's key.
     var catchToneSemitones: Int { (arrangement ?? .bundled(.layeredLoop)).catchToneSemitones }
     /// The tempo the beatmap is written at: the music is played at it, so a pad
@@ -329,7 +335,12 @@ final class GameAudio {
         // A song sent off the songs page plays at the next run, so a song that
         // was just added is heard instead of waiting for the shuffle to reach
         // it. A song already played joins the shuffle like any other.
-        if let sent = available.first(where: { $0.isUploaded && unheardUploads.contains($0.identifier) }),
+        if (introSongForNextRun || !introSongPlayedThisLaunch),
+           let intro = available.first(where: { $0.arrangement == .bounceWithMe }) {
+            arrangement = intro
+            introSongPlayedThisLaunch = true
+            introSongForNextRun = false
+        } else if let sent = available.first(where: { $0.isUploaded && unheardUploads.contains($0.identifier) }),
            sent != lastPlayedArrangement {
             arrangement = sent
         } else {
@@ -751,7 +762,7 @@ final class GameAudio {
         case .melody: mix.melody
         case .drums: mix.drums
         case .bass: mix.bass
-        case .song, .songInstrumental, .afrobeat, .uploadedTrack, .uploadedTrackTwo, .uploadedTrackThree, .uploadedTrackFour, .uploadedTrackFive, .uploadedTrackSix: 1
+        case .bounceWithMe, .song, .songInstrumental, .afrobeat, .uploadedTrack, .uploadedTrackTwo, .uploadedTrackThree, .uploadedTrackFour, .uploadedTrackFive, .uploadedTrackSix: 1
         case .songVocals: mix.vocals
         }
     }
@@ -861,6 +872,7 @@ final class GameAudio {
         var loaded = LoadedAudio()
         let availableNames = Set(MusicArrangement.allCases.flatMap(\.resourceNames).filter { name in
             audioExtensions.contains { Bundle.main.url(forResource: name, withExtension: $0) != nil }
+                || Bundle.main.url(forResource: name, withExtension: "b64") != nil
                 // A track downloaded from the music service is playable too,
                 // even though the app does not carry it.
                 || RemoteMusicLibrary.shared.isCached(name)
@@ -878,6 +890,12 @@ final class GameAudio {
                 }
             }
             guard full.count == stems.count, let clock = full[stems[0]] else { continue }
+            // The intro song is hand-charted end to end: it plays whole as
+            // one part, never cut into loop sections that would break sync.
+            if arrangement == .bounceWithMe {
+                loaded.arrangements[.bundled(arrangement)] = full.mapValues { [$0] }
+                continue
+            }
             let seams = LoopPlanner.sectionSeams(
                 of: clock,
                 beatsPerMinute: arrangement.beatsPerMinute,
@@ -931,6 +949,7 @@ final class GameAudio {
     /// result is trimmed to exactly that length so the loop is seamless.
     nonisolated private static func loadBuffer(named name: String, format: AVAudioFormat, exactFrames: AVAudioFrameCount?) -> AVAudioPCMBuffer? {
         guard let url = audioExtensions.lazy.compactMap({ Bundle.main.url(forResource: name, withExtension: $0) }).first
+            ?? Self.decodedBase64AudioURL(named: name)
             ?? RemoteMusicLibrary.shared.cachedURL(for: name),
               let file = try? AVAudioFile(forReading: url),
               file.length > 0 else { return nil }
@@ -948,6 +967,24 @@ final class GameAudio {
 
         guard let exactFrames else { return result }
         return trimmed(result, to: exactFrames)
+    }
+
+    /// A bundled song shipped as base64 text (the push route for this build
+    /// could not carry binary audio): decoded once to a cache file, then
+    /// read like any other audio file. Replace with the plain .m4a when a
+    /// binary push is available; the loader prefers the real file.
+    nonisolated private static func decodedBase64AudioURL(named name: String) -> URL? {
+        guard let textURL = Bundle.main.url(forResource: name, withExtension: "b64"),
+              let text = try? String(contentsOf: textURL, encoding: .utf8),
+              let data = Data(base64Encoded: text, options: .ignoreUnknownCharacters)
+        else { return nil }
+        let cache = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        guard let cache else { return nil }
+        let url = cache.appendingPathComponent(name + ".m4a")
+        if (try? Data(contentsOf: url)) != data {
+            try? data.write(to: url, options: .atomic)
+        }
+        return url
     }
 
     nonisolated private static func convert(_ buffer: AVAudioPCMBuffer, to format: AVAudioFormat) -> AVAudioPCMBuffer? {

@@ -963,6 +963,7 @@ final class GameSession: ObservableObject {
             preferred = audio.catalogue.first { $0.identifier == cached.arrangementID }
         }
         audio.preferredArrangement = preferred
+        audio.introSongForNextRun = isFirstCourseRun
         audio.selectTrackForNewRun()
         notedArrangementForRun = false
         notedMilestoneForRun = false
@@ -1707,6 +1708,11 @@ final class GameSession: ObservableObject {
             // played at its tempo, so a pad lands on the beat that is heard.
             audio.beatmapBeatsPerMinute = beatmap.bpm
             return SongChart.make(from: beatmap)
+        }
+        if audio.selectedSoundtrack?.arrangement == .bounceWithMe {
+            // The intro song is hand-charted: its pads are the melody.
+            audio.beatmapBeatsPerMinute = Beatmap.bounceWithMe.bpm
+            return SongChart.make(from: Beatmap.bounceWithMe)
         }
         // Every later run plays its song's own chart at the song's own tempo,
         // shaped to the part of the song this round plays.

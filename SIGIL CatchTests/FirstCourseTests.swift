@@ -95,11 +95,10 @@ struct FirstCourseTests {
 
         #expect(session.phase == .gameOver)
         #expect(session.endReason == .courseCompleted)
-        // 22 pads are caught: the chord's second pad is an alternative on
-        // the same beat, not a 23rd required catch.
-        #expect(session.tilesCaught == 22)
+        // 32 pads: the opening of "Bounce with Me", beats 4-35.
+        #expect(session.tilesCaught == 32)
         // A Perfect pays 10 and a Good 5, so a first run's score is small.
-        #expect(session.score > 0 && session.score <= 220)
+        #expect(session.score > 0 && session.score <= 320)
         #expect(session.bestCombo > 0)
         #expect(!session.canRevive)
         // The course is done once, and the next run is the ordinary game.
@@ -143,7 +142,7 @@ struct FirstCourseTests {
         }
         #expect(session.phase == .gameOver)
         #expect(session.endReason == .courseCompleted)
-        #expect(session.tilesCaught < 22)
+        #expect(session.tilesCaught < 32)
         #expect(!session.isFirstCoursePending)
 
         session.beginTouch(x: size.width / 2, size: size, now: now + 1, seed: 11)

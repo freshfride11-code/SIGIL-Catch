@@ -46,6 +46,16 @@ struct Beatmap: Decodable, Equatable {
         return beatmap
     }()
 
+    /// "Bounce with Me", hand-charted end to end at its measured 112 BPM.
+    static let bounceWithMe: Beatmap = {
+        guard let url = Bundle.main.url(forResource: "bounce_with_me", withExtension: "json"),
+              let data = try? Data(contentsOf: url),
+              let beatmap = try? JSONDecoder().decode(Beatmap.self, from: data) else {
+            return firstCourse
+        }
+        return beatmap
+    }()
+
     /// The course read when the JSON is missing: the same 112 BPM course, so the
     /// game still plays to its own beat.
     // Pads are about a quarter of the field wide: a clear landing place for

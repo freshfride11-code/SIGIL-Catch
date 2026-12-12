@@ -105,6 +105,20 @@ enum GameRules {
         return min(perfectNudgeMaximumPoints, perfectNudgeStartPoints + steps * perfectNudgePerStreak)
     }
 
+    /// The note a tile of a song's chart plays, in the song's own key: the tile
+    /// carries a semitone of the chart's scale, and the key moves it into tune
+    /// with the track, so a smash is never out of key.
+    static func noteFrequency(semitone: Int, keySemitones: Int = 0) -> Double {
+        let pitch = semitone + keySemitones
+        return 261.63 * pow(2, Double(pitch) / 12)
+    }
+
+    /// A Perfect plays the tile's note full, with the contact's own thump over
+    /// it; a Good plays the same note quieter, so the grade is heard as well as
+    /// seen. A miss plays no note at all.
+    static let perfectNoteVolume: Float = 0.8
+    static let goodNoteVolume: Float = 0.4
+
     /// The note a Perfect in a row plays: the ladder above, held at its top, in
     /// the music's key so a chain stays musical.
     static func perfectLadderFrequency(step: Int, transposedBy semitones: Int = 0) -> Double {

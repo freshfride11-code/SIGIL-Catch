@@ -53,6 +53,10 @@ private struct FallingTile {
     /// reaches the orb exactly on its note rather than when the frames happen to
     /// get it there.
     var noteTime: Double?
+    /// The note the tile plays, in semitones above the song's key, when it is the
+    /// song's chart: a smash is heard as the tune carrying on rather than as a
+    /// hit of its own.
+    var semitone: Int?
 }
 
 /// Where a tile sits across the field, and the marks it carries, as it falls.
@@ -1722,7 +1726,8 @@ final class GameSession: ObservableObject {
             theme: themeIndex,
             top: 0,
             place: place,
-            noteTime: noteTime
+            noteTime: noteTime,
+            semitone: chartTile.semitone
         ))
         nextTileID &+= 1
         previousLane = lane
@@ -1786,7 +1791,8 @@ final class GameSession: ObservableObject {
             theme: themeIndex,
             top: top,
             place: TilePlacement(tile),
-            noteTime: nil
+            noteTime: nil,
+            semitone: nil
         ))
         nextTileID &+= 1
         return 0
@@ -1835,7 +1841,8 @@ final class GameSession: ObservableObject {
             theme: 0,
             top: GameRules.courseStartTop(fieldHeight: size.height),
             place: TilePlacement(first),
-            noteTime: nil
+            noteTime: nil,
+            semitone: nil
         )
         draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, in: context)
     }
@@ -2137,9 +2144,23 @@ final class GameSession: ObservableObject {
             // of the contact and plays on every catch.
             audio.play(tile.element.catchEffect, volume: 0.7, vary: true)
             lastElementSoundTime = now
-            // The Perfect tune is a ladder: 0, 2, 4, 7, 9, 12 semitones up the
-            // chain, holding the top note until a Good starts it over.
-            if quality == .perfect,
+            if let semitone = tile.semitone {
+                // A tile of the song's chart plays its own note in the song's
+                // key: full on a Perfect with the contact's thump over it, and
+                // quieter on a Good. A miss plays no note, so the melody has a
+                // hole in it for that beat rather than a buzzer over it.
+                audio.playTone(
+                    frequency: GameRules.noteFrequency(
+                        semitone: semitone,
+                        keySemitones: audio.catchToneSemitones
+                    ),
+                    volume: quality == .perfect
+                        ? GameRules.perfectNoteVolume
+                        : GameRules.goodNoteVolume
+                )
+            } else if quality == .perfect,
+               // The scripted course has no notes of its own, so its Perfects
+               // still climb the tune's ladder.
                GameRules.shouldPlay(now: now, lastPlayed: lastCatchToneTime, minimumGap: GameRules.minimumCatchToneGap) {
                 audio.playTone(
                     frequency: GameRules.perfectLadderFrequency(

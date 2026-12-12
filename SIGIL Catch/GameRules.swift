@@ -587,7 +587,7 @@ enum GameRules {
     /// A pad is a wide, flat landing place rather than a tall falling block: this
     /// many points tall, scaled with the field, so the ball lands on it rather
     /// than in front of it.
-    static let padHeightPoints: CGFloat = 24
+    static let padHeightPoints: CGFloat = 28
 
     static func padHeight(fieldScale: CGFloat) -> CGFloat {
         max(16, padHeightPoints * max(0.6, fieldScale))
@@ -600,7 +600,10 @@ enum GameRules {
     /// line, and it squashes a little as it lands, so the beat is seen even with
     /// the sound off.
     static let bounceRadii: CGFloat = 2.8
-    static let landSquash: CGFloat = 0.26
+    /// A slight squash on landing only. Anything deeper, combined with the
+    /// width compensation in the draw, turns the ball into a flat ellipse
+    /// instead of a ball.
+    static let landSquash: CGFloat = 0.12
 
     /// Where the ball is in its bounce, from 0 as it lands on the beat to 1 at
     /// the top of the bounce. It is the beat's own fraction, so the bounce is
@@ -615,7 +618,7 @@ enum GameRules {
     /// the beat is seen even with the sound off.
     static func bounceSquash(at bounce: CGFloat) -> CGFloat {
         let height = max(0, min(1, bounce))
-        return 1 + 0.09 * height - landSquash * (1 - height)
+        return 1 + 0.04 * height - landSquash * (1 - height)
     }
 
     /// A first course's pads are worth this much: a Perfect ten, a Good five, a
@@ -657,7 +660,7 @@ enum GameRules {
 
     /// A pad is caught on its beat. A catch within this many seconds of the
     /// note, in the pad's centre, is a Perfect...
-    static let perfectWindowSeconds: Double = 0.12
+    static let perfectWindowSeconds: Double = 0.10
     /// ...and a catch within this window of the note, anywhere on the tile, is a
     /// Good. The windows are fixed: falling faster never tightens them.
     static let goodWindowSeconds: Double = 0.18

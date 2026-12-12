@@ -863,13 +863,13 @@ struct SIGIL_CatchTests {
 
     @MainActor @Test func beatingTheSavedBestMarksTheRunAsANewBest() {
         let defaults = UserDefaults(suiteName: "sigil-catch-tests-\(UUID().uuidString)")!
-        defaults.set(120, forKey: "sigil-catch-best-v2")
+        defaults.set(120, forKey: "sigil-catch-best-v3")
         let (session, _) = autopilotRun(offset: 0, tiles: 6, defaults: defaults)
         #expect(session.score > 120)
         #expect(session.isNewBest)
         #expect(session.bestScore == session.score)
 
-        defaults.set(1_000_000, forKey: "sigil-catch-best-v2")
+        defaults.set(1_000_000, forKey: "sigil-catch-best-v3")
         let (second, _) = autopilotRun(offset: 0, tiles: 6, defaults: defaults)
         #expect(second.score > 0)
         #expect(!second.isNewBest)

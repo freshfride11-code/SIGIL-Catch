@@ -48,34 +48,38 @@ struct Beatmap: Decodable, Equatable {
 
     /// The course read when the JSON is missing: the same 112 BPM course, so the
     /// game still plays to its own beat.
+    // Pads are about a quarter of the field wide: a clear landing place for
+    // the ball (about two ball-widths), never a block covering half the
+    // screen. The chord at beat 19 is two alternative pads on one beat;
+    // catching either one counts, the other is not a miss.
     static let fallback = Beatmap(
         name: "First course",
         bpm: 112,
         offset: 0,
         countIn: 4,
         notes: [
-            BeatmapNote(beat: 4, lane: 0.50, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 5, lane: 0.38, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 6, lane: 0.62, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 7, lane: 0.44, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 8, lane: 0.56, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 9, lane: 0.50, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 10, lane: 0.36, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 11, lane: 0.60, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 12.5, lane: 0.55, width: 0.40, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 13, lane: 0.45, width: 0.52, duration: 2, secondLane: nil),
-            BeatmapNote(beat: 16, lane: 0.50, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 17, lane: 0.38, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 18, lane: 0.62, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 19, lane: 0.44, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 20, lane: 0.70, width: 0.24, duration: nil, secondLane: 0.30),
-            BeatmapNote(beat: 21, lane: 0.56, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 22, lane: 0.50, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 23, lane: 0.36, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 24, lane: 0.60, width: 0.44, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 24.5, lane: 0.50, width: 0.40, duration: nil, secondLane: nil),
-            BeatmapNote(beat: 25, lane: 0.55, width: 0.52, duration: 2, secondLane: nil),
-            BeatmapNote(beat: 29, lane: 0.50, width: 0.60, duration: 2, secondLane: nil)
+            BeatmapNote(beat: 4, lane: 0.50, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 5, lane: 0.38, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 6, lane: 0.62, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 7, lane: 0.44, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 8, lane: 0.56, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 9, lane: 0.50, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 10, lane: 0.36, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 11, lane: 0.60, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 12.5, lane: 0.55, width: 0.24, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 13, lane: 0.45, width: 0.30, duration: 2, secondLane: nil),
+            BeatmapNote(beat: 15, lane: 0.50, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 16, lane: 0.38, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 17, lane: 0.62, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 18, lane: 0.44, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 19, lane: 0.68, width: 0.22, duration: nil, secondLane: 0.32),
+            BeatmapNote(beat: 20, lane: 0.56, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 21, lane: 0.50, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 22, lane: 0.36, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 23, lane: 0.60, width: 0.26, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 23.5, lane: 0.50, width: 0.24, duration: nil, secondLane: nil),
+            BeatmapNote(beat: 24, lane: 0.55, width: 0.30, duration: 2, secondLane: nil),
+            BeatmapNote(beat: 26, lane: 0.50, width: 0.34, duration: 2, secondLane: nil)
         ]
     )
 }

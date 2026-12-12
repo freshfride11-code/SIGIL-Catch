@@ -673,6 +673,19 @@ struct ContentView: View {
             scoreCard
                 .allowsHitTesting(false)
 
+            if reason == .courseCompleted {
+                Text(verbatim: GameRules.courseLine(
+                    hits: game.tilesCaught,
+                    total: 22,
+                    perfects: game.perfectCatches,
+                    bestCombo: game.bestCombo
+                ))
+                .font(GameFonts.display(17))
+                .tracking(0.8)
+                .foregroundStyle(.white)
+                .allowsHitTesting(false)
+            }
+
             // The run was the same field on both phones, so the higher score is
             // the better run of the same fall.
             if together.isPlaying {

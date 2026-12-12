@@ -1207,6 +1207,49 @@ final class GameSession: ObservableObject {
         var shieldBroke = false
         for tile in tiles {
             let tileRect = rect(for: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width)
+            let hitPoint = CGPoint(x: tileRect.midX, y: min(max(ballY, tileRect.minY), tileRect.maxY))
+
+            // A tile of the song's chart is judged on its own note: the orb has
+            // to be over it when the beat lands, so a catch is never counted
+            // early and a tile the orb has left is a miss, not a lucky sweep.
+            if let noteTime = tile.noteTime {
+                let gap = noteTime - chartPosition
+                let overTile = GameRules.ballIsOverTile(
+                    ballX: ballX,
+                    ballRadius: radius,
+                    tileMidX: tileRect.midX,
+                    tileWidth: tileRect.width
+                )
+                if overTile, abs(gap) <= GameRules.goodWindowSeconds {
+                    let centred = GameRules.isCentreThird(
+                        ballX: ballX,
+                        tileMidX: tileRect.midX,
+                        tileWidth: tileRect.width
+                    )
+                    caughtIDs.insert(tile.id)
+                    catchTile(
+                        tile,
+                        quality: GameRules.beatQuality(gap: gap, centred: centred),
+                        at: hitPoint,
+                        now: now
+                    )
+                    continue
+                }
+                // The note has not come yet: nothing is decided about this tile.
+                guard gap <= 0 else { continue }
+                if shieldArmed {
+                    breakShield(at: now, y: ballY)
+                    shieldBroke = true
+                    break
+                } else if pendingRound != nil {
+                    droppedIDs.insert(tile.id)
+                    continue
+                } else {
+                    finish(with: .missedTile, at: now)
+                    break
+                }
+            }
+
             if GameRules.horizontalSweepIntersectsRectangle(
                 fromX: previousBallX,
                 toX: ballX,
@@ -1216,7 +1259,7 @@ final class GameSession: ObservableObject {
             ) {
                 caughtIDs.insert(tile.id)
                 let quality = GameRules.catchQuality(ballX: ballX, tileMidX: tileRect.midX, tileWidth: tileRect.width)
-                catchTile(tile, quality: quality, at: CGPoint(x: tileRect.midX, y: min(max(ballY, tileRect.minY), tileRect.maxY)), now: now)
+                catchTile(tile, quality: quality, at: hitPoint, now: now)
             } else if GameRules.hasMissedTile(tileTop: tile.top, ballY: ballY, ballRadius: radius) {
                 if shieldArmed {
                     // The shield takes the hit and clears everything that got past,
@@ -1243,7 +1286,12 @@ final class GameSession: ObservableObject {
             tiles.removeAll { droppedIDs.contains($0.id) }
         }
         if shieldBroke {
-            tiles.removeAll { GameRules.hasMissedTile(tileTop: $0.top, ballY: ballY, ballRadius: radius) }
+            // The shield takes the tiles that got past it and the notes whose
+            // beats it covered, so nothing behind the flash ends the run.
+            tiles.removeAll {
+                GameRules.hasMissedTile(tileTop: $0.top, ballY: ballY, ballRadius: radius)
+                    || GameRules.missedBeat(noteTime: $0.noteTime, chartPosition: chartPosition)
+            }
         }
         // The course's last tile has been caught and the field is clear: the
         // first run is finished, and it ends on its own flourish rather than
@@ -1957,6 +2005,22 @@ final class GameSession: ObservableObject {
                 color: award.multiplier > 1 ? UIColor(red: 1, green: 0.89, blue: 0.22, alpha: 1) : UIColor(red: 1, green: 0.72, blue: 0.2, alpha: 1),
                 size: award.multiplierIncreased ? 30 : 25,
                 tilt: perfectCatches.isMultiple(of: 2) ? -0.09 : 0.09
+            ))
+        }
+
+        // A tile of the song's chart says its grade where the beat landed, so a
+        // Good is read on the field and not only felt in the hand. The scripted
+        // course keeps its own lesson words instead.
+        if tile.noteTime != nil, quality == .good, !isLesson {
+            appendLabel(FloatingLabel(
+                text: "GOOD",
+                x: point.x,
+                y: point.y - 42,
+                age: 0,
+                lifetime: 0.55,
+                color: UIColor(red: 0.27, green: 0.90, blue: 1, alpha: 1),
+                size: 21,
+                tilt: perfectCatches.isMultiple(of: 2) ? -0.06 : 0.06
             ))
         }
 

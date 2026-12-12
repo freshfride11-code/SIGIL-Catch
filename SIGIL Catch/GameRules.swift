@@ -577,6 +577,17 @@ enum GameRules {
     /// Good. The windows are fixed: falling faster never tightens them.
     static let goodWindowSeconds: Double = 0.18
 
+    /// The orb is over a tile when its centre is within half the tile's width
+    /// plus the orb's own reach of the tile's middle.
+    static func ballIsOverTile(
+        ballX: CGFloat,
+        ballRadius: CGFloat,
+        tileMidX: CGFloat,
+        tileWidth: CGFloat
+    ) -> Bool {
+        abs(ballX - tileMidX) <= max(0, tileWidth) / 2 + max(0, ballRadius)
+    }
+
     /// The grade of a catch `gap` seconds from its note (negative is early).
     static func beatQuality(gap: Double, centred: Bool) -> CatchQuality {
         centred && abs(gap) <= perfectWindowSeconds ? .perfect : .good

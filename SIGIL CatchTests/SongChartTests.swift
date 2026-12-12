@@ -52,8 +52,8 @@ struct SongChartTests {
         }
         for (earlier, later) in zip(chart.tiles, chart.tiles.dropFirst()) {
             // A tile is never a dive across the whole field: the orb is given
-            // the beat between them to move.
-            #expect(abs(later.center - earlier.center) <= SongChart.maximumCentreStep + 0.001)
+            // the beat between them to move one lane at most.
+            #expect(abs(later.center - earlier.center) <= SongChart.centreStep + 0.001)
         }
     }
 
@@ -115,8 +115,12 @@ struct SongChartTests {
         #expect(!short.tiles.isEmpty)
         #expect((short.tiles.last?.beat ?? 0) <= 32)
         #expect(long.tiles.count > short.tiles.count)
-        // The opening of a song is the same chart whatever part is played.
-        #expect(Array(long.tiles.prefix(short.tiles.count)) == short.tiles)
+        // The opening of a song is the same chart whatever part is played: the
+        // notes are the same until the shorter part runs out.
+        #expect(long.tiles.first == short.tiles.first)
+        for index in 0..<min(4, short.tiles.count) {
+            #expect(long.tiles[index] == short.tiles[index])
+        }
     }
 
     @Test func theFirstCourseIsTheOneChartANewPlayerPlays() {

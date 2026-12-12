@@ -97,9 +97,9 @@ extension SongChart {
     /// well in, so the opening chart is one tile at a time.
     static let doubleTilesFromBeat: Double = 96
     static let doubleEvery = 24
-    /// Two notes in a row keep at most this much of the field between them, so
-    /// a tile is never a dive across the whole field.
-    static let maximumCentreStep: CGFloat = 0.24
+    /// How far a note may move across the field from the one before it: one
+    /// lane, so a tile is never a dive across the whole field.
+    static var centreStep: CGFloat { 1 / CGFloat(GameRules.laneCount) }
     /// The field a tile may use: it is never pinned against an edge.
     static let centreBounds: ClosedRange<CGFloat> = 0.12...0.88
     static let normalWidth: CGFloat = 0.26
@@ -177,9 +177,10 @@ extension SongChart {
             }
             // Late in the chart a second tile falls just behind the note, once
             // the run is well in, so the opening is one tile at a time and a
-            // pair is still two catches the player can reach.
+            // pair is still two catches the player can reach. It is only put in
+            // while it is inside the part the chart is played to.
             if beat >= doubleTilesFromBeat, tiles.count.isMultiple(of: doubleEvery),
-               let last = tiles.last {
+               let last = tiles.last, last.beat + noteBeats / 2 <= end {
                 let other = GameRules.differentLane(
                     from: SongChart.lane(ofCentre: last.center),
                     using: &random
@@ -249,7 +250,7 @@ extension SongChart {
         from centre: CGFloat,
         using generator: inout R
     ) -> CGFloat {
-        let step = CGFloat(Int.random(in: -1...1, using: &generator)) / CGFloat(GameRules.laneCount)
+        let step = CGFloat(Int.random(in: -1...1, using: &generator)) * centreStep
         return min(max(centre + step, centreBounds.lowerBound), centreBounds.upperBound)
     }
 

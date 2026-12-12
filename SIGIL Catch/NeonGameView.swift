@@ -502,6 +502,7 @@ struct NeonButtonStyle: ButtonStyle {
 
 // MARK: - Renderer
 
+@MainActor
 enum NeonRenderer {
     // Palette
     static let skyTop = Color(red: 0.015, green: 0.01, blue: 0.06)

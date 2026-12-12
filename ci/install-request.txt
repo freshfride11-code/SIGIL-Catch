@@ -13,3 +13,5 @@ Round-3 fix requested 2026-12-12: no DRAG TO STEER / instructional overlay text,
 bounce-with-me intro song 2026-12-12
 
 Neon Rain core rebuild 2026-12-12: roll-and-smash rows of three, build-the-song layers, bad notes ruin song, wet neon highway redesign. Skip waiting for unit tests, deliver install link.
+
+Retry after main-actor renderer fix 2026-12-12.

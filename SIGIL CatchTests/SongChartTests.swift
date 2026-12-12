@@ -139,6 +139,29 @@ struct SongChartTests {
         }
     }
 
+    @MainActor @Test func aRunWithNoSongKeepsFallingPastTheEndOfItsChart() {
+        let defaults = UserDefaults(suiteName: "sigil-catch-chart-tests-\(UUID().uuidString)")!
+        let session = GameSession(defaults: defaults)
+        let size = CGSize(width: 390, height: 844)
+        session.beginTouch(x: 390 / 8, size: size, now: 0, seed: 5)
+        var steering = DragSteering(startX: 390 / 8, size: size)
+        var now: TimeInterval = 0
+        // The music never hands the run over to a new round without a song, so
+        // its chart is played again: a run longer than one chart still falls.
+        while session.phase == .running,
+              session.tilesCaught < session.chart.tiles.count + 10,
+              now < 120 {
+            now += 1.0 / 120.0
+            if let x = session.lowestTileCenterX(size: size) {
+                steering.steer(session, toward: x)
+            }
+            session.update(at: now, size: size)
+        }
+        #expect(session.phase == .running)
+        #expect(session.tilesCaught > session.chart.tiles.count)
+        #expect(session.endReason == nil)
+    }
+
     @MainActor @Test func aRunPlaysTheSongsChart() {
         let defaults = UserDefaults(suiteName: "sigil-catch-chart-tests-\(UUID().uuidString)")!
         let session = GameSession(defaults: defaults)

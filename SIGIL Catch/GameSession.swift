@@ -296,6 +296,10 @@ final class GameSession: ObservableObject {
     private var chartPosition: Double = 0
     private var chartAnchorClock: Double = 0
     private var chartAnchorPosition: Double = 0
+    /// True when the music this run plays has no round hand-over — the layered
+    /// loop, or a run played without music — so the chart is played again from
+    /// its first note when it ends instead of running out under the run.
+    private var chartLoops = false
     private var particles: [CatchParticle] = []
     /// The tiles answering a hit, and the rings Perfects throw off.
     private var catchFlashes: [CatchFlash] = []
@@ -914,6 +918,12 @@ final class GameSession: ObservableObject {
         chart = makeChartForRun()
         chartIndex = 0
         musicClock = 0
+        // The layered loop never hands over to a new round, so its chart is
+        // played again and again; a song's chart is one part, and its round
+        // starts it over.
+        chartLoops = !musicAllowed
+            || audio.selectedSoundtrack == nil
+            || audio.selectedArrangement == .layeredLoop
         // The music starts from its part's first sample with the run, so the
         // chart counts its beats from there.
         roundStartClock = 0
@@ -1611,6 +1621,25 @@ final class GameSession: ObservableObject {
         // when the top of the screen is as far from the orb as the note is
         // from now. A faster run therefore sees its tiles further ahead.
         let lead = Double((ballY + tileHeight) / max(1, speed))
+        spawnChartNotes(lead: lead)
+        // A music with no round hand-over — the layered loop, or a run played
+        // without music — keeps playing, so the chart starts again from its
+        // first note rather than leaving the run falling to an empty field.
+        guard chartLoops, let last = chart.tiles.last else { return }
+        let cycle = chart.noteTime(of: last)
+            + SongChart.secondsPerBeat(beatsPerMinute: chart.beatsPerMinute)
+        guard cycle > 1 else { return }
+        while chartIndex >= chart.tiles.count, chartPosition >= cycle {
+            chartIndex = 0
+            chartPosition -= cycle
+            chartAnchorPosition = chartPosition
+            chartAnchorClock = musicClock
+            spawnChartNotes(lead: lead)
+        }
+    }
+
+    /// Puts every note of the chart that is a look-ahead away on the field.
+    private func spawnChartNotes(lead: Double) {
         while chartIndex < chart.tiles.count {
             let chartTile = chart.tiles[chartIndex]
             let note = chart.noteTime(of: chartTile)

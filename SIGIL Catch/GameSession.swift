@@ -1264,13 +1264,6 @@ final class GameSession: ObservableObject {
                     breakShield(at: now, y: ballY)
                     shieldBroke = true
                     break
-                } else if isFirstCourseRun, GameRules.firstCourseNoFail {
-                    // The first course has no fail state: the miss breaks the
-                    // combo and says so at the ball, and the run carries on, so
-                    // a new player is never thrown out in their opening seconds.
-                    droppedIDs.insert(tile.id)
-                    breakCombo(at: hitPoint, now: now)
-                    continue
                 } else if pendingRound != nil {
                     droppedIDs.insert(tile.id)
                     continue
@@ -1603,6 +1596,20 @@ final class GameSession: ObservableObject {
         if shieldArmed {
             drawShield(x: ballDrawX, y: ballDrawY, radius: radius, now: now, in: context)
         }
+        // The ball's shadow on the landing line shows how high it is: wide and
+        // faint as it lands, small and dark at the top of its bounce.
+        let shadowWidth = radius * (2.1 - 0.9 * ballBounce)
+        let shadowAlpha = 0.30 * (1 - 0.55 * ballBounce)
+        context.saveGState()
+        context.setFillColor(UIColor.black.withAlphaComponent(shadowAlpha).cgColor)
+        context.fillEllipse(in: CGRect(
+            x: ballDrawX - shadowWidth / 2,
+            y: ballLandingY - radius * 0.18,
+            width: shadowWidth,
+            height: radius * 0.36
+        ))
+        context.restoreGState()
+
         drawBall(x: ballDrawX, y: ballDrawY, radius: radius, squash: ballSquash, in: context)
         drawFloatingLabels(in: context)
         context.restoreGState()
@@ -1889,29 +1896,28 @@ final class GameSession: ObservableObject {
     }
 
     private func catchTile(_ tile: FallingTile, quality: CatchQuality, at point: CGPoint, now: TimeInterval) {
-        combo.register(quality)
+        let award = combo.register(quality)
         tilesCaught += 1
-        // A pad is worth ten for a Perfect and five for a Good, so a run's score
-        // reads at a glance: hits, perfects and the best combo, not thousands.
-        score += GameRules.noteScore(for: quality)
-        bestCombo = max(bestCombo, combo.perfectStreak)
+        score += award.points
         scorePulse &+= 1
-        multiplier = combo.multiplier
+        multiplier = award.multiplier
         perfectStreak = combo.perfectStreak
         if quality == .perfect {
             perfectCatches += 1
             streakPulse &+= 1
         }
 
-        // Every fifth Perfect in a row is called out, so a long streak is seen
-        // as well as counted.
+        // Every fifth Perfect in a row pays a bonus, so a long streak keeps
+        // rewarding instead of flattening out at x3.
         let streakMilestone = GameRules.isStreakMilestone(perfectStreak)
         if streakMilestone {
             streakMilestones += 1
+            score += GameRules.streakBonus(forMultiplier: award.multiplier)
             scorePulse &+= 1
+            noteMilestoneForRun()
         }
 
-        // A long Perfect streak arms the ball's one safe landing.
+        // A long Perfect streak arms the orb's one shield.
         let earnedShield = GameRules.earnsShield(
             atPerfectStreak: perfectStreak,
             plannedStreak: shieldPlanStreak,
@@ -2035,15 +2041,15 @@ final class GameSession: ObservableObject {
             if !reduceMotion {
                 rings.append(PerfectRing(x: point.x, y: point.y, age: 0))
             }
-            let text = perfectStreak > 1 ? "PERFECT! x\(perfectStreak)" : "PERFECT!"
+            let text = award.multiplier > 1 ? "PERFECT! x\(award.multiplier)" : "PERFECT!"
             appendLabel(FloatingLabel(
                 text: text,
                 x: point.x,
                 y: point.y - 46,
                 age: 0,
                 lifetime: 0.7,
-                color: perfectStreak > 1 ? UIColor(red: 0.62, green: 1, blue: 0.27, alpha: 1) : UIColor(red: 1, green: 0.72, blue: 0.2, alpha: 1),
-                size: streakMilestone ? 30 : 25,
+                color: award.multiplier > 1 ? UIColor(red: 1, green: 0.89, blue: 0.22, alpha: 1) : UIColor(red: 1, green: 0.72, blue: 0.2, alpha: 1),
+                size: award.multiplierIncreased ? 30 : 25,
                 tilt: perfectCatches.isMultiple(of: 2) ? -0.09 : 0.09
             ))
         }
@@ -2211,7 +2217,7 @@ final class GameSession: ObservableObject {
                 audio.play(.comboUp, volume: 0.7)
                 audio.play(.perfect, volume: 0.7)
                 lastPerfectChimeTime = now
-            } else if streakMilestone || speedingUp || themeChanged || earnedShield {
+            } else if award.multiplierIncreased || speedingUp || themeChanged || earnedShield {
                 audio.play(.comboUp, volume: 0.5)
             } else if quality == .perfect,
                       GameRules.shouldPlay(now: now, lastPlayed: lastPerfectChimeTime, minimumGap: GameRules.minimumPerfectChimeGap) {
@@ -2224,7 +2230,7 @@ final class GameSession: ObservableObject {
             // a streak milestone or a fresh shield outranks the multiplier.
             haptics.play(GameRules.catchHaptic(
                 quality: quality,
-                levelUp: streakMilestone || speedingUp || earnedShield,
+                levelUp: award.multiplierIncreased || speedingUp || streakMilestone || earnedShield,
                 themeChanged: themeChanged
             ))
             // A chained Perfect earns one extra tap at 6, 12 and 20 in a row,
@@ -2574,6 +2580,7 @@ final class GameSession: ObservableObject {
 
         for index in floatingLabels.indices {
             floatingLabels[index].age += delta
+            floatingLabels[index].y -= 52 * delta
         }
         floatingLabels.removeAll { $0.age >= $0.lifetime }
 
@@ -2804,25 +2811,29 @@ final class GameSession: ObservableObject {
     }()
 
 
+    /// A pad is drawn rather than taken from a look's tile art: a wide flat slab
+    /// of glass in the look's own colour for the element, with a bright top edge
+    /// and a band of light down its middle. It reads as somewhere to land, not as
+    /// a block falling onto the ball, and its light breathes with the beat.
     private func drawTileBody(_ tile: FallingTile, in rect: CGRect, context: CGContext) {
-        if let image = themeArt.tile(theme: tile.theme, element: tile.element.rawValue) {
-            let padding = GameThemes.tileArtPadding
-            let artRect = rect.insetBy(dx: -rect.width * padding.width, dy: -rect.height * padding.height)
-            UIGraphicsPushContext(context)
-            image.draw(in: artRect)
-            UIGraphicsPopContext()
-            return
-        }
-
-        let radius = min(16, rect.width * 0.20)
+        let look = GameThemes.theme(at: tile.theme)
+        let colours = look?.tileColors ?? []
+        let paint = colours.indices.contains(tile.element.rawValue)
+            ? colours[tile.element.rawValue]
+            : tile.element.color
+        let deep = look?.laneLine ?? UIColor(red: 0.10, green: 0.07, blue: 0.20, alpha: 1)
+        // The pad lights up on the beat it lands on, so the pulse is the music's.
+        let beat = phase == .running ? bounce : 0.5
+        let light = 0.45 + 0.55 * beat
+        let radius = min(rect.height * 0.45, rect.width * 0.10)
         let path = CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
-        let element = tile.element
         let colorSpace = CGColorSpaceCreateDeviceRGB()
 
         context.saveGState()
+        // A soft glow under the slab, so it reads as light lying on the floor.
         context.addPath(path)
-        context.setShadow(offset: .zero, blur: 18, color: element.darkerColor.withAlphaComponent(0.88).cgColor)
-        context.setFillColor(element.darkerColor.cgColor)
+        context.setShadow(offset: .zero, blur: 16, color: paint.withAlphaComponent(0.75).cgColor)
+        context.setFillColor(paint.withAlphaComponent(0.92).cgColor)
         context.fillPath()
         context.setShadow(offset: .zero, blur: 0, color: nil)
 
@@ -2830,7 +2841,10 @@ final class GameSession: ObservableObject {
         context.clip()
         if let gradient = CGGradient(
             colorsSpace: colorSpace,
-            colors: [element.color.cgColor, element.darkerColor.cgColor] as CFArray,
+            colors: [
+                paint.withAlphaComponent(0.95).cgColor,
+                deep.withAlphaComponent(0.92).cgColor,
+            ] as CFArray,
             locations: [0, 1]
         ) {
             context.drawLinearGradient(
@@ -2840,6 +2854,41 @@ final class GameSession: ObservableObject {
                 options: []
             )
         }
+        context.restoreGState()
+
+        // The top edge catches the light, which is what makes a pad read as flat.
+        context.saveGState()
+        context.setStrokeColor(UIColor.white.withAlphaComponent(0.35 + 0.45 * light).cgColor)
+        context.setLineWidth(2.5)
+        context.beginPath()
+        context.move(to: CGPoint(x: rect.minX + radius, y: rect.minY + 2))
+        context.addLine(to: CGPoint(x: rect.maxX - radius, y: rect.minY + 2))
+        context.strokePath()
+
+        // The band down the middle is where a Perfect lands, and it brightens on
+        // the beat like the rest of the pad.
+        let bandWidth = max(6, rect.width * 0.14)
+        let band = CGRect(
+            x: rect.midX - bandWidth / 2,
+            y: rect.minY + 3,
+            width: bandWidth,
+            height: max(1, rect.height - 6)
+        )
+        let bandRadius = min(band.width / 2, 6)
+        context.setFillColor(UIColor.white.withAlphaComponent(0.16 + 0.42 * light).cgColor)
+        context.addPath(CGPath(
+            roundedRect: band,
+            cornerWidth: bandRadius,
+            cornerHeight: bandRadius,
+            transform: nil
+        ))
+        context.fillPath()
+
+        // The pad's edge is drawn last, so it stays crisp over its own glow.
+        context.setStrokeColor(paint.withAlphaComponent(0.55 + 0.35 * light).cgColor)
+        context.setLineWidth(2)
+        context.addPath(path)
+        context.strokePath()
         context.restoreGState()
     }
 

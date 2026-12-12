@@ -7,4 +7,4 @@ as a GitHub release, and prints an install link in the run's summary.
 It exists because GitHub's phone layout has no Run workflow button. Open this
 file on github.com, tap the pencil, change a character, and commit to main.
 
-Last build asked for: the bounce, the pads and the first course.
+Last build asked for: flat pads, a shadowed bouncer and the old rules back.

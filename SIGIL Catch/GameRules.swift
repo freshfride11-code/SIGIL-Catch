@@ -553,12 +553,30 @@ enum GameRules {
 
     // MARK: Perfect catches and combo
 
-    /// A catch is Perfect when the orb's centre is within this fraction of the
-    /// tile's width from the tile's centre (about 20 pt either side on a phone).
-    static let perfectCatchTolerance: CGFloat = 0.22
+    /// A catch is Perfect when the orb's centre is in the tile's centre third:
+    /// within a sixth of the tile's width either side of its middle.
+    static let perfectCatchTolerance: CGFloat = 1.0 / 6.0
+
+    static func isCentreThird(ballX: CGFloat, tileMidX: CGFloat, tileWidth: CGFloat) -> Bool {
+        abs(ballX - tileMidX) <= max(0, tileWidth) * perfectCatchTolerance
+    }
 
     static func catchQuality(ballX: CGFloat, tileMidX: CGFloat, tileWidth: CGFloat) -> CatchQuality {
-        abs(ballX - tileMidX) <= max(0, tileWidth) * perfectCatchTolerance ? .perfect : .good
+        isCentreThird(ballX: ballX, tileMidX: tileMidX, tileWidth: tileWidth) ? .perfect : .good
+    }
+
+    // MARK: Judged on the beat
+
+    /// A chart tile is caught on its beat. A catch within this many seconds of
+    /// the note, in the tile's centre third, is a Perfect...
+    static let perfectWindowSeconds: Double = 0.12
+    /// ...and a catch within this window of the note, anywhere on the tile, is a
+    /// Good. The windows are fixed: falling faster never tightens them.
+    static let goodWindowSeconds: Double = 0.18
+
+    /// The grade of a catch `gap` seconds from its note (negative is early).
+    static func beatQuality(gap: Double, centred: Bool) -> CatchQuality {
+        centred && abs(gap) <= perfectWindowSeconds ? .perfect : .good
     }
 
     /// Perfect catches in a row raise the multiplier: x2 from the 3rd, x3 from the 6th.

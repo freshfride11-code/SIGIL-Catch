@@ -1215,7 +1215,16 @@ final class GameSession: ObservableObject {
                 rectangle: tileRect
             ) {
                 caughtIDs.insert(tile.id)
-                let quality = GameRules.catchQuality(ballX: ballX, tileMidX: tileRect.midX, tileWidth: tileRect.width)
+                // A chart tile is judged on its beat: how close the orb is to its
+                // note decides the grade. The course has no notes, so it is graded
+                // by where the orb sits across the tile, as it always was.
+                let centred = GameRules.isCentreThird(ballX: ballX, tileMidX: tileRect.midX, tileWidth: tileRect.width)
+                let quality: CatchQuality
+                if let noteTime = tile.noteTime {
+                    quality = GameRules.beatQuality(gap: noteTime - chartPosition, centred: centred)
+                } else {
+                    quality = centred ? .perfect : .good
+                }
                 catchTile(tile, quality: quality, at: CGPoint(x: tileRect.midX, y: min(max(ballY, tileRect.minY), tileRect.maxY)), now: now)
             } else if GameRules.hasMissedTile(tileTop: tile.top, ballY: ballY, ballRadius: radius) {
                 if shieldArmed {

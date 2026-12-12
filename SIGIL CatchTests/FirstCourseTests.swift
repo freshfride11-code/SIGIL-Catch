@@ -271,7 +271,7 @@ struct FirstCourseTests {
 
     @Test func theBallStaysRoundAtTheBottomOfItsBounce() {
         // Landing squash is slight, so the ball never reads as a flat ellipse.
-        #expect(GameRules.bounceSquash(at: 0) > 0.85)
+        #expect(GameRules.bounceSquash(at: 0) > 0.93)
         #expect(GameRules.bounceSquash(at: 1) < 1.1)
         #expect(GameRules.noteScore(for: .perfect) == 10)
         #expect(GameRules.noteScore(for: .good) == 5)

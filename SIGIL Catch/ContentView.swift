@@ -13,11 +13,9 @@ struct ContentView: View {
     /// The banner shown at the top of a paused run.
     @StateObject private var bannerAd = BannerAdService()
     /// Observed so the opening screen follows the art decoding, and turns into
-    /// "Hold to start" only once every look is painted.
     @ObservedObject private var art = ThemeArt.shared
     @Environment(\.requestReview) private var requestReview
     @Environment(\.scenePhase) private var scenePhase
-    @State private var promptBounce = false
     @State private var retryPulse = false
     /// When the player left the game for another app, and whether this run has
     /// already met a return ad. The run is held while the app is away.
@@ -35,8 +33,6 @@ struct ContentView: View {
     /// launch, and the game does not start before that.
     @AppStorage("ballaster-accepted-legal-documents") private var hasAcceptedLegalDocuments = false
 
-    /// Rough height of the "Hold to start" line, used to keep it clear of the orb.
-    private static let startPromptHeight: CGFloat = 50
 
     private var shouldShowFirstLaunchTutorial: Bool {
         !hasCompletedFirstLaunchTutorial && game.runsPlayed == 0 && game.phase == .ready
@@ -165,28 +161,6 @@ struct ContentView: View {
                                 .transition(.scale(scale: 0.6).combined(with: .opacity))
                         }
 
-                        // The music counts four beats in before the first pad:
-                        // the ball bounces on the spot and the field says what the
-                        // one thing the hand does is, so the first pad is no
-                        // surprise and nothing has to be explained.
-                        if game.phase == .running && game.isCountingIn {
-                            ArcadeLabel(
-                                "DRAG TO STEER",
-                                size: 20,
-                                fill: AnyShapeStyle(LinearGradient(
-                                    colors: [ArcadePalette.cyan, ArcadePalette.lime],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )),
-                                outline: 2,
-                                depth: 3,
-                                glow: ArcadePalette.cyan.opacity(0.5),
-                                tracking: 1
-                            )
-                            .padding(.top, 10)
-                            .transition(.scale(scale: 0.7).combined(with: .opacity))
-                            .accessibilityLabel("Drag to steer")
-                        }
 
                         // The Perfects in a row, under the multiplier: it pops
                         // with every one, so a chain is seen climbing rather
@@ -227,28 +201,6 @@ struct ContentView: View {
                             .zIndex(12)
                     }
 
-                    // A revived run waits for the player's hand: the field says
-                    // so, and the same circle a round counts in runs 3, 2, 1
-                    // once they touch, before the tiles fall again.
-                    if game.revivePending {
-                        ArcadeLabel(
-                            "TOUCH TO CONTINUE",
-                            size: 26,
-                            fill: AnyShapeStyle(LinearGradient(
-                                colors: [ArcadePalette.lime, ArcadePalette.cyan],
-                                startPoint: .top,
-                                endPoint: .bottom
-                            )),
-                            outline: 3,
-                            depth: 4,
-                            glow: ArcadePalette.lime.opacity(0.5),
-                            tracking: 1
-                        )
-                        .position(x: fieldWidth / 2, y: fieldHeight * 0.42)
-                        .allowsHitTesting(false)
-                        .transition(.scale(scale: 0.7).combined(with: .opacity))
-                        .zIndex(14)
-                    }
 
                     if game.reviveCountdownRemaining > 0 {
                         ReviveCountdownView(
@@ -261,15 +213,6 @@ struct ContentView: View {
                         .zIndex(14)
                     }
 
-                    if game.phase == .ready && !shouldShowFirstLaunchTutorial {
-                        startPrompt
-                            .padding(.horizontal, 20)
-                            .allowsHitTesting(false)
-                            .position(
-                                x: fieldWidth / 2,
-                                y: GameRules.startPromptCenterY(fieldSize: fieldSize, promptHeight: Self.startPromptHeight)
-                            )
-                    }
 
                     // Yesterday's runs, once a day when the game opens: the day
                     // before added up, over the start screen. A tap puts it
@@ -304,7 +247,7 @@ struct ContentView: View {
                         .zIndex(10)
                     }
 
-                    // A score the run just passed. A hundred thousand is a
+                    // A score the run just passed. A hundred is a
                     // banner over the field, while a bigger one holds the run
                     // for a breather and the field comes back clear.
                     if let milestone = game.celebration {
@@ -482,32 +425,6 @@ struct ContentView: View {
         }
     }
 
-    // MARK: Start
-
-    private var startPrompt: some View {
-        ArcadeLabel(
-            game.launchReady
-                ? (game.isFirstCoursePending ? "Touch and drag!" : "Hold to start!")
-                : "Loading…",
-            size: 38,
-            letterColors: ArcadePalette.rainbow,
-            outline: 4,
-            depth: 5,
-            glow: ArcadePalette.pink.opacity(0.55),
-            tracking: 1.5
-        )
-        .rotationEffect(.degrees(promptBounce ? 3 : -3))
-        .scaleEffect(promptBounce ? 1.06 : 0.96)
-        .onAppear {
-            promptBounce = false
-            withAnimation(.easeInOut(duration: 0.5).repeatForever(autoreverses: true)) {
-                promptBounce = true
-            }
-        }
-        // Coming back from the game-over screen re-runs onAppear; reset so it bobs again.
-        .onDisappear { promptBounce = false }
-        .accessibilityLabel(game.isFirstCoursePending ? "Touch and drag" : "Hold to start")
-    }
 
     // MARK: HUD
 
@@ -1195,16 +1112,6 @@ private struct PauseOverlay: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            ArcadeLabel(
-                "PAUSED — TOUCH TO RESUME",
-                size: 15,
-                fill: AnyShapeStyle(ArcadePalette.cyan),
-                outline: 2,
-                depth: 2,
-                glow: ArcadePalette.cyan.opacity(0.5),
-                tracking: 0.8
-            )
-
             // The banner is always mounted while a run is paused, so a banner
             // that fills later still shows; it draws nothing until it has a
             // fill, so a pause without one is clear space rather than a box.

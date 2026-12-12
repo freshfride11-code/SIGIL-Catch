@@ -594,7 +594,7 @@ enum GameRules {
     /// A pad is a wide, flat landing place rather than a tall falling block: this
     /// many points tall, scaled with the field, so the ball lands on it rather
     /// than in front of it.
-    static let padHeightPoints: CGFloat = 40
+    static let padHeightPoints: CGFloat = 32
 
     static func padHeight(fieldScale: CGFloat) -> CGFloat {
         max(16, padHeightPoints * max(0.6, fieldScale))
@@ -610,7 +610,7 @@ enum GameRules {
     /// A slight squash on landing only. Anything deeper, combined with the
     /// width compensation in the draw, turns the ball into a flat ellipse
     /// instead of a ball.
-    static let landSquash: CGFloat = 0.12
+    static let landSquash: CGFloat = 0.05
 
     /// Where the ball is in its bounce, from 0 as it lands on the beat to 1 at
     /// the top of the bounce. It is the beat's own fraction, so the bounce is
@@ -625,7 +625,7 @@ enum GameRules {
     /// the beat is seen even with the sound off.
     static func bounceSquash(at bounce: CGFloat) -> CGFloat {
         let height = max(0, min(1, bounce))
-        return 1 + 0.04 * height - landSquash * (1 - height)
+        return 1 + 0.02 * height - landSquash * (1 - height)
     }
 
     /// A first course's pads are worth this much: a Perfect ten, a Good five, a
@@ -704,17 +704,21 @@ enum GameRules {
         comboThresholds.first { streak >= $0.streak }?.multiplier ?? 1
     }
 
-    /// Every tile caught is worth 60; a Perfect doubles it to 120. Both are then
-    /// multiplied by the combo (x2, x3), so a Perfect at x3 is worth 360.
-    static let pointsPerTile = 60
+    /// Every tile caught is worth five; a Perfect doubles it to ten. The
+    /// combo multiplier is a streak honour, not a points multiplier, so a
+    /// score stays small and readable in every mode, not just the first
+    /// course: no run pays out in the thousands for ordinary play.
+    static let pointsPerTile = 5
 
     static func points(for quality: CatchQuality, multiplier: Int) -> Int {
-        pointsPerTile * (quality == .perfect ? 2 : 1) * max(1, multiplier)
+        noteScore(for: quality)
     }
 
-    /// Best scores saved before tiles were worth 60 were counted in single points.
+    /// Best scores saved under the old 60-per-tile scoring are not carried
+    /// into the sane scale; the best key is versioned instead (see
+    /// GameSession.bestKey), so a legacy best simply starts again at zero.
     static func migratedBestScore(legacyBest: Int) -> Int {
-        max(0, legacyBest) * pointsPerTile
+        max(0, legacyBest)
     }
 
     // MARK: Streak rewards
@@ -727,9 +731,10 @@ enum GameRules {
         streak > 0 && streak.isMultiple(of: streakMilestone)
     }
 
-    /// A milestone pays five tiles' worth at the multiplier the streak has earned.
+    /// A milestone pays five tiles' worth: a flat 25, whatever the streak
+    /// multiplier says, so bonuses cannot inflate a score into thousands.
     static func streakBonus(forMultiplier multiplier: Int) -> Int {
-        pointsPerTile * streakMilestone * max(1, multiplier)
+        pointsPerTile * streakMilestone
     }
 
     // MARK: Save-me shield

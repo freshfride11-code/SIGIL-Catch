@@ -281,10 +281,11 @@ final class GameSession: ObservableObject {
     /// after them nothing more is said about the centre and the stripe fades.
     @Published private(set) var hasLearnedCentre: Bool
 
-    /// Best score under the current scoring. The first course pays 10/5 a
-    /// pad, so a best saved under the old 60-per-tile scoring (six figures)
-    /// is not comparable and is left behind under its old key.
-    private static let bestKey = "sigil-catch-best-v3"
+    /// Best score under the current scoring. Every mode now pays 10/5 a
+    /// pad; a best saved while later runs still paid 60/120 a tile (the
+    /// 69,000 on the start screen) is not comparable and is left behind
+    /// under its old key, so the best starts again from zero.
+    private static let bestKey = "sigil-catch-best-v4"
     private static let soundKey = "sigil-catch-sound-enabled"
     private static let hapticsKey = "sigil-catch-haptics-enabled"
     private static let musicKey = "sigil-catch-music-enabled"
@@ -1617,8 +1618,14 @@ final class GameSession: ObservableObject {
         // is read on the field without hiding the tiles that follow it.
         drawLaneFlashes(laneWidth: laneWidth, fieldHeight: size.height, in: context)
 
+        // The next tile to land glows gold and pulses, as in the demo, so
+        // the eye is always on the tile the beat is about to ask for.
+        let landingY = GameRules.ballY(fieldHeight: size.height)
+        let nextTileID = tiles
+            .filter { $0.top + tileHeight / 2 <= landingY + tileHeight }
+            .max { $0.top < $1.top }?.id
         for tile in tiles {
-            draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, in: context)
+            draw(tile: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: size.width, isNext: tile.id == nextTileID, in: context)
         }
 
         // The start screen is the ball alone on the floor: no pad under or
@@ -1885,10 +1892,10 @@ final class GameSession: ObservableObject {
     private func catchTile(_ tile: FallingTile, quality: CatchQuality, at point: CGPoint, now: TimeInterval) {
         let award = combo.register(quality)
         tilesCaught += 1
-        // The first course pays a Perfect 10 and a Good 5, with no multiplier
-        // or streak bonus on top: its score stays small enough to read, and
-        // the end panel's pads/perfects/combo line is the result that matters.
-        score += isFirstCourseRun ? GameRules.noteScore(for: quality) : award.points
+        // Every run pays a Perfect 10 and a Good 5 (award.points is the
+        // note score; the combo multiplier no longer multiplies points),
+        // so no mode's score inflates into the thousands.
+        score += award.points
         scorePulse &+= 1
         multiplier = isFirstCourseRun ? 1 : award.multiplier
         perfectStreak = combo.perfectStreak
@@ -1946,8 +1953,11 @@ final class GameSession: ObservableObject {
         if quality == .perfect {
             notePerfectFeedback(inLane: tile.lane)
         }
-        let tileColors = GameThemes.theme(at: tile.theme)?.tileColors ?? []
-        let sparkColor = tileColors.indices.contains(tile.element.rawValue) ? tileColors[tile.element.rawValue] : tile.element.color
+        // Demo colours: a Perfect bursts gold, a Good bursts ice blue, the
+        // colours the demo's tiles flash when they are hit.
+        let sparkColor = quality == .perfect
+            ? UIColor(red: 1, green: 0.82, blue: 0.40, alpha: 1)
+            : UIColor(red: 0.73, green: 0.78, blue: 1, alpha: 1)
         // The tile itself answers the hit: it flashes white and pops, so the
         // contact is seen at the spot it happened, on the tile that was struck.
         let laneWidth = playSize.width / CGFloat(GameRules.laneCount)
@@ -2048,18 +2058,6 @@ final class GameSession: ObservableObject {
                     tilt: -0.08
                 ))
             }
-            appendLabel(FloatingLabel(
-                text: quality == .perfect
-                    ? "Centre hits score more."
-                    : "Closer to the centre = Perfect.",
-                x: playSize.width / 2,
-                y: playSize.height * 0.52,
-                age: 0,
-                lifetime: GameRules.lessonCaptionSeconds,
-                color: UIColor.white,
-                size: 22,
-                tilt: 0
-            ))
             lessonCatches += 1
             if lessonCatches >= GameRules.lessonTiles {
                 hasLearnedCentre = true
@@ -2780,160 +2778,79 @@ final class GameSession: ObservableObject {
         return UInt64.random(in: .min ... .max, using: &generator)
     }
 
-    private func draw(tile: FallingTile, laneWidth: CGFloat, tileHeight: CGFloat, fieldWidth: CGFloat, in context: CGContext) {
+    private func draw(tile: FallingTile, laneWidth: CGFloat, tileHeight: CGFloat, fieldWidth: CGFloat, isNext: Bool, in context: CGContext) {
         let rect = rect(for: tile, laneWidth: laneWidth, tileHeight: tileHeight, fieldWidth: fieldWidth)
-        drawTileBody(tile, in: rect, context: context)
-        // The marks a placed tile carries go over the art: the gold of the
-        // course's last tile and the bright middle that teaches a centre hit.
-        guard let place = tile.place else { return }
-        if place.isGold {
-            context.saveGState()
-            context.setStrokeColor(Self.courseGold.cgColor)
-            context.setLineWidth(4)
-            let radius = min(18, rect.width * 0.20)
-            context.addPath(CGPath(roundedRect: rect.insetBy(dx: 2, dy: 2), cornerWidth: radius, cornerHeight: radius, transform: nil))
-            context.strokePath()
-            context.restoreGState()
-        }
-        if place.hasCentreStripe {
-            let stripe = CGRect(
-                x: rect.midX - rect.width * 0.09,
-                y: rect.minY + rect.height * 0.12,
-                width: rect.width * 0.18,
-                height: rect.height * 0.76
-            )
-            // The stripe is bright while it teaches the centre, and a hint from
-            // then on: once the lesson has been said, it fades to a share of it.
-            context.saveGState()
-            context.setFillColor(UIColor.white.withAlphaComponent(
-                hasLearnedCentre ? GameRules.taughtStripeAlpha : GameRules.lessonStripeAlpha
-            ).cgColor)
-            let radius = min(6, stripe.width / 2)
-            context.addPath(CGPath(roundedRect: stripe, cornerWidth: radius, cornerHeight: radius, transform: nil))
-            context.fillPath()
-            context.restoreGState()
-            // The lesson tile says what it is teaching, on the tile, until it is
-            // caught: a loaded course says it once more and then never again.
-            if !hasLearnedCentre, let lines = Self.hitCentreLines {
-                UIGraphicsPushContext(context)
-                let lineHeight = lines.lineHeight
-                for (index, line) in lines.lines.enumerated() {
-                    let size = line.size()
-                    line.draw(at: CGPoint(
-                        x: rect.midX - size.width / 2,
-                        y: rect.midY - lineHeight * CGFloat(index) + (lineHeight - size.height) / 2
-                    ))
-                }
-                UIGraphicsPopContext()
-            }
-        }
+        drawTileBody(tile, in: rect, isNext: isNext, context: context)
     }
 
-    /// "HIT THE" over "CENTRE" as it is drawn on a lesson tile, with its font,
-    /// made once: a lesson tile crosses the field in seconds, and measuring its
-    /// caption on every frame would be work for nothing.
-    private static let hitCentreLines: (lines: [NSAttributedString], lineHeight: CGFloat)? = {
-        let font = GameFonts.uiFont(size: 15)
-        let paragraph = NSMutableParagraphStyle()
-        paragraph.alignment = .center
-        let lineHeight = ("HIT THE" as NSString)
-            .size(withAttributes: [.font: font]).height
-        let lines = ["HIT THE", "CENTRE"].map { text in
-            NSAttributedString(string: text, attributes: [
-                .font: font,
-                .kern: 1.2,
-                .foregroundColor: UIColor.white,
-                .paragraphStyle: paragraph,
-            ])
-        }
-        return (lines, lineHeight * 1.1)
-    }()
-
-
-    /// A pad is a solid slab the ball lands on and breaks: a bright top
-    /// face, a darker front edge under it giving it thickness, and a centre
-    /// mark where a Perfect lands. Drawn with flat fills only — no shadow
-    /// blur, no per-frame gradient — because a blurred shadow and a fresh
-    /// gradient per pad per frame is what made the field lag.
-    private func drawTileBody(_ tile: FallingTile, in rect: CGRect, context: CGContext) {
-        let look = GameThemes.theme(at: tile.theme)
-        let colours = look?.tileColors ?? []
-        let paint = colours.indices.contains(tile.element.rawValue)
-            ? colours[tile.element.rawValue]
-            : tile.element.color
-        let deep = look?.laneLine ?? UIColor(red: 0.10, green: 0.07, blue: 0.20, alpha: 1)
-        // The pad lights up on the beat it lands on, so the pulse is the music's.
+    /// A tile as the demo draws it: a pale ice-white rounded slab
+    /// (#f5f7ff over #b9c6ff, corner radius 12) with a soft blue glow.
+    /// The next tile to land glows gold and pulses wider on the beat;
+    /// the course's last tile is gold (#ffd166 over #ff9d5c), the demo's
+    /// hit-flash colours. No centre mark, no stripe, no text on the tile.
+    /// Flat fills only — no shadow blur, no per-frame gradient — because
+    /// a blurred shadow and a fresh gradient per tile per frame is what
+    /// made the field lag; the two-tone body reads as the demo's gradient.
+    private func drawTileBody(_ tile: FallingTile, in rect: CGRect, isNext: Bool, context: CGContext) {
+        let isGold = tile.place?.isGold ?? false
         let beat = phase == .running ? bounce : 0.5
         let light = 0.45 + 0.55 * (1 - beat)
-        let radius = min(12, rect.height * 0.30)
-        // The front edge: the slab's thickness, below the top face.
-        let edgeHeight = max(7, rect.height * 0.34)
-        let topRect = CGRect(
-            x: rect.minX, y: rect.minY,
-            width: rect.width, height: rect.height - edgeHeight * 0.55
+        // The demo pulses the next tile wider as its beat arrives.
+        let pulse: CGFloat = isNext ? 1 + 0.08 * (1 - beat) : 1
+        let body = CGRect(
+            x: rect.midX - rect.width * pulse / 2,
+            y: rect.minY,
+            width: rect.width * pulse,
+            height: rect.height
         )
-        let edgeRect = CGRect(
-            x: rect.minX, y: topRect.maxY - radius * 0.4,
-            width: rect.width, height: rect.maxY - topRect.maxY + radius * 0.4
-        )
+        let radius: CGFloat = 12
+        let topColour = isGold
+            ? UIColor(red: 1, green: 0.82, blue: 0.40, alpha: 1)
+            : UIColor(red: 0.96, green: 0.97, blue: 1, alpha: 1)
+        let bottomColour = isGold
+            ? UIColor(red: 1, green: 0.62, blue: 0.36, alpha: 1)
+            : UIColor(red: 0.73, green: 0.78, blue: 1, alpha: 1)
 
         context.saveGState()
-        // Cheap glow: one wider translucent slab under the pad, no blur.
-        context.setFillColor(paint.withAlphaComponent(0.20 + 0.18 * light).cgColor)
+        // Cheap glow: one wider translucent slab under the tile, no blur.
+        // Gold for the next tile, blue for the rest, as in the demo.
+        context.setFillColor((isNext
+            ? UIColor(red: 1, green: 0.82, blue: 0.40, alpha: 0.22 + 0.25 * light)
+            : UIColor(red: 0.35, green: 0.51, blue: 1, alpha: 0.16 + 0.14 * light)).cgColor)
         context.addPath(CGPath(
-            roundedRect: rect.insetBy(dx: -5, dy: -4),
-            cornerWidth: radius + 5, cornerHeight: radius + 5, transform: nil
+            roundedRect: body.insetBy(dx: -6, dy: -5),
+            cornerWidth: radius + 6, cornerHeight: radius + 6, transform: nil
         ))
         context.fillPath()
-        // Front edge first, darker, so the top face sits on it.
-        context.setFillColor(deep.cgColor)
+        // Body: bottom tone full, top tone over the upper part, clipped to
+        // the rounded slab so the join is clean.
         context.addPath(CGPath(
-            roundedRect: edgeRect, cornerWidth: radius, cornerHeight: radius, transform: nil
+            roundedRect: body, cornerWidth: radius, cornerHeight: radius, transform: nil
         ))
-        context.fillPath()
-        context.setFillColor(paint.withAlphaComponent(0.55).cgColor)
+        context.clip()
+        context.setFillColor(bottomColour.cgColor)
+        context.fill(body)
+        context.setFillColor(topColour.cgColor)
+        context.fill(CGRect(
+            x: body.minX, y: body.minY,
+            width: body.width, height: body.height * 0.62
+        ))
+        // A lighter sheen across the very top, catching the beat.
+        context.setFillColor(UIColor.white.withAlphaComponent(0.18 + 0.22 * light).cgColor)
+        context.fill(CGRect(
+            x: body.minX, y: body.minY,
+            width: body.width, height: body.height * 0.30
+        ))
+        context.restoreGState()
+
+        // Crisp outline last: gold on the next tile, ice blue on the rest.
+        context.saveGState()
+        context.setStrokeColor((isNext
+            ? UIColor(red: 1, green: 0.82, blue: 0.40, alpha: 0.65 + 0.35 * light)
+            : UIColor(red: 0.73, green: 0.78, blue: 1, alpha: 0.45 + 0.30 * light)).cgColor)
+        context.setLineWidth(isNext ? 2.5 : 1.5)
         context.addPath(CGPath(
-            roundedRect: edgeRect, cornerWidth: radius, cornerHeight: radius, transform: nil
-        ))
-        context.fillPath()
-        // Top face.
-        context.setFillColor(paint.withAlphaComponent(0.96).cgColor)
-        context.addPath(CGPath(
-            roundedRect: topRect, cornerWidth: radius, cornerHeight: radius, transform: nil
-        ))
-        context.fillPath()
-        // A lighter sheen across the top half of the face.
-        context.setFillColor(UIColor.white.withAlphaComponent(0.10 + 0.14 * light).cgColor)
-        context.addPath(CGPath(
-            roundedRect: CGRect(
-                x: topRect.minX, y: topRect.minY,
-                width: topRect.width, height: topRect.height * 0.52
-            ),
-            cornerWidth: radius, cornerHeight: radius, transform: nil
-        ))
-        context.fillPath()
-        // Top edge catches the light.
-        context.setStrokeColor(UIColor.white.withAlphaComponent(0.40 + 0.45 * light).cgColor)
-        context.setLineWidth(2.5)
-        context.beginPath()
-        context.move(to: CGPoint(x: topRect.minX + radius, y: topRect.minY + 2))
-        context.addLine(to: CGPoint(x: topRect.maxX - radius, y: topRect.minY + 2))
-        context.strokePath()
-        // Centre mark: where a Perfect lands.
-        let markWidth = max(12, rect.width * 0.22)
-        let markHeight = max(5, topRect.height * 0.44)
-        context.setFillColor(UIColor.white.withAlphaComponent(0.18 + 0.44 * light).cgColor)
-        context.fillEllipse(in: CGRect(
-            x: rect.midX - markWidth / 2,
-            y: topRect.midY - markHeight / 2,
-            width: markWidth,
-            height: markHeight
-        ))
-        // Crisp outline last.
-        context.setStrokeColor(paint.withAlphaComponent(0.65 + 0.35 * light).cgColor)
-        context.setLineWidth(2)
-        context.addPath(CGPath(
-            roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil
+            roundedRect: body, cornerWidth: radius, cornerHeight: radius, transform: nil
         ))
         context.strokePath()
         context.restoreGState()
@@ -3161,7 +3078,7 @@ final class GameSession: ObservableObject {
         let height = side * squash
         // Only a little wider as it squashes: full volume compensation
         // (side / squash) is what flattened the ball into an ellipse.
-        let width = side * (1 + (1 - squash) * 0.5)
+        let width = side * (1 + (1 - squash) * 0.25)
         UIGraphicsPushContext(context)
         image.draw(in: CGRect(x: x - width / 2, y: y - height / 2, width: width, height: height))
         UIGraphicsPopContext()

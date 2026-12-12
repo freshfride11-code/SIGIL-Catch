@@ -8,3 +8,5 @@ It exists because GitHub's phone layout has no Run workflow button. Open this
 file on github.com, tap the pencil, change a character, and commit to main.
 
 Last build asked for: Ballaster round-2 fix - no pad under ball at start, tiles crack and shatter on hit, guaranteed haptics on hits/miss/shake, 120Hz + no per-frame HUD invalidation for smoothness. Allen asked to skip waiting for unit tests and just get the app link. 2026-12-12.
+
+Round-3 fix requested 2026-12-12: no DRAG TO STEER / instructional overlay text, tiles match the music-sync demo (ice-white slabs, gold next tile), sane 10/5 scoring everywhere with best reset, rounder ball.

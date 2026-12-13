@@ -12,3 +12,4 @@ Last build asked for: first Cyra install link, 2026-12-13.
 
 Build requested 2026-12-13 15:49 GMT.
 Build requested again 2026-12-13 15:53 GMT, signing fix in.
+Build requested again 2026-12-13 15:57 GMT, manual signing fix in.

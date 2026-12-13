@@ -122,6 +122,29 @@ jobs:
         run: |
           set -o pipefail
           echo "Signing with the Ad Hoc profile: $SIGN_PROFILE_NAME"
+          # Signing settings go on the app target only, in its Release
+          # configuration. Passed on the xcodebuild command line they would
+          # also land on Cyra's Swift package targets, which do not support
+          # provisioning profiles and fail the archive.
+          python3 - "$SIGN_PROFILE_NAME" "$TEAM_ID" <<'PYEOF'
+          import pathlib, re, sys
+          profile, team = sys.argv[1], sys.argv[2]
+          path = pathlib.Path("cyra-src/Cyra iOS.xcodeproj/project.pbxproj")
+          text = path.read_text()
+          config = "0A0000000000000000000010"
+          pattern = re.compile(
+              r"(" + config + r" /\* Release \*/ = \{\s*isa = XCBuildConfiguration;\s*buildSettings = \{)")
+          settings = (
+              "\n\t\t\t\tCODE_SIGN_IDENTITY = \"Apple Distribution\";"
+              "\n\t\t\t\tCODE_SIGN_STYLE = Manual;"
+              f"\n\t\t\t\tDEVELOPMENT_TEAM = {team};"
+              f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile}";')
+          text, count = pattern.subn(r"\1" + settings, text, count=1)
+          if count != 1:
+              sys.exit("Cyra app Release configuration not found in project.pbxproj")
+          path.write_text(text)
+          print("Signing settings set on the Cyra app target")
+          PYEOF
           xcodebuild archive \
             -project "$PROJECT" \
             -scheme "$SCHEME" \
@@ -132,10 +155,6 @@ jobs:
             -authenticationKeyPath "$ASC_KEY_PATH" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
-            DEVELOPMENT_TEAM="$TEAM_ID" \
-            CODE_SIGN_STYLE=Manual \
-            "PROVISIONING_PROFILE_SPECIFIER=$SIGN_PROFILE_NAME" \
-            "CODE_SIGN_IDENTITY=Apple Distribution" \
             CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
             | tee "$RUNNER_TEMP/archive.log" | grep -E "error|warning: .*sign|ARCHIVE" || true
           test -d "$RUNNER_TEMP/Cyra.xcarchive" || { tail -200 "$RUNNER_TEMP/archive.log"; exit 1; }

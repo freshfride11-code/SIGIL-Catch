@@ -1,0 +1,11 @@
+Change this file and commit to main to start an "Install Cyra on iPhone" build.
+
+The build is the same one the workflow's Run workflow button starts: it checks
+out Cyra privately, archives it signed for the iPhones registered with the
+team, publishes the .ipa as a release here, and prints an install link in the
+run's summary.
+
+It exists because GitHub's phone layout has no Run workflow button. Open this
+file on github.com, tap the pencil, change a character, and commit to main.
+
+Last build asked for: first Cyra install link, 2026-12-13.

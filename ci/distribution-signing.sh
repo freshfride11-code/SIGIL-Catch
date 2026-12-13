@@ -23,6 +23,7 @@ set -euo pipefail
 source "$(dirname "$0")/asc-api.sh"
 
 BUNDLE_IDENTIFIER="${BUNDLE_IDENTIFIER:-com.allentackie.ballastergame}"
+APP_NAME="${APP_NAME:-SIGIL Catch}"
 BUILD_NUMBER="${BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
 PROFILE_TYPE="${PROFILE_TYPE:-IOS_APP_STORE}"
 KEYCHAIN="$RUNNER_TEMP/distribution.keychain-db"
@@ -30,14 +31,14 @@ case "$PROFILE_TYPE" in
   IOS_APP_ADHOC) PROFILE_LABEL="Ad Hoc" ;;
   *) PROFILE_LABEL="App Store" ;;
 esac
-PROFILE_NAME="SIGIL Catch $PROFILE_LABEL $BUILD_NUMBER"
+PROFILE_NAME="$APP_NAME $PROFILE_LABEL $BUILD_NUMBER"
 
 # 1. A key and its request, made here, so the certificate can sign here.
 say "Making a certificate request"
 openssl req -new -newkey rsa:2048 -nodes \
   -keyout "$RUNNER_TEMP/distribution.key" \
   -out "$RUNNER_TEMP/distribution.csr" \
-  -subj "/CN=SIGIL Catch/OU=24TJHWVK8T/O=Allen Tackie" 2>/dev/null \
+  -subj "/CN=$APP_NAME/OU=24TJHWVK8T/O=Allen Tackie" 2>/dev/null \
   || die "Could not make a key and certificate request."
 CSR_JSON=$(python3 -c 'import json,sys; print(json.dumps(open(sys.argv[1]).read()))' \
   "$RUNNER_TEMP/distribution.csr")
@@ -152,7 +153,19 @@ security find-identity -v -p codesigning "$KEYCHAIN" 2>/dev/null | grep -q "Appl
 say "Looking up the app's bundle id"
 api GET "/bundleIds?filter%5Bidentifier%5D=$BUNDLE_IDENTIFIER"
 BUNDLE_ID=$(json_field "$ANSWER" data.0.id)
-[ -n "$BUNDLE_ID" ] || die "The app ($BUNDLE_IDENTIFIER) is not in App Store Connect: $(head -c 400 "$ANSWER" 2>/dev/null)"
+if [ -z "$BUNDLE_ID" ]; then
+  say "Registering $BUNDLE_IDENTIFIER with Apple"
+  make_token
+  REGISTER_BODY=$(python3 - "$APP_NAME" "$BUNDLE_IDENTIFIER" <<'PYEOF'
+import json, sys
+print(json.dumps({"data": {"type": "bundleIds", "attributes": {
+    "name": sys.argv[1], "platform": "IOS", "identifier": sys.argv[2]}}}))
+PYEOF
+)
+  api POST /bundleIds "$REGISTER_BODY"
+  BUNDLE_ID=$(json_field "$ANSWER" data.id)
+fi
+[ -n "$BUNDLE_ID" ] || die "The app ($BUNDLE_IDENTIFIER) could not be registered with Apple: $(head -c 400 "$ANSWER" 2>/dev/null)"
 
 # 4b. A registered bundle id is not an app record. An App Store export looks the
 # app up by its bundle id and stops with "App record ... not found" without one,
@@ -175,7 +188,7 @@ try:
 except Exception:
     pass
 PY
-    die "No app record uses $BUNDLE_IDENTIFIER, so the export would stop with \"App record not found\". Open App Store Connect > Apps > +, choose iOS, name it Ballaster, give it this bundle id and a new SKU, then run this again."
+    die "No app record uses $BUNDLE_IDENTIFIER, so the export would stop with \"App record not found\". Open App Store Connect > Apps > +, choose iOS, name it $APP_NAME, give it this bundle id and a new SKU, then run this again."
   fi
   say "App record $APP_ID is $BUNDLE_IDENTIFIER"
 fi
@@ -192,9 +205,8 @@ if [ "$PROFILE_TYPE" = "IOS_APP_ADHOC" ]; then
   python3 - "$ANSWER" <<'PY' || true
 import json, sys
 try:
-    for device in json.load(open(sys.argv[1])).get("data", []):
-        attributes = device.get("attributes", {})
-        print(f"    {attributes.get('name', '?')} — {attributes.get('udid', '?')} — {attributes.get('status', '?')}")
+    devices = json.load(open(sys.argv[1])).get("data", [])
+    print(f"    {len(devices)} registered device(s)")
 except Exception:
     pass
 PY
@@ -242,3 +254,4 @@ printf '%s' "$PROFILE_CONTENT" | base64 -D \
 rm -f "$RUNNER_TEMP/distribution.key"
 echo "SIGN_PROFILE_NAME=$PROFILE_NAME" >> "$GITHUB_ENV"
 say "Made the profile $PROFILE_NAME for $BUNDLE_IDENTIFIER"
+

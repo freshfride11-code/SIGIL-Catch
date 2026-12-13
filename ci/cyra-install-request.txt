@@ -18,3 +18,4 @@ Build requested 2026-12-13 16:33 GMT, smiling bubble icon and mlx-community mode
 Build requested 2026-12-13 16:42 GMT, pinned 1.5B model, server brain removed.
 
 Build requested again 2026-12-13 17:25 GMT, full stack: deep-press menu, haptics, plus menu, voice notes, 3B vision model, sleek UI, appearance settings, temporary chats, new icon, updating wording.
+Build requested again 2026-12-13 21:58 GMT, trained Cyra model pinned, snap mode, memory, voice, reactions, album, iMessage UI fixes.

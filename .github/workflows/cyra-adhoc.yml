@@ -131,17 +131,33 @@ jobs:
           profile, team = sys.argv[1], sys.argv[2]
           path = pathlib.Path("cyra-src/Cyra iOS.xcodeproj/project.pbxproj")
           text = path.read_text()
-          config = "0A0000000000000000000010"
-          pattern = re.compile(
-              r"(" + config + r" /\* Release \*/ = \{\s*isa = XCBuildConfiguration;\s*buildSettings = \{)")
-          settings = (
-              "\n\t\t\t\tCODE_SIGN_IDENTITY = \"Apple Distribution\";"
-              "\n\t\t\t\tCODE_SIGN_STYLE = Manual;"
-              f"\n\t\t\t\tDEVELOPMENT_TEAM = {team};"
-              f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile}";')
-          text, count = pattern.subn(r"\1" + settings, text, count=1)
-          if count != 1:
+          # The app target's Release configuration, and only that block: its
+          # automatic signing becomes manual with this run's profile. A
+          # duplicate setting later in the block would win, so the existing
+          # CODE_SIGN_STYLE line is changed in place rather than added again.
+          config = re.compile(
+              r"(0A0000000000000000000010 /\* Release \*/ = \{\s*"
+              r"isa = XCBuildConfiguration;\s*buildSettings = \{)(.*?)(\n\t\t\};)",
+              re.S)
+          match = config.search(text)
+          if not match:
               sys.exit("Cyra app Release configuration not found in project.pbxproj")
+          block = match.group(2)
+          block = block.replace("CODE_SIGN_STYLE = Automatic;",
+                                "CODE_SIGN_STYLE = Manual;")
+          block = (
+              "\n\t\t\t\tCODE_SIGN_IDENTITY = \"Apple Distribution\";"
+              f"\n\t\t\t\tDEVELOPMENT_TEAM = {team};"
+              f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile}";'
+              + block)
+          text = text[:match.start(2)] + block + text[match.end(2):]
+          # Xcode also keeps the signing style in the project attributes.
+          target = re.compile(
+              r"(0A0000000000000000000006 = \{\s*CreatedOnToolsVersion = [^;]+;)")
+          text, count = target.subn(
+              r"\1\n\t\t\t\t\tProvisioningStyle = Manual;", text, count=1)
+          if count != 1:
+              sys.exit("Cyra app target attributes not found in project.pbxproj")
           path.write_text(text)
           print("Signing settings set on the Cyra app target")
           PYEOF

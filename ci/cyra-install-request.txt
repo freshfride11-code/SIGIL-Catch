@@ -21,3 +21,4 @@ Build requested again 2026-12-13 17:25 GMT, full stack: deep-press menu, haptics
 Build requested again 2026-12-13 21:58 GMT, trained Cyra model pinned, snap mode, memory, voice, reactions, album, iMessage UI fixes.
 Build requested again 2026-12-13 22:20 GMT, pending fix in.
 Build requested 2026-12-13 23:56 GMT server only, tab bar, camera, floating glass, smiley icon.
+Build 2026-12-14 00:41 GMT liquid glass swipe reply stable tunnel

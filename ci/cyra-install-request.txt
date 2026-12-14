@@ -28,3 +28,4 @@ Build 2026-12-14 08:34 GMT tab bar
 Build 2026-12-14 08:37 GMT bubble
 Build 2026-12-14 08:43 GMT picture context
 Build 2026-12-14 09:47 GMT app changes
+Build 2026-12-14 09:56 GMT zoom fix

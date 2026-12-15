@@ -1,0 +1,306 @@
+# Builds Kraken Rush as an Ad Hoc .ipa for the iPhones registered with this team and
+# publishes it as a release here, so the phone installs it from a link in
+# Safari. Kraken Rush's own repository is private, and iOS cannot fetch an .ipa from a
+# private release, so the build runs here where the Apple secrets already are
+# and the release is public. The .ipa only installs on registered devices.
+# Kraken Rush source is checked out privately and is not published.
+#
+# Run it from GitHub (Actions > "Install Kraken Rush on iPhone" > Run workflow), or
+# commit a change to ci/kraken-install-request.txt.
+#
+# Needs these repository secrets (Settings > Secrets and variables > Actions):
+#   ASC_KEY_ID       - App Store Connect API key id (10 characters)
+#   ASC_ISSUER_ID    - App Store Connect issuer id (UUID)
+#   ASC_KEY_P8       - full text of the AuthKey_<id>.p8 file, Admin role
+#   CYRA_READ_TOKEN  - fine-grained token that can read freshfride11-code/Kraken-Rush
+#
+# Note: this run makes its own Apple Distribution certificate, and
+# ci/distribution-signing.sh revokes the account's other distribution
+# certificates first, the same as the Ballaster install build.
+name: Install Kraken Rush on iPhone
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Build number (CFBundleVersion). Leave empty to use a timestamp."
+        required: false
+        default: ""
+  push:
+    paths:
+      - "ci/kraken-install-request.txt"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: kraken-adhoc
+  cancel-in-progress: false
+
+jobs:
+  kraken-adhoc:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    env:
+      PROJECT: "kraken-src/Kraken Rush.xcodeproj"
+      SCHEME: "Kraken Rush"
+      TEAM_ID: "24TJHWVK8T"
+      BUNDLE_IDENTIFIER: "com.freshfride11.krakenrush"
+      APP_NAME: "Kraken Rush"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out Kraken Rush
+        uses: actions/checkout@v4
+        with:
+          repository: freshfride11-code/Kraken-Rush
+          ref: main
+          token: ${{ secrets.CYRA_READ_TOKEN }}
+          path: kraken-src
+          persist-credentials: false
+
+      - name: Check secrets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          CYRA_READ_TOKEN: ${{ secrets.CYRA_READ_TOKEN }}
+        run: |
+          missing=0
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 CYRA_READ_TOKEN; do
+            if [ -z "${!v}" ]; then echo "::error::Repository secret $v is not set"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+          [ -n "$XCODE" ] || XCODE=/Applications/Xcode.app
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Pick build number
+        run: |
+          BUILD="${{ inputs.build_number }}"
+          if [ -z "$BUILD" ]; then BUILD=$(date -u +%Y%m%d%H%M); fi
+          echo "BUILD_NUMBER=$BUILD" >> "$GITHUB_ENV"
+          echo "Build number: $BUILD"
+
+      - name: Make an Ad Hoc certificate and profile
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          PROFILE_TYPE: IOS_APP_ADHOC
+        run: |
+          set -o pipefail
+          bash ci/distribution-signing.sh
+
+      - name: Archive
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          echo "Signing with the Ad Hoc profile: $SIGN_PROFILE_NAME"
+          # Signing settings go on the app target only, in its Release
+          # configuration. Passed on the xcodebuild command line they would
+          # also land on package targets, which do not support
+          # provisioning profiles and fail the archive.
+          python3 - "$SIGN_PROFILE_NAME" "$TEAM_ID" <<'PYEOF'
+          import pathlib, re, sys
+          profile, team = sys.argv[1], sys.argv[2]
+          path = pathlib.Path("kraken-src/Kraken Rush.xcodeproj/project.pbxproj")
+          text = path.read_text()
+          # The app target's Release configuration, and only that block: its
+          # automatic signing becomes manual with this run's profile. A
+          # duplicate setting later in the block would win, so the existing
+          # CODE_SIGN_STYLE line is changed in place rather than added again.
+          config = re.compile(
+              r"(0A0000000000000000000010 /\* Release \*/ = \{\s*"
+              r"isa = XCBuildConfiguration;\s*buildSettings = \{)(.*?)(\n\t\t\};)",
+              re.S)
+          match = config.search(text)
+          if not match:
+              sys.exit("Kraken Rush app Release configuration not found in project.pbxproj")
+          block = match.group(2)
+          block = block.replace("CODE_SIGN_STYLE = Automatic;",
+                                "CODE_SIGN_STYLE = Manual;")
+          block = (
+              "\n\t\t\t\tCODE_SIGN_IDENTITY = \"Apple Distribution\";"
+              f"\n\t\t\t\tDEVELOPMENT_TEAM = {team};"
+              f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile}";'
+              + block)
+          text = text[:match.start(2)] + block + text[match.end(2):]
+          # Xcode also keeps the signing style in the project attributes.
+          target = re.compile(
+              r"(0A0000000000000000000006 = \{\s*CreatedOnToolsVersion = [^;]+;)")
+          text, count = target.subn(
+              r"\1\n\t\t\t\t\tProvisioningStyle = Manual;", text, count=1)
+          if count != 1:
+              sys.exit("Kraken Rush app target attributes not found in project.pbxproj")
+          path.write_text(text)
+          print("Signing settings set on the Kraken Rush app target")
+          PYEOF
+          xcodebuild archive \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/KrakenRush.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            | tee "$RUNNER_TEMP/archive.log" | grep -E "error|warning: .*sign|ARCHIVE" || true
+          test -d "$RUNNER_TEMP/KrakenRush.xcarchive" || { tail -200 "$RUNNER_TEMP/archive.log"; exit 1; }
+
+      - name: Export the .ipa
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/AdHocExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>release-testing</string>
+            <key>destination</key>
+            <string>export</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>$TEAM_ID</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>$BUNDLE_IDENTIFIER</key>
+              <string>$SIGN_PROFILE_NAME</string>
+            </dict>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/KrakenRush.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/AdHocExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            2>&1 | tee "$RUNNER_TEMP/export.log"
+          IPA=$(ls "$RUNNER_TEMP/export/"*.ipa 2>/dev/null | head -1)
+          [ -n "$IPA" ] || { echo "::error::No .ipa was exported."; tail -120 "$RUNNER_TEMP/export.log"; exit 1; }
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+          echo "Exported $(basename "$IPA") ($(du -h "$IPA" | cut -f1))"
+          unzip -q -o "$IPA" -d "$RUNNER_TEMP/ipa-check" 2>/dev/null || true
+          APP=$(ls -d "$RUNNER_TEMP/ipa-check/Payload/"*.app 2>/dev/null | head -1 || true)
+          if [ -n "$APP" ] && [ -d "$APP" ]; then
+            codesign -dvvv "$APP" 2>&1 | grep -E "Authority|TeamIdentifier" || true
+            if [ -f "$APP/embedded.mobileprovision" ]; then
+              security cms -D -i "$APP/embedded.mobileprovision" > "$RUNNER_TEMP/profile.plist" 2>/dev/null || true
+              echo "Profile: $(plutil -extract Name raw "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo '?')"
+              DEVICES=$(plutil -extract ProvisionedDevices json -o - "$RUNNER_TEMP/profile.plist" 2>/dev/null \
+                | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' 2>/dev/null || true)
+              echo "Devices in the profile: ${DEVICES:-unknown}"
+            fi
+          fi
+
+      - name: Publish the .ipa with its install manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="kraken-adhoc-$BUILD_NUMBER"
+          ASSET="KrakenRush-$BUILD_NUMBER.ipa"
+          cp "$IPA" "$RUNNER_TEMP/$ASSET"
+          IPA_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
+          MANIFEST_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/manifest.plist"
+          cat > "$RUNNER_TEMP/manifest.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>items</key>
+            <array>
+              <dict>
+                <key>assets</key>
+                <array>
+                  <dict>
+                    <key>kind</key>
+                    <string>software-package</string>
+                    <key>url</key>
+                    <string>$IPA_URL</string>
+                  </dict>
+                </array>
+                <key>metadata</key>
+                <dict>
+                  <key>bundle-identifier</key>
+                  <string>$BUNDLE_IDENTIFIER</string>
+                  <key>bundle-version</key>
+                  <string>1.0</string>
+                  <key>kind</key>
+                  <string>software</string>
+                  <key>title</key>
+                  <string>Kraken Rush</string>
+                </dict>
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          PLIST
+          gh release delete "$TAG" --yes >/dev/null 2>&1 || true
+          gh release create "$TAG" "$RUNNER_TEMP/$ASSET" "$RUNNER_TEMP/manifest.plist" \
+            --title "Kraken Rush $BUILD_NUMBER" \
+            --notes "Ad Hoc build $BUILD_NUMBER for the registered iPhones. Install it from the run's summary, or open the install link below in Safari on the phone."
+          ENCODED=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$MANIFEST_URL")
+          echo "INSTALL_LINK=itms-services://?action=download-manifest&url=$ENCODED" >> "$GITHUB_ENV"
+          echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+
+      - name: Print the install link
+        run: |
+          {
+            echo "## Kraken Rush $BUILD_NUMBER is ready to install"
+            echo ""
+            echo "On the iPhone: copy the link below, open **Safari**, paste it into the"
+            echo "address bar and go. iOS asks whether to install the app; say yes, then"
+            echo "open it from the Home Screen."
+            echo ""
+            echo '```'
+            echo "$INSTALL_LINK"
+            echo '```'
+            echo ""
+            echo "The .ipa itself: https://github.com/$GITHUB_REPOSITORY/releases/tag/kraken-adhoc-$BUILD_NUMBER"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Install link: $INSTALL_LINK"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kraken-adhoc-logs
+          path: |
+            ${{ runner.temp }}/archive.log
+            ${{ runner.temp }}/export.log
+          if-no-files-found: ignore
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

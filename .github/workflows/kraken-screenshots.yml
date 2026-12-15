@@ -1,0 +1,53 @@
+name: Kraken Rush screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ci/kraken-screenshot-request.txt
+
+jobs:
+  screenshots:
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: freshfride11-code/Kraken-Rush
+          ref: main
+          path: kraken-src
+          token: ${{ secrets.CYRA_READ_TOKEN }}
+      - name: Build for iOS Simulator
+        run: |
+          xcodebuild \
+            -project "kraken-src/Kraken Rush.xcodeproj" \
+            -scheme "Kraken Rush" \
+            -sdk iphonesimulator \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+      - name: Capture gameplay
+        run: |
+          APP=$(find build -path '*Debug-iphonesimulator/Kraken Rush.app' -print -quit)
+          test -n "$APP"
+          DEVICE=$(xcrun simctl list devices available | grep -E 'iPhone' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          test -n "$DEVICE"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" "$APP"
+          xcrun simctl launch "$DEVICE" com.freshfride11.krakenrush --visual-test
+          sleep 5
+          xcrun simctl io "$DEVICE" screenshot kraken-gameplay-5s.png
+          sleep 5
+          xcrun simctl io "$DEVICE" screenshot kraken-gameplay-10s.png
+          sleep 7
+          xcrun simctl io "$DEVICE" screenshot kraken-gameplay-17s.png
+          sleep 8
+          xcrun simctl io "$DEVICE" screenshot kraken-gameplay-25s.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kraken-gameplay-screenshots
+          path: kraken-gameplay-*.png

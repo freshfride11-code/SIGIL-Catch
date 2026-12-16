@@ -1,1 +1,1 @@
-build kraken rush 2026-12-16 authored obstacles
+build kraken rush 2026-12-16 animate all

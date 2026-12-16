@@ -1,1 +1,1 @@
-build kraken rush 2026-12-16 clouds ocean
+build kraken rush 2026-12-16 smooth cliffs

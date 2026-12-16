@@ -1,1 +1,1 @@
-build kraken rush 2026-12-16 animate all
+build kraken rush 2026-12-16 crab

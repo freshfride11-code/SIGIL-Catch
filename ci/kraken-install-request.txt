@@ -1,1 +1,1 @@
-build kraken rush 2026-12-16 map extend 4f2377c
+build kraken rush 2026-12-16 latest 3c908a2 2358

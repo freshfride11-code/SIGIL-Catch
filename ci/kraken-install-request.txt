@@ -1,1 +1,1 @@
-build kraken rush 2026-12-16 smooth cliffs
+build kraken rush 2026-12-16 cliff placement

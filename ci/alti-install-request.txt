@@ -1,1 +1,1 @@
-build alti 2026-12-21 manifesto track 2fb8661
+build alti 2026-12-21 manifesto track retry 66b7aa8 124724

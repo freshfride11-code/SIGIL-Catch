@@ -1,1 +1,1 @@
-build alti 2026-12-21 attempt 18 compile fix
+build alti 2026-12-21 attempt 19 settings list

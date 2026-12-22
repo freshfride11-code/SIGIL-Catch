@@ -39,7 +39,7 @@ concurrency:
 
 jobs:
   tuo-adhoc:
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 60
     env:
       PROJECT: "tuo-src/Tuo.xcodeproj"
@@ -176,6 +176,13 @@ jobs:
                                  r"\g<1>$(PRODUCT_BUNDLE_IDENTIFIER)\g<2>", ptext)
                   plist.write_text(ptext)
                   print(f"CFBundleIdentifier set from build setting in {plist}")
+          # The xcode-27 runner pool keeps cancelling queued jobs. The
+          # project tools version is 26.0, so build on macos-26 with the
+          # deployment target lowered to 26.0; it still installs on iOS 27.
+          text = proj.read_text()
+          text = text.replace("IPHONEOS_DEPLOYMENT_TARGET = 27.0;", "IPHONEOS_DEPLOYMENT_TARGET = 26.0;")
+          proj.write_text(text)
+          print("Deployment target set to 26.0 for the macos-26 runner")
           # The template bundle id must not survive anywhere, Debug included.
           text = text.replace("com.organizationName.TuoTests", bundle + "Tests")
           text = text.replace("com.organizationName.TuoUITests", bundle + "UITests")

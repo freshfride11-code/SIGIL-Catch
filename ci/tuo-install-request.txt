@@ -1,3 +1,3 @@
 Tuo Ad Hoc build request
-main beeceb4 player fixes and photo placeholders
-requested 2026-12-22 17:26 GMT
+main 28ec542 backend connected, Apple and Google sign in
+requested 2026-12-22 18:09 GMT

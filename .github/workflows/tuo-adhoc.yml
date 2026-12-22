@@ -251,7 +251,7 @@ jobs:
           PLIST
           APP_PLIST=$(ls "$RUNNER_TEMP/Tuo.xcarchive/Products/Applications/"*.app/Info.plist 2>/dev/null | head -1)
           echo "Archive app bundle id: $(plutil -extract CFBundleIdentifier raw "$APP_PLIST" 2>/dev/null || echo unknown)"
-          echo "Export options:
+          echo "Export options:"
           cat "$RUNNER_TEMP/AdHocExportOptions.plist"
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/Tuo.xcarchive" \

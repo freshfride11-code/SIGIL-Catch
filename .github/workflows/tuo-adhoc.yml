@@ -40,7 +40,7 @@ concurrency:
 jobs:
   tuo-adhoc:
     runs-on: macos-26-intel
-    timeout-minutes: 60
+    timeout-minutes: 15
     env:
       PROJECT: "tuo-src/Tuo.xcodeproj"
       SCHEME: "Tuo"

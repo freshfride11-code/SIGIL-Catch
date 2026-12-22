@@ -145,6 +145,11 @@ jobs:
           if not match:
               sys.exit("App Release configuration block not found")
           block = match.group(2)
+          # Drop any existing signing lines first: a duplicate later in the
+          # block would win over the values prepended below.
+          for key in ("CODE_SIGN_IDENTITY", "DEVELOPMENT_TEAM",
+                      "PROVISIONING_PROFILE_SPECIFIER", "PROVISIONING_PROFILE"):
+              block = re.sub(r"\n\t+"?" + key + r""? = [^;]*;", "", block)
           block = block.replace("CODE_SIGN_STYLE = Automatic;", "CODE_SIGN_STYLE = Manual;")
           if "CODE_SIGN_STYLE" not in block:
               block += "\n\t\t\t\tCODE_SIGN_STYLE = Manual;"
@@ -161,7 +166,15 @@ jobs:
           # Xcode also keeps the signing style in the project attributes.
           attrs = re.compile(r"(" + target_id + r" = \{\s*CreatedOnToolsVersion = [^;]+;)")
           text, count = attrs.subn(r"\1\n\t\t\t\t\tProvisioningStyle = Manual;", text, count=1)
+          # The template bundle id must not survive anywhere, Debug included.
+          text = text.replace("com.organizationName.TuoTests", bundle + "Tests")
+          text = text.replace("com.organizationName.TuoUITests", bundle + "UITests")
+          text = text.replace("com.organizationName.Tuo", bundle)
           path.write_text(text)
+          for line in text.splitlines():
+              if any(k in line for k in ("PRODUCT_BUNDLE_IDENTIFIER", "CODE_SIGN_STYLE",
+                      "CODE_SIGN_IDENTITY", "DEVELOPMENT_TEAM", "PROVISIONING_PROFILE_SPECIFIER")):
+                  print(line.strip())
           # Shared scheme for the app target.
           schemes = proj / "xcshareddata" / "xcschemes"
           schemes.mkdir(parents=True, exist_ok=True)
@@ -226,6 +239,8 @@ jobs:
           </dict>
           </plist>
           PLIST
+          echo "Export options:"
+          cat "$RUNNER_TEMP/AdHocExportOptions.plist"
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/Tuo.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/AdHocExportOptions.plist" \

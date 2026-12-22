@@ -1,1 +1,1 @@
-Install Tuo on iPhone: retry requested 2026-12-22 13:35 GMT after GitHub runner failure, from tuo-media main.
+Install Tuo on iPhone: rebuild requested 2026-12-22 14:01 GMT after signing script syntax fix, from tuo-media main.

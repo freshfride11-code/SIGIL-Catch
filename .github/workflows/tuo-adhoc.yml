@@ -149,7 +149,7 @@ jobs:
           # block would win over the values prepended below.
           for key in ("CODE_SIGN_IDENTITY", "DEVELOPMENT_TEAM",
                       "PROVISIONING_PROFILE_SPECIFIER", "PROVISIONING_PROFILE"):
-              block = re.sub(r"\n\t+"?" + key + r""? = [^;]*;", "", block)
+              block = re.sub(r"\n\t+" + key + r" = [^;]*;", "", block)
           block = block.replace("CODE_SIGN_STYLE = Automatic;", "CODE_SIGN_STYLE = Manual;")
           if "CODE_SIGN_STYLE" not in block:
               block += "\n\t\t\t\tCODE_SIGN_STYLE = Manual;"

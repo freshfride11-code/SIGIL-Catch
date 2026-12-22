@@ -1,1 +1,1 @@
-Install Tuo on iPhone: rebuild requested 2026-12-22 14:13 GMT after Info.plist bundle id fix, from tuo-media main.
+Install Tuo on iPhone: rebuild requested 2026-12-22 14:20 GMT after export shell syntax fix, from tuo-media main.

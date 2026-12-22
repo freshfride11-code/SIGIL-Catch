@@ -166,6 +166,16 @@ jobs:
           # Xcode also keeps the signing style in the project attributes.
           attrs = re.compile(r"(" + target_id + r" = \{\s*CreatedOnToolsVersion = [^;]+;)")
           text, count = attrs.subn(r"\1\n\t\t\t\t\tProvisioningStyle = Manual;", text, count=1)
+          # A hardcoded CFBundleIdentifier in Info.plist would override the
+          # project bundle id in the archive, so export could not match the
+          # profile. Point it at the build setting instead.
+          for plist in proj.parent.rglob("Info.plist"):
+              ptext = plist.read_text(errors="ignore")
+              if "CFBundleIdentifier" in ptext:
+                  ptext = re.sub(r"(<key>CFBundleIdentifier</key>\s*<string>)[^<]*(</string>)",
+                                 r"\g<1>$(PRODUCT_BUNDLE_IDENTIFIER)\g<2>", ptext)
+                  plist.write_text(ptext)
+                  print(f"CFBundleIdentifier set from build setting in {plist}")
           # The template bundle id must not survive anywhere, Debug included.
           text = text.replace("com.organizationName.TuoTests", bundle + "Tests")
           text = text.replace("com.organizationName.TuoUITests", bundle + "UITests")
@@ -239,7 +249,9 @@ jobs:
           </dict>
           </plist>
           PLIST
-          echo "Export options:"
+          APP_PLIST=$(ls "$RUNNER_TEMP/Tuo.xcarchive/Products/Applications/"*.app/Info.plist 2>/dev/null | head -1)
+          echo "Archive app bundle id: $(plutil -extract CFBundleIdentifier raw "$APP_PLIST" 2>/dev/null || echo unknown)"
+          echo "Export options:
           cat "$RUNNER_TEMP/AdHocExportOptions.plist"
           xcodebuild -exportArchive \
             -archivePath "$RUNNER_TEMP/Tuo.xcarchive" \

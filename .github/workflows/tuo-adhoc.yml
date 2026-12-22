@@ -179,9 +179,7 @@ jobs:
           # The xcode-27 runner pool keeps cancelling queued jobs. The
           # project tools version is 26.0, so build on the Intel Mac runner with the
           # deployment target lowered to 26.0; it still installs on iOS 27.
-          text = proj.read_text()
           text = text.replace("IPHONEOS_DEPLOYMENT_TARGET = 27.0;", "IPHONEOS_DEPLOYMENT_TARGET = 26.0;")
-          proj.write_text(text)
           print("Deployment target set to 26.0 for the Intel Mac runner")
           # The template bundle id must not survive anywhere, Debug included.
           text = text.replace("com.organizationName.TuoTests", bundle + "Tests")

@@ -85,22 +85,35 @@ jobs:
           xcrun simctl boot "$DEVICE" || true
           xcrun simctl bootstatus "$DEVICE" -b
           xcrun simctl install "$DEVICE" "$APP"
-          mkdir -p shots
+          mkdir -p shots logs
           for screen in splash interests feed feed-locked discover series unlock signin store premieres mylist profile settings states; do
             xcrun simctl terminate "$DEVICE" com.freshfride11.tuo 2>/dev/null || true
-            SIMCTL_CHILD_TUO_QA_SCREEN="$screen" xcrun simctl launch "$DEVICE" com.freshfride11.tuo
-            sleep 6
+            sleep 1
+            SIMCTL_CHILD_TUO_QA_SCREEN="$screen" xcrun simctl launch "$DEVICE" com.freshfride11.tuo > "logs/$screen-launch.txt" 2>&1 || true
+            cat "logs/$screen-launch.txt"
+            # Settle: catalog load plus shell mount can pass 6s on
+            # CI. Wait 14s, screenshot, then verify the process is
+            # still alive; a dead process means crash, not a frame.
+            sleep 14
             xcrun simctl io "$DEVICE" screenshot "shots/$screen.png"
+            if xcrun simctl spawn "$DEVICE" launchctl list | grep -qi tuo; then
+              echo "alive $screen"
+            else
+              echo "DEAD $screen" | tee "logs/$screen-dead.txt"
+            fi
             echo "captured $screen"
           done
-          ls -la shots
+          # Crash evidence for any dead screen.
+          find ~/Library/Logs/DiagnosticReports -name 'Tuo*' -newer shots/splash.png -exec cp {} logs/ \; 2>/dev/null || true
+          xcrun simctl spawn "$DEVICE" log show --last 20m --predicate 'process == "Tuo"' > logs/tuo-log.txt 2>&1 || true
+          ls -la shots logs
 
       - name: Publish screenshots
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="tuo-design-qa-$(date -u +%Y%m%d%H%M)"
-          zip -r tuo-design-qa.zip shots
+          zip -r tuo-design-qa.zip shots logs
           gh release create "$TAG" tuo-design-qa.zip shots/*.png \
             --title "Tuo design QA $TAG" \
             --notes "Simulator screenshots for design review."

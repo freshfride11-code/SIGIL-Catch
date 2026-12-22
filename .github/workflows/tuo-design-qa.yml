@@ -1,0 +1,107 @@
+name: Tuo design QA screenshots
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "ci/tuo-design-qa-request.txt"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: tuo-design-qa
+  cancel-in-progress: false
+
+jobs:
+  screenshots:
+    runs-on: macos-26-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out Tuo
+        uses: actions/checkout@v4
+        with:
+          repository: freshfride11-code/tuo-media
+          ref: main
+          token: ${{ secrets.CYRA_READ_TOKEN }}
+          path: tuo-src
+          persist-credentials: false
+
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+          [ -n "$XCODE" ] || XCODE=/Applications/Xcode.app
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Prepare project for simulator
+        run: |
+          python3 - <<'PYEOF'
+          import pathlib
+          path = pathlib.Path("tuo-src/Tuo.xcodeproj/project.pbxproj")
+          text = path.read_text()
+          text = text.replace("IPHONEOS_DEPLOYMENT_TARGET = 27.0;", "IPHONEOS_DEPLOYMENT_TARGET = 26.0;")
+          path.write_text(text)
+          scheme_dir = pathlib.Path("tuo-src/Tuo.xcodeproj/xcshareddata/xcschemes")
+          scheme_dir.mkdir(parents=True, exist_ok=True)
+          (scheme_dir / "Tuo.xcscheme").write_text('''<?xml version="1.0" encoding="UTF-8"?>
+          <Scheme LastUpgradeVersion="2600" version="1.7">
+             <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+                <BuildActionEntries>
+                   <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+                      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="0A0000000000000000000006" BuildableName="Tuo.app" BlueprintName="Tuo" ReferencedContainer="container:Tuo.xcodeproj"/>
+                   </BuildActionEntry>
+                </BuildActionEntries>
+             </BuildAction>
+             <LaunchAction buildConfiguration="Debug" selectedDebuggerIdentifier="Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier="Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle="0" useCustomWorkingDirectory="NO" ignoresPersistentStateOnLaunch="NO" debugDocumentVersioning="YES" debugServiceExtension="internal" allowLocationSimulation="YES">
+                <BuildableProductRunnable runnableDebuggingMode="0">
+                   <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="0A0000000000000000000006" BuildableName="Tuo.app" BlueprintName="Tuo" ReferencedContainer="container:Tuo.xcodeproj"/>
+                </BuildableProductRunnable>
+             </LaunchAction>
+          </Scheme>
+          ''')
+          print("prepared")
+          PYEOF
+
+      - name: Build for simulator
+        run: |
+          set -o pipefail
+          xcodebuild -project tuo-src/Tuo.xcodeproj -scheme Tuo -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO build | tail -20
+          APP=$(find "$RUNNER_TEMP/dd/Build/Products" -name 'Tuo.app' -maxdepth 3 | head -1)
+          echo "APP=$APP" >> "$GITHUB_ENV"
+          echo "Built $APP"
+
+      - name: Capture screens
+        run: |
+          set -o pipefail
+          DEVICE=$(xcrun simctl list devices available | grep -E 'iPhone 1[567]' | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          echo "Device $DEVICE"
+          xcrun simctl boot "$DEVICE" || true
+          xcrun simctl bootstatus "$DEVICE" -b
+          xcrun simctl install "$DEVICE" "$APP"
+          mkdir -p shots
+          for screen in splash interests feed feed-locked discover series unlock signin store premieres mylist profile settings states; do
+            xcrun simctl terminate "$DEVICE" com.freshfride11.tuo 2>/dev/null || true
+            SIMCTL_CHILD_TUO_QA_SCREEN="$screen" xcrun simctl launch "$DEVICE" com.freshfride11.tuo
+            sleep 6
+            xcrun simctl io "$DEVICE" screenshot "shots/$screen.png"
+            echo "captured $screen"
+          done
+          ls -la shots
+
+      - name: Publish screenshots
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="tuo-design-qa-$(date -u +%Y%m%d%H%M)"
+          zip -r tuo-design-qa.zip shots
+          gh release create "$TAG" tuo-design-qa.zip shots/*.png \
+            --title "Tuo design QA $TAG" \
+            --notes "Simulator screenshots for design review."
+          echo "Published $TAG"

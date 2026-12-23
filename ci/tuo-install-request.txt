@@ -1,3 +1,3 @@
 Tuo Ad Hoc build request
-main b75af7c ads compile fixes
-requested 2026-12-22 21:22 GMT
+main c9ce976 legal URLs tuo.touou.co
+requested 2026-12-23 12:10 GMT

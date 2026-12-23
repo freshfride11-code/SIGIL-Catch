@@ -1,0 +1,355 @@
+# Builds Velvet Club as an Ad Hoc .ipa for the iPhones registered with this
+# team and publishes it as a release here, so the phone installs it from a
+# link in Safari. Velvet Club source is private and checked out with the
+# read token; the .ipa only installs on registered devices.
+#
+# Run from GitHub (Actions > "Install Velvet Club on iPhone" > Run workflow),
+# or commit a change to ci/velvet-install-request.txt.
+#
+# Needs repository secrets ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and
+# CYRA_READ_TOKEN with read access to freshfride11-code/velvet-club.
+name: Install Velvet Club on iPhone
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: "Build number (CFBundleVersion). Leave empty to use a timestamp."
+        required: false
+        default: ""
+  push:
+    paths:
+      - "ci/velvet-install-request.txt"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: velvet-adhoc
+  cancel-in-progress: false
+
+jobs:
+  velvet-adhoc:
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    env:
+      PROJECT: "velvet-src/Velvet Club.xcodeproj"
+      SCHEME: "Velvet Club"
+      TEAM_ID: "24TJHWVK8T"
+      BUNDLE_IDENTIFIER: "com.freshfride11.velvetclub"
+      APP_NAME: "Velvet Club"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out Velvet Club
+        uses: actions/checkout@v4
+        with:
+          repository: freshfride11-code/velvet-club
+          ref: main
+          token: ${{ secrets.CYRA_READ_TOKEN }}
+          path: velvet-src
+          persist-credentials: false
+
+      - name: Check secrets
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          CYRA_READ_TOKEN: ${{ secrets.CYRA_READ_TOKEN }}
+        run: |
+          missing=0
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 CYRA_READ_TOKEN; do
+            if [ -z "${!v}" ]; then echo "::error::Repository secret $v is not set"; missing=1; fi
+          done
+          exit $missing
+
+      - name: Select newest Xcode
+        run: |
+          XCODE=$(ls -d /Applications/Xcode_*.app 2>/dev/null | grep -v -i beta | sort -V | tail -1)
+          [ -n "$XCODE" ] || XCODE=/Applications/Xcode.app
+          echo "Using $XCODE"
+          sudo xcode-select -s "$XCODE/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install API key
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          KEY_PATH="$RUNNER_TEMP/AuthKey_${ASC_KEY_ID}.p8"
+          printf '%s\n' "$ASC_KEY_P8" > "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          echo "ASC_KEY_PATH=$KEY_PATH" >> "$GITHUB_ENV"
+
+      - name: Pick build number
+        run: |
+          BUILD="${{ inputs.build_number }}"
+          if [ -z "$BUILD" ]; then BUILD=$(date -u +%Y%m%d%H%M); fi
+          echo "BUILD_NUMBER=$BUILD" >> "$GITHUB_ENV"
+          echo "Build number: $BUILD"
+
+      - name: Make an Ad Hoc certificate and profile
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          PROFILE_TYPE: IOS_APP_ADHOC
+        run: |
+          set -o pipefail
+          bash ci/distribution-signing.sh
+
+      - name: Add shared scheme and set signing on the app target
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          echo "Signing with the Ad Hoc profile: $SIGN_PROFILE_NAME"
+          python3 - "$SIGN_PROFILE_NAME" "$TEAM_ID" "$BUNDLE_IDENTIFIER" <<'PYEOF'
+          import pathlib, re, sys
+          profile, team, bundle = sys.argv[1], sys.argv[2], sys.argv[3]
+          proj = pathlib.Path("velvet-src/Velvet Club.xcodeproj")
+          path = proj / "project.pbxproj"
+          text = path.read_text()
+          # Find the app target (product type application) and its config list.
+          target = None
+          for m in re.finditer(r"(\w{24}) /\* ([^*]+) \*/ = \{\s*isa = PBXNativeTarget;(.*?)\n\t\t\};", text, re.S):
+              if "com.apple.product-type.application" in m.group(3):
+                  target = m
+                  break
+          if not target:
+              sys.exit("App target not found in project.pbxproj")
+          target_id, target_name = target.group(1), target.group(2).strip()
+          cfg_list = re.search(r"buildConfigurationList = (\w{24})", target.group(3))
+          if not cfg_list:
+              sys.exit("App target buildConfigurationList not found")
+          lst = re.search(re.escape(cfg_list.group(1)) + r" /\* Build configuration list for PBXNativeTarget[^=]*= \{(.*?)\n\t\t\};", text, re.S)
+          if not lst:
+              sys.exit("App target configuration list block not found")
+          release = re.search(r"(\w{24}) /\* Release \*/", lst.group(1))
+          if not release:
+              sys.exit("App target Release configuration not listed")
+          config = re.compile(
+              r"(" + release.group(1) + r" /\* Release \*/ = \{\s*"
+              r"isa = XCBuildConfiguration;\s*buildSettings = \{)(.*?)(\n\t\t\};)",
+              re.S)
+          match = config.search(text)
+          if not match:
+              sys.exit("App Release configuration block not found")
+          block = match.group(2)
+          # Drop any existing signing lines first: a duplicate later in the
+          # block would win over the values prepended below.
+          for key in ("CODE_SIGN_IDENTITY", "DEVELOPMENT_TEAM",
+                      "PROVISIONING_PROFILE_SPECIFIER", "PROVISIONING_PROFILE"):
+              block = re.sub(r"\n\t+" + key + r" = [^;]*;", "", block)
+          block = block.replace("CODE_SIGN_STYLE = Automatic;", "CODE_SIGN_STYLE = Manual;")
+          if "CODE_SIGN_STYLE" not in block:
+              block += "\n\t\t\t\tCODE_SIGN_STYLE = Manual;"
+          block = re.sub(r"PRODUCT_BUNDLE_IDENTIFIER = [^;]+;",
+                         f"PRODUCT_BUNDLE_IDENTIFIER = {bundle};", block)
+          if "PRODUCT_BUNDLE_IDENTIFIER" not in block:
+              block += f"\n\t\t\t\tPRODUCT_BUNDLE_IDENTIFIER = {bundle};"
+          block = (
+              "\n\t\t\t\tCODE_SIGN_IDENTITY = \"Apple Distribution\";"
+              f"\n\t\t\t\tDEVELOPMENT_TEAM = {team};"
+              f'\n\t\t\t\tPROVISIONING_PROFILE_SPECIFIER = "{profile}";'
+              + block)
+          text = text[:match.start(2)] + block + text[match.end(2):]
+          # Xcode also keeps the signing style in the project attributes.
+          attrs = re.compile(r"(" + target_id + r" = \{\s*CreatedOnToolsVersion = [^;]+;)")
+          text, count = attrs.subn(r"\1\n\t\t\t\t\tProvisioningStyle = Manual;", text, count=1)
+          # A hardcoded CFBundleIdentifier in Info.plist would override the
+          # project bundle id in the archive, so export could not match the
+          # profile. Point it at the build setting instead.
+          for plist in proj.parent.rglob("Info.plist"):
+              ptext = plist.read_text(errors="ignore")
+              if "CFBundleIdentifier" in ptext:
+                  ptext = re.sub(r"(<key>CFBundleIdentifier</key>\s*<string>)[^<]*(</string>)",
+                                 r"\g<1>$(PRODUCT_BUNDLE_IDENTIFIER)\g<2>", ptext)
+                  plist.write_text(ptext)
+                  print(f"CFBundleIdentifier set from build setting in {plist}")
+          # The xcode-27 runner pool keeps cancelling queued jobs. The
+          # project tools version is 26.0, so build on the Intel Mac runner with the
+          # deployment target lowered to 26.0; it still installs on iOS 27.
+          text = text.replace("IPHONEOS_DEPLOYMENT_TARGET = 27.0;", "IPHONEOS_DEPLOYMENT_TARGET = 26.0;")
+          print("Deployment target set to 26.0 for the Intel Mac runner")
+          # The template bundle id must not survive anywhere, Debug included.
+          path.write_text(text)
+          for line in text.splitlines():
+              if any(k in line for k in ("PRODUCT_BUNDLE_IDENTIFIER", "CODE_SIGN_STYLE",
+                      "CODE_SIGN_IDENTITY", "DEVELOPMENT_TEAM", "PROVISIONING_PROFILE_SPECIFIER")):
+                  print(line.strip())
+          # Shared scheme for the app target.
+          schemes = proj / "xcshareddata" / "xcschemes"
+          schemes.mkdir(parents=True, exist_ok=True)
+          (schemes / "Velvet Club.xcscheme").write_text(f"""<?xml version="1.0" encoding="UTF-8"?>
+          <Scheme LastUpgradeVersion="1600" version="1.7">
+             <BuildAction parallelizeBuildables="YES" buildImplicitDependencies="YES">
+                <BuildActionEntries>
+                   <BuildActionEntry buildForTesting="YES" buildForRunning="YES" buildForProfiling="YES" buildForArchiving="YES" buildForAnalyzing="YES">
+                      <BuildableReference BuildableIdentifier="primary" BlueprintIdentifier="{target_id}" BuildableName="{target_name}.app" BlueprintName="{target_name}" ReferencedContainer="container:Velvet Club.xcodeproj">
+                      </BuildableReference>
+                   </BuildActionEntry>
+                </BuildActionEntries>
+             </BuildAction>
+             <ArchiveAction buildConfiguration="Release" revealArchiveInOrganizer="YES">
+             </ArchiveAction>
+          </Scheme>
+          """)
+          print(f"Signing set on app target {target_name} ({target_id}), bundle {bundle}")
+          PYEOF
+          xcodebuild archive \
+            -project "$PROJECT" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath "$RUNNER_TEMP/VelvetClub.xcarchive" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \
+            | tee "$RUNNER_TEMP/archive.log" | grep -E "error|warning: .*sign|ARCHIVE" || true
+          test -d "$RUNNER_TEMP/VelvetClub.xcarchive" || { tail -200 "$RUNNER_TEMP/archive.log"; exit 1; }
+
+      - name: Export the .ipa
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          set -o pipefail
+          cat > "$RUNNER_TEMP/AdHocExportOptions.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key>
+            <string>release-testing</string>
+            <key>destination</key>
+            <string>export</string>
+            <key>signingStyle</key>
+            <string>manual</string>
+            <key>teamID</key>
+            <string>$TEAM_ID</string>
+            <key>provisioningProfiles</key>
+            <dict>
+              <key>$BUNDLE_IDENTIFIER</key>
+              <string>$SIGN_PROFILE_NAME</string>
+            </dict>
+            <key>uploadSymbols</key>
+            <true/>
+            <key>manageAppVersionAndBuildNumber</key>
+            <false/>
+          </dict>
+          </plist>
+          PLIST
+          APP_PLIST=$(ls "$RUNNER_TEMP/VelvetClub.xcarchive/Products/Applications/"*.app/Info.plist 2>/dev/null | head -1)
+          echo "Archive app bundle id: $(plutil -extract CFBundleIdentifier raw "$APP_PLIST" 2>/dev/null || echo unknown)"
+          echo "Export options:"
+          cat "$RUNNER_TEMP/AdHocExportOptions.plist"
+          xcodebuild -exportArchive \
+            -archivePath "$RUNNER_TEMP/VelvetClub.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/AdHocExportOptions.plist" \
+            -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$ASC_KEY_PATH" \
+            -authenticationKeyID "$ASC_KEY_ID" \
+            -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            2>&1 | tee "$RUNNER_TEMP/export.log"
+          IPA=$(ls "$RUNNER_TEMP/export/"*.ipa 2>/dev/null | head -1)
+          [ -n "$IPA" ] || { echo "::error::No .ipa was exported."; tail -120 "$RUNNER_TEMP/export.log"; exit 1; }
+          echo "IPA=$IPA" >> "$GITHUB_ENV"
+          echo "Exported $(basename "$IPA") ($(du -h "$IPA" | cut -f1))"
+          unzip -q -o "$IPA" -d "$RUNNER_TEMP/ipa-check" 2>/dev/null || true
+          APP=$(ls -d "$RUNNER_TEMP/ipa-check/Payload/"*.app 2>/dev/null | head -1 || true)
+          if [ -n "$APP" ] && [ -d "$APP" ]; then
+            codesign -dvvv "$APP" 2>&1 | grep -E "Authority|TeamIdentifier" || true
+            if [ -f "$APP/embedded.mobileprovision" ]; then
+              security cms -D -i "$APP/embedded.mobileprovision" > "$RUNNER_TEMP/profile.plist" 2>/dev/null || true
+              echo "Profile: $(plutil -extract Name raw "$RUNNER_TEMP/profile.plist" 2>/dev/null || echo '?')"
+              DEVICES=$(plutil -extract ProvisionedDevices json -o - "$RUNNER_TEMP/profile.plist" 2>/dev/null \
+                | python3 -c 'import json, sys; print(len(json.load(sys.stdin)))' 2>/dev/null || true)
+              echo "Devices in the profile: ${DEVICES:-unknown}"
+            fi
+          fi
+
+      - name: Publish the .ipa with its install manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="velvet-adhoc-$BUILD_NUMBER"
+          ASSET="VelvetClub-$BUILD_NUMBER.ipa"
+          cp "$IPA" "$RUNNER_TEMP/$ASSET"
+          IPA_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$ASSET"
+          MANIFEST_URL="https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/manifest.plist"
+          cat > "$RUNNER_TEMP/manifest.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>items</key>
+            <array>
+              <dict>
+                <key>assets</key>
+                <array>
+                  <dict>
+                    <key>kind</key>
+                    <string>software-package</string>
+                    <key>url</key>
+                    <string>$IPA_URL</string>
+                  </dict>
+                </array>
+                <key>metadata</key>
+                <dict>
+                  <key>bundle-identifier</key>
+                  <string>$BUNDLE_IDENTIFIER</string>
+                  <key>bundle-version</key>
+                  <string>1.0</string>
+                  <key>kind</key>
+                  <string>software</string>
+                  <key>title</key>
+                  <string>Velvet Club</string>
+                </dict>
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          PLIST
+          gh release delete "$TAG" --yes >/dev/null 2>&1 || true
+          gh release create "$TAG" "$RUNNER_TEMP/$ASSET" "$RUNNER_TEMP/manifest.plist" \
+            --title "Velvet Club $BUILD_NUMBER" \
+            --notes "Ad Hoc build $BUILD_NUMBER for the registered iPhones. Install it from the run's summary, or open the install link below in Safari on the phone."
+          ENCODED=$(python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=""))' "$MANIFEST_URL")
+          echo "INSTALL_LINK=itms-services://?action=download-manifest&url=$ENCODED" >> "$GITHUB_ENV"
+          echo "Release: https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+
+      - name: Print the install link
+        run: |
+          {
+            echo "## Velvet Club $BUILD_NUMBER is ready to install"
+            echo ""
+            echo "On the iPhone: copy the link below, open **Safari**, paste it into the"
+            echo "address bar and go. iOS asks whether to install the app; say yes, then"
+            echo "open it from the Home Screen."
+            echo ""
+            echo '```'
+            echo "$INSTALL_LINK"
+            echo '```'
+            echo ""
+            echo "The .ipa itself: https://github.com/$GITHUB_REPOSITORY/releases/tag/velvet-adhoc-$BUILD_NUMBER"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "Install link: $INSTALL_LINK"
+
+      - name: Upload logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: velvet-adhoc-logs
+          path: |
+            ${{ runner.temp }}/archive.log
+            ${{ runner.temp }}/export.log
+          if-no-files-found: ignore
+
+      - name: Remove API key
+        if: always()
+        run: rm -f "$RUNNER_TEMP"/AuthKey_*.p8

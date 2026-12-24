@@ -14,3 +14,5 @@ requested 2026-12-23
 
 2026-12-24 Stop loop fix
 2026-12-24 Streaming fix
+
+2026-12-24 Character streaming

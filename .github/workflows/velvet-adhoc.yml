@@ -71,6 +71,8 @@ jobs:
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
 
+      - name: Download Metal Toolchain
+        run: xcodebuild -downloadComponent MetalToolchain
       - name: Install API key
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}

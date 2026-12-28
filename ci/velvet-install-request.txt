@@ -1,1 +1,1 @@
-velvet build requested 2026-12-28T22:04Z velvet-club main c3ee9e06 fix CityColliderRegistry.register in MiamiLandmarks
+velvet build requested 2026-12-28T22:37Z velvet-club main bcf9a478 fix blank box buildings, remove floating strip clutter

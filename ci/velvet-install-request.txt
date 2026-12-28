@@ -1,1 +1,1 @@
-velvet build requested 2026-12-28T21:56Z velvet-club main b4d4c06 fix MiamiLandmarks type-check
+velvet build requested 2026-12-28T22:04Z velvet-club main c3ee9e06 fix CityColliderRegistry.register in MiamiLandmarks

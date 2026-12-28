@@ -1,1 +1,1 @@
-velvet build requested 2026-12-28T22:37Z velvet-club main bcf9a478 fix blank box buildings, remove floating strip clutter
+velvet build requested 2026-12-28T23:53Z velvet-club main 3af5c9a Cesium ion token wiring for Real-World Miami 3D

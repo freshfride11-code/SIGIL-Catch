@@ -3,3 +3,4 @@ build velvet-club 066a11e76042 fix MainActor isolation 2026-12-28
 miami3d-lod-default dbb188b 2026-12-29
 build velvet-club a7d789c miami3d lod+default+minimal attribution 2026-12-29
 build velvet-club 35baca0 ground offset batch 2026-12-29
+build velvet-club abca4d2 near leaf detail 2026-12-29

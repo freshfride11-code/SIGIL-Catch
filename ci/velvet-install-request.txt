@@ -1,1 +1,1 @@
-velvet build requested 2026-12-29T01:30Z velvet-club main 68b8ee5 fix Swift 6 sending-node in Google3DTilesStreamer
+velvet build requested 2026-12-29T02:43Z velvet-club main 9e10e8474bc0 hybrid steps 3-5

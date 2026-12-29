@@ -1,1 +1,1 @@
-velvet build requested 2026-12-29T02:43Z velvet-club main 9e10e8474bc0 hybrid steps 3-5
+velvet build requested 2026-12-29T03:16Z velvet-club main f6fcb30811fb hybrid fixes

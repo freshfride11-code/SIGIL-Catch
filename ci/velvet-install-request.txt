@@ -1,1 +1,1 @@
-velvet main d680330a361d stage0+1 north extension v78 2026-12-30T21:48:00Z
+velvet main 8fe9de7b95f5 stage0+1 north extension v78 compile fix 2026-12-30T23:15:00Z

@@ -1,1 +1,1 @@
-velvet main 933c0b01f08f stage2 west extension v79 hero clearings 2026-12-31T00:09:00Z
+velvet main 7a6db93897f7 stage3 south extension v80 2026-12-31T00:43:47Z

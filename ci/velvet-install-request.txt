@@ -1,1 +1,1 @@
-velvet main 1cba4124c9fa stage2 west extension v79 2026-12-30T23:59:00Z
+velvet main 933c0b01f08f stage2 west extension v79 hero clearings 2026-12-31T00:09:00Z

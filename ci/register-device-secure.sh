@@ -4,11 +4,12 @@
 #
 # An EC key pair is derived from the ASC_KEY_P8 secret; the private half is
 # made inside the runner and never leaves it. With no cipher file present,
-# the public half is committed to ci/register-device-pubkey.txt. A UDID
-# encrypted to that public key (ECDH P-256, AES-256-CBC, HMAC-SHA256) is
-# committed as ci/register-device-cipher.txt; this script then decrypts it,
-# registers the device, deletes the cipher file, and commits a redacted
-# result: device count, names, and the last 4 characters of each UDID.
+# the public half is printed as a run annotation (it is public, and this
+# workflow's token cannot commit back). A UDID encrypted to that public key
+# (ECDH P-256, AES-256-CBC, HMAC-SHA256) is committed as
+# ci/register-device-cipher.txt; this script then decrypts it, registers the
+# device, and prints a redacted result as a run annotation: device count,
+# names, and the last 4 characters of each UDID.
 #
 # Needs ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_PATH and ASC_KEY_P8, set by the
 # workflow, and an Admin role on that key.
@@ -18,7 +19,6 @@ source "$(dirname "$0")/asc-api.sh"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CIPHER="$ROOT/ci/register-device-cipher.txt"
-PUBKEY_FILE="$ROOT/ci/register-device-pubkey.txt"
 RESULT_FILE="$ROOT/ci/register-device-result.txt"
 WORK="$RUNNER_TEMP/register-device"
 mkdir -p "$WORK"
@@ -32,6 +32,9 @@ import base64, hashlib, os, sys
 
 n = 0xFFFFFFFF00000000FFFFFFFFFFFFFFFFBCE6FAADA7179E84F3B9CAC2FC632551
 secret = os.environ.get("ASC_KEY_P8", "")
+if not secret and os.environ.get("ASC_KEY_PATH"):
+    secret = open(os.environ["ASC_KEY_PATH"]).read()
+secret = secret.rstrip()
 if not secret:
     sys.exit("ASC_KEY_P8 is not set")
 digest = hashlib.sha256(b"sigil-register-device-v1:" + secret.encode()).digest()
@@ -50,42 +53,14 @@ chmod 600 "$WORK/private.pem"
 openssl ec -in "$WORK/private.pem" -pubout -out "$WORK/public.pem" 2>/dev/null \
   || die "Could not derive the public key."
 
-commit_back() {
-  local message="$1"
-  cd "$ROOT"
-  git config user.name "github-actions[bot]"
-  git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-  local file
-  for file in ci/register-device-pubkey.txt ci/register-device-result.txt \
-      ci/register-device-cipher.txt ci/register-device-request.txt; do
-    git add -A -- "$file" 2>/dev/null || true
-  done
-  if git diff --cached --quiet; then
-    say "Nothing to commit back."
-    return 0
-  fi
-  git commit -m "$message [skip ci]" >/dev/null
-  local attempt
-  for attempt in 1 2 3 4 5; do
-    if git pull --rebase origin main >/dev/null 2>&1 && git push origin main >/dev/null 2>&1; then
-      say "Committed back: $message"
-      return 0
-    fi
-    sleep 5
-  done
-  die "Could not push the result back to the repository."
-}
-
-# 2. No cipher file: publish the public key and stop.
+# 2. No cipher file: publish the public key as a run annotation and stop.
 if [ ! -s "$CIPHER" ]; then
-  {
-    echo "# Public key for encrypting a device UDID to this team."
-    echo "# Derived from the ASC secret inside the runner; the private half"
-    echo "# never leaves it. See .github/workflows/register-device.yml."
-    cat "$WORK/public.pem"
-  } > "$PUBKEY_FILE"
   say "Publishing the public key."
-  commit_back "Register-device: publish public key"
+  cat "$WORK/public.pem"
+  echo "::notice title=Register-device public key::$(base64 -w0 "$WORK/public.pem")"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    { echo "## Register-device public key"; echo '```'; cat "$WORK/public.pem"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+  fi
   exit 0
 fi
 
@@ -182,7 +157,7 @@ fi
 say "Device ending $LAST4: $STATUS."
 
 # 5. Redacted result: count, names with any long hex run cut to its last 4,
-# platform, status, UDID last 4. Then the cipher file is removed.
+# platform, status, UDID last 4, printed as a run annotation.
 list_devices "$WORK/devices-after.json"
 python3 - "$WORK/devices-after.json" "$RESULT_FILE" "$STATUS" "$LAST4" <<'PY'
 import datetime, json, re, sys
@@ -212,6 +187,8 @@ for device in devices:
 open(sys.argv[2], "w").write("\n".join(lines) + "\n")
 print("\n".join(lines))
 PY
-rm -f "$CIPHER" "$ROOT/ci/register-device-request.txt" \
-  "$WORK/plain.json" "$WORK/shared.bin" "$WORK/enc-key.hex"
-commit_back "Register-device: device ending $LAST4 $STATUS, redacted result"
+rm -f "$WORK/plain.json" "$WORK/shared.bin" "$WORK/enc-key.hex"
+echo "::notice title=Register-device result::$(base64 -w0 "$RESULT_FILE")"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+  { echo "## Register-device result (redacted)"; echo '```'; cat "$RESULT_FILE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+fi

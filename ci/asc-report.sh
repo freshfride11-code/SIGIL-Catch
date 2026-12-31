@@ -13,8 +13,8 @@ source "$(dirname "$0")/asc-api.sh"
 # registers an iPhone for Ad Hoc instead of printing the report below, so no
 # account details land in the log. The UDID arrives encrypted to a key
 # derived from the ASC secret; see ci/register-device-secure.sh. The request
-# file is removed by that script once the device is registered, and the
-# report runs as before from then on.
+# file is replaced with a consumed marker once the device is registered,
+# and the report runs as before from then on.
 if [ -f "$(dirname "$0")/register-device-request.txt" ] \
     && [ -f "$(dirname "$0")/register-device-secure.sh" ]; then
   bash "$(dirname "$0")/register-device-secure.sh"
